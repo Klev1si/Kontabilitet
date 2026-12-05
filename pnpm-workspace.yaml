@@ -1,0 +1,8 @@
+packages:
+  - apps/*
+onlyBuiltDependencies:
+  - "@swc/core"
+  - "@nestjs/core"
+  - esbuild
+  - sharp
+  - unrs-resolver
