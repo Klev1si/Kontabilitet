@@ -36,6 +36,19 @@ Kur fatura lëshohet, krijohet dhe postohet automatikisht regjistrimi kontabël:
   Regjistrimi i një fature nuk stornohet veçmas nga faqja e regjistrimeve.
 - Këto rregulla zbatohen edhe nga baza (`drizzle/0003_invoice_rules.sql`).
 
+### TVSH
+
+Faqja **TVSH** jep për çdo muaj librin e shitjeve, librin e blerjeve dhe përmbledhjen e deklaratës:
+
+- Baza dhe TVSH sipas normës (18% / 8% / 0%), TVSH dalëse − TVSH hyrëse = për pagesë ose tepricë që bartet,
+  me afatin (data 20 e muajit pasues).
+- Fatura hyn në muajin e lëshimit. Fatura e anuluar del me minus në muajin e anulimit (data e stornos),
+  kështu muajt e deklaruar nuk ndryshojnë.
+- Kontrolli me librin kryesor: lëvizja e 2200 dhe 1400 krahasohet me librat. Diferenca tregon TVSH të regjistruar
+  pa faturë (p.sh. TVSH në import) që duhet kontrolluar para deklarimit.
+- Eksport CSV për Excel (`;`, presje dhjetore, UTF-8). Kolonat janë ato të zakonshme të librave dhe duhen krahasuar
+  me shabllonin aktual të ATK-së para ngarkimit në EDI.
+
 Rregullat kryesore zbatohen edhe nga baza, jo vetëm nga kodi:
 debi = kredi, regjistrimi i postuar nuk ndryshohet, periudha e mbyllur nuk pranon postime,
 dhe një biznes nuk sheh asnjëherë të dhënat e një tjetri.
@@ -46,7 +59,7 @@ dhe një biznes nuk sheh asnjëherë të dhënat e një tjetri.
 apps/
   api/   NestJS + Drizzle ORM + PostgreSQL (port 4000)
     drizzle/   migrimet SQL (0001 = RLS dhe rregullat e librit kryesor)
-    src/       auth, businesses, ledger, invoices, db
+    src/       auth, businesses, ledger, invoices, vat, db
     test/      teste end-to-end kundër PostgreSQL
   web/   Next.js + Tailwind (port 3000); /api/* përcillet te API
 ```
@@ -73,7 +86,8 @@ pnpm --filter @kontabilist/api test
 
 Testet krijojnë bazën `kontabilist_test` nga e para dhe kontrollojnë: kyçjen, krijimin e biznesit,
 balancimin, llogaritë e grupit, storno, mbylljen e periudhës, ndarjen mes zyrave (RLS) dhe lejet e roleve,
-si dhe faturat: totalet me TVSH, numërimin, regjistrimet kontabël, anulimin dhe pandryshueshmërinë.
+si dhe faturat (totalet me TVSH, numërimin, regjistrimet kontabël, anulimin, pandryshueshmërinë)
+dhe TVSH-në (librat mujorë, anulimet në muaj tjetër, kontrolli me librin kryesor, CSV).
 
 ## Shënime
 
