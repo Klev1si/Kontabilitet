@@ -11,7 +11,7 @@ export function TopBar({ me, children }: { me?: Me; children?: React.ReactNode }
     router.push('/login');
   }
   return (
-    <header className="border-b border-slate-200 bg-white">
+    <header className="border-b border-slate-200 bg-white print:hidden">
       <div className="mx-auto flex max-w-6xl items-center gap-6 px-6 py-3">
         <Link href="/" className="font-semibold text-blue-800">Kontabilist</Link>
         <nav className="flex flex-1 gap-4 text-sm">{children}</nav>

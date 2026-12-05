@@ -30,14 +30,31 @@ export async function api<T = unknown>(path: string, init?: RequestInit & { json
   return body as T;
 }
 
-export const eur = (v: string | number) =>
-  new Intl.NumberFormat('sq-XK', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v));
+/**
+ * Formati i numrave në Kosovë: 1.234,50. Nuk përdor Intl me 'sq-XK', sepse disa shfletues
+ * nuk e kanë këtë locale dhe shfaqin 1,234.50 (dhe serveri e klienti do jepnin tekst të ndryshëm).
+ */
+function formatNumber(v: string | number, minDecimals: number, maxDecimals: number) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return String(v);
+  let [int, dec = ''] = Math.abs(n).toFixed(maxDecimals).split('.');
+  dec = dec.replace(/0+$/, '').padEnd(minDecimals, '0');
+  int = int.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const sign = n < 0 && Number(`${int.replaceAll('.', '')}.${dec || 0}`) !== 0 ? '-' : '';
+  return `${sign}${int}${dec ? `,${dec}` : ''}`;
+}
+
+export const eur = (v: string | number) => formatNumber(v, 2, 2);
 
 export type Account = { id: string; code: string; name: string; type: string; isPostable: boolean; isActive: boolean };
 export type Business = {
   id: string;
   name: string;
   nui: string | null;
+  fiscalNumber?: string | null;
+  vatNumber?: string | null;
+  address?: string | null;
+  municipality?: string | null;
   categoryKey: string;
   vatRegistered: boolean;
   access?: { role: string; permissions: string[] };
@@ -54,3 +71,74 @@ export type EntrySummary = {
   total: string;
 };
 export type Me = { id: string; email: string; fullName: string; firms: { id: string; name: string; role: string }[] };
+
+export type Partner = {
+  id: string;
+  name: string;
+  nui: string | null;
+  vatNumber: string | null;
+  address: string | null;
+  city: string | null;
+  email: string | null;
+  phone: string | null;
+  isCustomer: boolean;
+  isSupplier: boolean;
+};
+
+export type InvoiceKind = 'sales' | 'purchase';
+export type InvoiceStatus = 'draft' | 'issued' | 'cancelled';
+
+export type InvoiceSummary = {
+  id: string;
+  kind: InvoiceKind;
+  status: InvoiceStatus;
+  number: string | null;
+  issueDate: string;
+  dueDate: string | null;
+  partnerId: string;
+  partnerName: string;
+  subtotal: string;
+  vatTotal: string;
+  total: string;
+};
+
+export type InvoiceLine = {
+  id: string;
+  lineNo: number;
+  description: string;
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  quantity: string;
+  unit: string | null;
+  unitPrice: string;
+  discountPercent: string;
+  vatRate: string;
+  net: string;
+  vat: string;
+  total: string;
+};
+
+export type Invoice = Omit<InvoiceSummary, 'partnerName'> & {
+  notes: string | null;
+  journalEntryId: string | null;
+  reversalEntryId: string | null;
+  issuedAt: string | null;
+  cancelledAt: string | null;
+  partner: Partner;
+  lines: InvoiceLine[];
+  vatBreakdown: { rate: string; net: string; vat: string }[];
+};
+
+export const INVOICE_STATUS: Record<InvoiceStatus, { label: string; cls: string }> = {
+  draft: { label: 'Draft', cls: 'bg-amber-100 text-amber-800' },
+  issued: { label: 'Lëshuar', cls: 'bg-green-100 text-green-800' },
+  cancelled: { label: 'Anuluar', cls: 'bg-slate-200 text-slate-600' },
+};
+
+/** Fatura e blerjes nuk "lëshohet" nga ne: regjistrohet. */
+export const statusLabel = (kind: InvoiceKind, status: InvoiceStatus) =>
+  kind === 'purchase' && status === 'issued' ? 'Regjistruar' : INVOICE_STATUS[status].label;
+
+/** Numër me deri në `max` decimale, pa zero të panevojshme (3.000 -> 3). */
+export const qty = (v: string | number, max = 3) => formatNumber(v, 0, max);

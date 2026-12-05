@@ -1,0 +1,207 @@
+'use client';
+
+import Link from 'next/link';
+import { useParams, useRouter } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
+import { api, eur, INVOICE_STATUS, statusLabel, qty, type Invoice } from '@/lib/api';
+import { useBusiness } from '@/components/business-context';
+
+const TITLE = { sales: 'Faturë', purchase: 'Faturë blerjeje' } as const;
+
+export default function InvoicePage() {
+  const { businessId, invoiceId } = useParams<{ businessId: string; invoiceId: string }>();
+  const router = useRouter();
+  const business = useBusiness();
+  const can = (p: string) => business?.access?.permissions.includes(p) ?? false;
+
+  const [inv, setInv] = useState<Invoice>();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelDate, setCancelDate] = useState('');
+
+  const load = useCallback(
+    () => api<Invoice>(`/businesses/${businessId}/invoices/${invoiceId}`).then(setInv, (e) => setError(e.message)),
+    [businessId, invoiceId],
+  );
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function act(fn: () => Promise<unknown>) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await fn();
+      await load();
+      setCancelling(false);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!inv) return error ? <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p> : <p className="text-slate-500">Duke u ngarkuar…</p>;
+
+  const listHref = `/b/${businessId}/${inv.kind === 'sales' ? 'sales' : 'purchases'}`;
+  const seller = inv.kind === 'sales' ? business : undefined;
+  const st = INVOICE_STATUS[inv.status];
+  const hasDiscount = inv.lines.some((l) => Number(l.discountPercent) > 0);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center gap-3 print:hidden">
+        <Link className="text-sm text-slate-600 hover:underline" href={listHref}>← Lista</Link>
+        <span className="flex-1" />
+        {inv.status === 'draft' && can('invoices.create') && (
+          <>
+            <Link className="btn-secondary" href={`/b/${businessId}/invoices/${inv.id}/edit`}>Ndrysho</Link>
+            <button className="btn-secondary" disabled={busy} onClick={async () => {
+              if (!confirm('Ta fshij këtë draft?')) return;
+              try {
+                await api(`/businesses/${businessId}/invoices/${inv.id}`, { method: 'DELETE' });
+                router.push(listHref);
+              } catch (err) {
+                setError((err as Error).message);
+              }
+            }}>Fshi draftin</button>
+          </>
+        )}
+        {inv.status === 'draft' && can('invoices.issue') && (
+          <button className="btn" disabled={busy} onClick={() => act(() => api(`/businesses/${businessId}/invoices/${inv.id}/issue`, { method: 'POST' }))}>
+            {inv.kind === 'sales' ? 'Lësho faturën' : 'Regjistro faturën'}
+          </button>
+        )}
+        {inv.status === 'issued' && can('invoices.issue') && (
+          <button className="btn-secondary" onClick={() => setCancelling((c) => !c)}>Anulo faturën</button>
+        )}
+        <button className="btn-secondary" onClick={() => window.print()}>Printo / PDF</button>
+      </div>
+
+      {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700 print:hidden">{error}</p>}
+
+      {cancelling && (
+        <div className="card flex flex-wrap items-end gap-3 border-amber-300 bg-amber-50 print:hidden">
+          <p className="w-full text-sm text-amber-900">
+            Anulimi bën regjistrim storno në librin kryesor. Fatura mbetet në arkiv dhe numri i saj nuk ripërdoret.
+            Nëse periudha e faturës është mbyllur, zgjidh një datë në periudhë të hapur.
+          </p>
+          <div className="w-44">
+            <label className="label" htmlFor="cdate">Data e anulimit</label>
+            <input id="cdate" className="input" type="date" min={inv.issueDate} value={cancelDate} onChange={(e) => setCancelDate(e.target.value)} />
+          </div>
+          <button className="btn bg-red-700 hover:bg-red-800" disabled={busy}
+            onClick={() => act(() => api(`/businesses/${businessId}/invoices/${inv.id}/cancel`, { method: 'POST', json: cancelDate ? { date: cancelDate } : {} }))}>
+            Konfirmo anulimin
+          </button>
+        </div>
+      )}
+
+      <article className="card space-y-8 print:border-0 print:p-0 print:shadow-none">
+        <header className="flex flex-wrap justify-between gap-6">
+          <div>
+            <h1 className="text-2xl font-semibold">
+              {TITLE[inv.kind]} {inv.number ? `nr. ${inv.number}` : '(draft)'}
+            </h1>
+            <span className={`mt-2 inline-block rounded px-2 py-0.5 text-xs ${st.cls} ${inv.status === 'issued' ? 'print:hidden' : ''}`}>{statusLabel(inv.kind, inv.status)}</span>
+          </div>
+          <dl className="grid grid-cols-[auto_auto] gap-x-4 gap-y-1 text-sm">
+            <dt className="text-slate-500">Data</dt><dd className="tabular-nums">{inv.issueDate}</dd>
+            {inv.dueDate && (<><dt className="text-slate-500">Afati i pagesës</dt><dd className="tabular-nums">{inv.dueDate}</dd></>)}
+          </dl>
+        </header>
+
+        <section className="grid gap-6 sm:grid-cols-2">
+          <Party title={inv.kind === 'sales' ? 'Shitësi' : 'Blerësi'} p={business ? {
+            name: business.name, nui: business.nui, vatNumber: business.vatNumber, address: business.address,
+            city: business.municipality, fiscalNumber: business.fiscalNumber,
+          } : undefined} />
+          <Party title={inv.kind === 'sales' ? 'Blerësi' : 'Furnitori'} p={inv.partner} />
+        </section>
+
+        <table className="table">
+          <thead>
+            <tr>
+              <th className="w-10">#</th>
+              <th>Përshkrimi</th>
+              <th className="w-24 num">Sasia</th>
+              <th className="w-28 num">Çmimi</th>
+              {hasDiscount && <th className="w-20 num">Zbr. %</th>}
+              <th className="w-16 num">TVSH</th>
+              <th className="w-28 num">Neto</th>
+              <th className="w-28 num">Totali</th>
+            </tr>
+          </thead>
+          <tbody>
+            {inv.lines.map((l) => (
+              <tr key={l.id}>
+                <td className="tabular-nums text-slate-500">{l.lineNo}</td>
+                <td>
+                  {l.description}
+                  {!seller && <div className="text-xs text-slate-500 print:hidden">{l.accountCode} · {l.accountName}</div>}
+                </td>
+                <td className="num">{qty(l.quantity)} {l.unit}</td>
+                <td className="num">{eur(l.unitPrice)}</td>
+                {hasDiscount && <td className="num">{Number(l.discountPercent) ? qty(l.discountPercent, 2) : ''}</td>}
+                <td className="num">{qty(l.vatRate, 2)}%</td>
+                <td className="num">{eur(l.net)}</td>
+                <td className="num">{eur(l.total)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <section className="flex flex-wrap justify-between gap-6">
+          <table className="text-sm">
+            <thead>
+              <tr className="text-slate-500"><th className="pr-6 text-left font-medium">Norma e TVSH-së</th><th className="pr-6 text-right font-medium">Baza</th><th className="text-right font-medium">TVSH</th></tr>
+            </thead>
+            <tbody>
+              {inv.vatBreakdown.map((v) => (
+                <tr key={v.rate}><td className="pr-6">{v.rate}%</td><td className="num pr-6">{eur(v.net)}</td><td className="num">{eur(v.vat)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <dl className="grid min-w-64 grid-cols-2 gap-x-6 gap-y-1 text-sm">
+            <dt className="text-slate-500">Neto</dt><dd className="num">{eur(inv.subtotal)}</dd>
+            <dt className="text-slate-500">TVSH</dt><dd className="num">{eur(inv.vatTotal)}</dd>
+            <dt className="border-t border-slate-300 pt-1 text-base font-semibold">Për pagesë (€)</dt>
+            <dd className="num border-t border-slate-300 pt-1 text-base font-semibold">{eur(inv.total)}</dd>
+          </dl>
+        </section>
+
+        {inv.notes && <p className="whitespace-pre-line text-sm text-slate-600">{inv.notes}</p>}
+
+        {inv.journalEntryId && (
+          <p className="text-xs text-slate-500 print:hidden">
+            Regjistrimi kontabël: <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/journal`}>shih te regjistrimet</Link>
+            {inv.cancelledAt && <> · anuluar më {inv.cancelledAt.slice(0, 10)} me storno</>}
+          </p>
+        )}
+      </article>
+    </div>
+  );
+}
+
+function Party({ title, p }: {
+  title: string;
+  p?: { name: string; nui?: string | null; vatNumber?: string | null; fiscalNumber?: string | null; address?: string | null; city?: string | null; email?: string | null; phone?: string | null };
+}) {
+  return (
+    <div className="text-sm">
+      <h2 className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-500">{title}</h2>
+      {p && (
+        <>
+          <p className="font-semibold">{p.name}</p>
+          {(p.address || p.city) && <p>{[p.address, p.city].filter(Boolean).join(', ')}</p>}
+          {p.nui && <p>NUI: {p.nui}</p>}
+          {p.fiscalNumber && <p>Nr. fiskal: {p.fiscalNumber}</p>}
+          {p.vatNumber && <p>Nr. TVSH: {p.vatNumber}</p>}
+          {p.email && <p>{p.email}</p>}
+          {p.phone && <p>{p.phone}</p>}
+        </>
+      )}
+    </div>
+  );
+}

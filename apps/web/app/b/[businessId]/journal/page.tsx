@@ -232,9 +232,10 @@ function EntryRow({
             <div className="mt-3 flex gap-2">
               {e.status === 'draft' && can('journal.post') && <button className="btn" onClick={() => onAction(e.id, 'post')}>Posto</button>}
               {e.status === 'draft' && can('journal.create') && <button className="btn-secondary" onClick={() => onAction(e.id, 'delete')}>Fshi draftin</button>}
-              {e.status === 'posted' && !e.reversalOf && can('journal.reverse') && (
+              {e.status === 'posted' && !e.reversalOf && e.source !== 'invoice' && can('journal.reverse') && (
                 <button className="btn-secondary" onClick={() => onAction(e.id, 'reverse')}>Storno</button>
               )}
+              {e.source === 'invoice' && <span className="self-center text-xs text-slate-500">Nga një faturë: anulimi bëhet te fatura.</span>}
             </div>
           </td>
         </tr>

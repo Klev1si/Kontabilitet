@@ -163,3 +163,82 @@ export const auditLog = pgTable('audit_log', {
   data: jsonb('data'),
   at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('audit_log_business_idx').on(t.businessId, t.at)]);
+
+// ---------- Faturat (shitje dhe blerje) ----------
+
+export const invoiceKind = pgEnum('invoice_kind', ['sales', 'purchase']);
+export const invoiceStatus = pgEnum('invoice_status', ['draft', 'issued', 'cancelled']);
+
+/** Klientët dhe furnitorët e një biznesi. */
+export const partners = pgTable('partners', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  nui: text('nui'),
+  vatNumber: text('vat_number'),
+  address: text('address'),
+  city: text('city'),
+  email: text('email'),
+  phone: text('phone'),
+  isCustomer: boolean('is_customer').notNull().default(true),
+  isSupplier: boolean('is_supplier').notNull().default(false),
+  createdAt: createdAt(),
+}, (t) => [index('partners_business_idx').on(t.businessId, t.name)]);
+
+export const invoices = pgTable('invoices', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  kind: invoiceKind('kind').notNull(),
+  status: invoiceStatus('status').notNull().default('draft'),
+  /**
+   * Shitje: numri jepet nga baza kur fatura lëshohet (p.sh. 2026-0001).
+   * Blerje: numri i faturës së furnitorit, shkruhet nga përdoruesi.
+   */
+  number: text('number'),
+  /** Numri rendor brenda vitit, vetëm për shitjet */
+  sequence: integer('sequence'),
+  partnerId: uuid('partner_id').notNull().references(() => partners.id),
+  issueDate: date('issue_date').notNull(),
+  dueDate: date('due_date'),
+  currency: text('currency').notNull().default('EUR'),
+  notes: text('notes'),
+  subtotal: numeric('subtotal', { precision: 18, scale: 2 }).notNull().default('0'),
+  vatTotal: numeric('vat_total', { precision: 18, scale: 2 }).notNull().default('0'),
+  total: numeric('total', { precision: 18, scale: 2 }).notNull().default('0'),
+  journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
+  reversalEntryId: uuid('reversal_entry_id').references(() => journalEntries.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  issuedAt: timestamp('issued_at', { withTimezone: true }),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [
+  index('invoices_list_idx').on(t.businessId, t.kind, t.issueDate),
+  uniqueIndex('invoices_sales_number_uq').on(t.businessId, t.number).where(sql`${t.kind} = 'sales'`),
+  uniqueIndex('invoices_purchase_number_uq').on(t.businessId, t.partnerId, t.number).where(sql`${t.kind} = 'purchase' and ${t.status} <> 'cancelled'`),
+  check('invoices_totals_ck', sql`${t.total} = ${t.subtotal} + ${t.vatTotal}`),
+  check('invoices_due_ck', sql`${t.dueDate} is null or ${t.dueDate} >= ${t.issueDate}`),
+]);
+
+export const invoiceLines = pgTable('invoice_lines', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  invoiceId: uuid('invoice_id').notNull().references(() => invoices.id, { onDelete: 'cascade' }),
+  lineNo: integer('line_no').notNull(),
+  description: text('description').notNull(),
+  /** Llogaria e të hyrave (shitje) ose e shpenzimit/asetit (blerje) */
+  accountId: uuid('account_id').notNull().references(() => accounts.id),
+  quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+  unit: text('unit'),
+  unitPrice: numeric('unit_price', { precision: 18, scale: 4 }).notNull(),
+  discountPercent: numeric('discount_percent', { precision: 5, scale: 2 }).notNull().default('0'),
+  vatRate: numeric('vat_rate', { precision: 5, scale: 2 }).notNull(),
+  net: numeric('net', { precision: 18, scale: 2 }).notNull(),
+  vat: numeric('vat', { precision: 18, scale: 2 }).notNull(),
+  total: numeric('total', { precision: 18, scale: 2 }).notNull(),
+}, (t) => [
+  index('invoice_lines_invoice_idx').on(t.invoiceId),
+  check('invoice_lines_vat_rate_ck', sql`${t.vatRate} in (0, 8, 18)`),
+  check('invoice_lines_qty_ck', sql`${t.quantity} > 0 and ${t.unitPrice} >= 0`),
+  check('invoice_lines_discount_ck', sql`${t.discountPercent} between 0 and 100`),
+  check('invoice_lines_total_ck', sql`${t.total} = ${t.net} + ${t.vat}`),
+]);

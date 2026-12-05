@@ -15,6 +15,26 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Libri kryesor: regjistrime draft dhe të postuara, numërim rendor, storno, mbyllja e periudhës
 - Bilanci provues
 - Regjistri i auditimit për çdo veprim
+- Partnerët (klientët dhe furnitorët) me NUI, adresë dhe kontakt
+- Faturat e shitjes dhe blerjes: rreshta me sasi, çmim, zbritje dhe TVSH 18% / 8% / 0%,
+  draft → lëshuar → anuluar, pamje për printim/PDF nga shfletuesi
+
+### Faturat dhe libri kryesor
+
+Kur fatura lëshohet, krijohet dhe postohet automatikisht regjistrimi kontabël:
+
+| Fatura | Debi | Kredi |
+|---|---|---|
+| Shitje | 1200 Klientët (totali) | të hyrat sipas rreshtave (neto), 2200 TVSH e pagueshme |
+| Blerje | shpenzimi/stoqet/pajisjet (neto), 1400 TVSH e zbritshme | 2100 Furnitorët (totali) |
+
+- Shitjet marrin numër rendor pa boshllëqe brenda vitit (`2026-0001`) vetëm kur lëshohen; draftet nuk kanë numër.
+- Blerjet ruajnë numrin e faturës së furnitorit; i njëjti numër nga i njëjti furnitor refuzohet.
+- Biznesi pa TVSH lëshon shitje vetëm me 0%, dhe TVSH-ja e blerjeve i shtohet kostos (nuk zbritet).
+- TVSH llogaritet për çdo rresht dhe rrumbullakohet në cent (gjysma lart); totali është shuma e rreshtave.
+- Fatura e lëshuar nuk ndryshohet as fshihet. Anulimi bën storno në librin kryesor dhe fatura mbetet në arkiv.
+  Regjistrimi i një fature nuk stornohet veçmas nga faqja e regjistrimeve.
+- Këto rregulla zbatohen edhe nga baza (`drizzle/0003_invoice_rules.sql`).
 
 Rregullat kryesore zbatohen edhe nga baza, jo vetëm nga kodi:
 debi = kredi, regjistrimi i postuar nuk ndryshohet, periudha e mbyllur nuk pranon postime,
@@ -26,7 +46,7 @@ dhe një biznes nuk sheh asnjëherë të dhënat e një tjetri.
 apps/
   api/   NestJS + Drizzle ORM + PostgreSQL (port 4000)
     drizzle/   migrimet SQL (0001 = RLS dhe rregullat e librit kryesor)
-    src/       auth, businesses, ledger, db
+    src/       auth, businesses, ledger, invoices, db
     test/      teste end-to-end kundër PostgreSQL
   web/   Next.js + Tailwind (port 3000); /api/* përcillet te API
 ```
@@ -52,7 +72,8 @@ pnpm --filter @kontabilist/api test
 ```
 
 Testet krijojnë bazën `kontabilist_test` nga e para dhe kontrollojnë: kyçjen, krijimin e biznesit,
-balancimin, llogaritë e grupit, storno, mbylljen e periudhës, ndarjen mes zyrave (RLS) dhe lejet e roleve.
+balancimin, llogaritë e grupit, storno, mbylljen e periudhës, ndarjen mes zyrave (RLS) dhe lejet e roleve,
+si dhe faturat: totalet me TVSH, numërimin, regjistrimet kontabël, anulimin dhe pandryshueshmërinë.
 
 ## Shënime
 

@@ -1,0 +1,321 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { and, asc, desc, eq, gte, ilike, inArray, lte, ne, or, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import type { BusinessContext } from '../businesses/business-access';
+import { DbService, type Tx } from '../db/db.service';
+import { accounts, businesses, invoiceLines, invoices, partners } from '../db/schema';
+import { LedgerService } from '../ledger/ledger.service';
+import { CONTROL_ACCOUNTS, VAT_RATES, invoiceJournalLines, lineAccountAllowed, invoiceTotals, lineAmounts, vatBreakdown } from './invoice-math';
+
+const decimal = (max: number, label: string) =>
+  z
+    .union([z.string(), z.number()])
+    .transform((v) => String(v).trim().replace(',', '.'))
+    .refine((v) => new RegExp(`^\\d{1,14}(\\.\\d{1,${max}})?$`).test(v), `${label} duhet të jetë numër pozitiv me deri në ${max} decimale`);
+
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .optional()
+    .nullable()
+    .transform((v) => (v ? v : null));
+
+export const PartnerSchema = z.object({
+  name: z.string().trim().min(2).max(200),
+  nui: z.string().trim().regex(/^\d{9}$/, 'NUI duhet të ketë 9 shifra').optional().nullable().or(z.literal('').transform(() => null)),
+  vatNumber: optionalText(20),
+  address: optionalText(300),
+  city: optionalText(100),
+  email: z.email().optional().nullable().or(z.literal('').transform(() => null)),
+  phone: optionalText(50),
+  isCustomer: z.boolean().default(true),
+  isSupplier: z.boolean().default(false),
+});
+export type PartnerInput = z.infer<typeof PartnerSchema>;
+
+export const InvoiceLineSchema = z.object({
+  description: z.string().trim().min(1).max(500),
+  accountId: z.uuid(),
+  quantity: decimal(3, 'Sasia').refine((v) => Number(v) > 0, 'Sasia duhet të jetë më e madhe se 0'),
+  unit: optionalText(20),
+  unitPrice: decimal(4, 'Çmimi'),
+  discountPercent: decimal(2, 'Zbritja').default('0').refine((v) => Number(v) <= 100, 'Zbritja deri në 100%'),
+  vatRate: z
+    .union([z.string(), z.number()])
+    .transform((v) => String(Number(v)))
+    .refine((v): v is (typeof VAT_RATES)[number] => (VAT_RATES as readonly string[]).includes(v), 'Norma e TVSH-së: 18, 8 ose 0'),
+});
+
+export const InvoiceSchema = z
+  .object({
+    kind: z.enum(['sales', 'purchase']),
+    partnerId: z.uuid(),
+    issueDate: z.iso.date(),
+    dueDate: z.iso.date().optional().nullable(),
+    /** Vetëm për blerjet: numri i faturës së furnitorit */
+    number: optionalText(50),
+    notes: optionalText(2000),
+    lines: z.array(InvoiceLineSchema).min(1, 'Fatura duhet të ketë të paktën një rresht').max(500),
+  })
+  .refine((v) => !v.dueDate || v.dueDate >= v.issueDate, { message: 'Afati i pagesës nuk mund të jetë para datës së faturës', path: ['dueDate'] });
+export type InvoiceInput = z.infer<typeof InvoiceSchema>;
+
+export const ListInvoicesSchema = z.object({
+  kind: z.enum(['sales', 'purchase']).optional(),
+  status: z.enum(['draft', 'issued', 'cancelled']).optional(),
+  partnerId: z.uuid().optional(),
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+});
+
+const KIND_LABEL = { sales: 'Fatura e shitjes', purchase: 'Fatura e blerjes' } as const;
+
+@Injectable()
+export class InvoicesService {
+  constructor(
+    private readonly dbs: DbService,
+    private readonly ledger: LedgerService,
+  ) {}
+
+  // ---------- Partnerët ----------
+
+  listPartners(ctx: BusinessContext, role?: 'customer' | 'supplier', q?: string) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => {
+      const conds = [];
+      if (role === 'customer') conds.push(eq(partners.isCustomer, true));
+      if (role === 'supplier') conds.push(eq(partners.isSupplier, true));
+      if (q) conds.push(or(ilike(partners.name, `%${q}%`), ilike(partners.nui, `%${q}%`)));
+      return tx.select().from(partners).where(conds.length ? and(...conds) : undefined).orderBy(asc(partners.name));
+    });
+  }
+
+  createPartner(ctx: BusinessContext, input: PartnerInput) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const id = randomUUID();
+      await tx.insert(partners).values({ id, businessId: ctx.businessId, ...input });
+      await this.ledger.audit(tx, ctx, 'create', 'partner', id, input);
+      const [p] = await tx.select().from(partners).where(eq(partners.id, id));
+      return p;
+    });
+  }
+
+  updatePartner(ctx: BusinessContext, id: string, input: PartnerInput) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const [p] = await tx.update(partners).set(input).where(eq(partners.id, id)).returning();
+      if (!p) throw new NotFoundException('Partneri nuk u gjet');
+      await this.ledger.audit(tx, ctx, 'update', 'partner', id, input);
+      return p;
+    });
+  }
+
+  // ---------- Faturat ----------
+
+  list(ctx: BusinessContext, f: z.infer<typeof ListInvoicesSchema>) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => {
+      const conds = [];
+      if (f.kind) conds.push(eq(invoices.kind, f.kind));
+      if (f.status) conds.push(eq(invoices.status, f.status));
+      if (f.partnerId) conds.push(eq(invoices.partnerId, f.partnerId));
+      if (f.from) conds.push(gte(invoices.issueDate, f.from));
+      if (f.to) conds.push(lte(invoices.issueDate, f.to));
+      return tx
+        .select({
+          id: invoices.id, kind: invoices.kind, status: invoices.status, number: invoices.number,
+          issueDate: invoices.issueDate, dueDate: invoices.dueDate,
+          partnerId: invoices.partnerId, partnerName: partners.name,
+          subtotal: invoices.subtotal, vatTotal: invoices.vatTotal, total: invoices.total,
+        })
+        .from(invoices)
+        .innerJoin(partners, eq(partners.id, invoices.partnerId))
+        .where(conds.length ? and(...conds) : undefined)
+        .orderBy(desc(invoices.issueDate), desc(invoices.sequence), desc(invoices.createdAt));
+    });
+  }
+
+  get(ctx: BusinessContext, id: string) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => this.load(tx, id));
+  }
+
+  create(ctx: BusinessContext, input: InvoiceInput) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const id = randomUUID();
+      const { lines, totals } = await this.prepare(tx, ctx, input);
+      await this.assertSupplierNumberFree(tx, input);
+      await tx.insert(invoices).values({
+        id, businessId: ctx.businessId, kind: input.kind, partnerId: input.partnerId, issueDate: input.issueDate,
+        dueDate: input.dueDate ?? null, number: input.kind === 'purchase' ? input.number : null, notes: input.notes,
+        createdBy: ctx.userId, ...totals,
+      });
+      await this.insertLines(tx, ctx, id, lines);
+      await this.ledger.audit(tx, ctx, 'create_draft', 'invoice', id, input);
+      return this.load(tx, id);
+    });
+  }
+
+  update(ctx: BusinessContext, id: string, input: InvoiceInput) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const cur = await this.lockDraft(tx, id);
+      if (cur.kind !== input.kind) throw new BadRequestException('Lloji i faturës nuk ndryshohet');
+      const { lines, totals } = await this.prepare(tx, ctx, input);
+      await this.assertSupplierNumberFree(tx, input, id);
+      await tx.delete(invoiceLines).where(eq(invoiceLines.invoiceId, id));
+      await tx
+        .update(invoices)
+        .set({
+          partnerId: input.partnerId, issueDate: input.issueDate, dueDate: input.dueDate ?? null,
+          number: input.kind === 'purchase' ? input.number : null, notes: input.notes, ...totals,
+        })
+        .where(eq(invoices.id, id));
+      await this.insertLines(tx, ctx, id, lines);
+      await this.ledger.audit(tx, ctx, 'update_draft', 'invoice', id, input);
+      return this.load(tx, id);
+    });
+  }
+
+  remove(ctx: BusinessContext, id: string) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      await this.lockDraft(tx, id);
+      await tx.delete(invoices).where(eq(invoices.id, id));
+      await this.ledger.audit(tx, ctx, 'delete_draft', 'invoice', id);
+    });
+  }
+
+  /** Lëshimi: numri (shitje), regjistrimi kontabël i postuar dhe fatura bëhet e pandryshueshme. */
+  issue(ctx: BusinessContext, id: string) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const inv = await this.lockDraft(tx, id);
+      const full = await this.load(tx, id);
+      if (inv.kind === 'purchase' && !inv.number) throw new BadRequestException('Shëno numrin e faturës së furnitorit');
+      if (Number(inv.total) <= 0) throw new BadRequestException('Totali i faturës duhet të jetë më i madh se 0');
+
+      const [biz] = await tx.select({ vatRegistered: businesses.vatRegistered }).from(businesses).where(eq(businesses.id, ctx.businessId));
+      const control = await this.controlAccounts(tx);
+      const memo = `${full.partner.name}${inv.kind === 'purchase' ? ` · ${inv.number}` : ''}`;
+      const journalLines = invoiceJournalLines({
+        kind: inv.kind, vatRegistered: biz.vatRegistered, control, memo,
+        lines: full.lines.map((l) => ({ accountId: l.accountId, net: l.net, vat: l.vat, total: l.total })),
+      });
+
+      // Regjistrimi krijohet si draft, fatura merr numrin, pastaj regjistrimi postohet me numrin në përshkrim.
+      const entryId = await this.ledger.insertEntry(tx, ctx, {
+        date: inv.issueDate, description: KIND_LABEL[inv.kind], source: 'invoice', post: false, lines: journalLines,
+      });
+      const [issued] = await tx
+        .update(invoices)
+        .set({ status: 'issued', journalEntryId: entryId })
+        .where(eq(invoices.id, id))
+        .returning({ number: invoices.number });
+      await tx.execute(sql`
+        update journal_entries set description = ${`${KIND_LABEL[inv.kind]} nr. ${issued.number} · ${full.partner.name}`}, status = 'posted'
+         where id = ${entryId}`);
+      await this.ledger.audit(tx, ctx, 'issue', 'invoice', id, { number: issued.number, journalEntryId: entryId });
+      return this.load(tx, id);
+    });
+  }
+
+  /** Anulimi: stornon regjistrimin e faturës. Fatura mbetet në arkiv me statusin "anuluar". */
+  cancel(ctx: BusinessContext, id: string, date?: string) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const [inv] = await tx.select().from(invoices).where(eq(invoices.id, id)).for('update');
+      if (!inv) throw new NotFoundException('Fatura nuk u gjet');
+      if (inv.status !== 'issued' || !inv.journalEntryId) throw new BadRequestException('Anulohen vetëm faturat e lëshuara');
+      if (date && date < inv.issueDate) throw new BadRequestException('Data e anulimit nuk mund të jetë para datës së faturës');
+      const reversalId = await this.ledger.reverseInTx(
+        tx, ctx, inv.journalEntryId, date ?? inv.issueDate, `Anulim i faturës nr. ${inv.number}`,
+      );
+      await tx.update(invoices).set({ status: 'cancelled', reversalEntryId: reversalId }).where(eq(invoices.id, id));
+      await this.ledger.audit(tx, ctx, 'cancel', 'invoice', id, { reversalEntryId: reversalId });
+      return this.load(tx, id);
+    });
+  }
+
+  // ---------- Ndihmëse ----------
+
+  private async prepare(tx: Tx, ctx: BusinessContext, input: InvoiceInput) {
+    const [partner] = await tx.select({ id: partners.id }).from(partners).where(eq(partners.id, input.partnerId));
+    if (!partner) throw new BadRequestException('Partneri nuk u gjet');
+
+    const [biz] = await tx.select({ vatRegistered: businesses.vatRegistered }).from(businesses).where(eq(businesses.id, ctx.businessId));
+    if (input.kind === 'sales' && !biz.vatRegistered && input.lines.some((l) => l.vatRate !== '0')) {
+      throw new BadRequestException('Biznesi nuk është i regjistruar për TVSH: faturat e shitjes kanë TVSH 0%');
+    }
+
+    const ids = [...new Set(input.lines.map((l) => l.accountId))];
+    const accs = await tx.select({ id: accounts.id, code: accounts.code, type: accounts.type }).from(accounts).where(inArray(accounts.id, ids));
+    const byId = new Map(accs.map((a) => [a.id, a]));
+    for (const [i, l] of input.lines.entries()) {
+      const a = byId.get(l.accountId);
+      if (!a) throw new BadRequestException(`Rreshti ${i + 1}: llogaria nuk u gjet`);
+      if (!lineAccountAllowed(input.kind, a)) {
+        throw new BadRequestException(
+          `Rreshti ${i + 1}: llogaria ${a.code} nuk përdoret për ${input.kind === 'sales' ? 'shitje (zgjidh llogari të hyrash)' : 'blerje (zgjidh shpenzim, stoqe ose pajisje)'}`,
+        );
+      }
+    }
+
+    const lines = input.lines.map((l) => ({ ...l, ...lineAmounts(l) }));
+    return { lines, totals: invoiceTotals(lines) };
+  }
+
+  private async insertLines(tx: Tx, ctx: BusinessContext, invoiceId: string, lines: Awaited<ReturnType<InvoicesService['prepare']>>['lines']) {
+    await tx.insert(invoiceLines).values(
+      lines.map((l, i) => ({
+        businessId: ctx.businessId, invoiceId, lineNo: i + 1, description: l.description, accountId: l.accountId,
+        quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, discountPercent: l.discountPercent, vatRate: l.vatRate,
+        net: l.net, vat: l.vat, total: l.total,
+      })),
+    );
+  }
+
+  private async assertSupplierNumberFree(tx: Tx, input: InvoiceInput, exceptId?: string) {
+    if (input.kind !== 'purchase' || !input.number) return;
+    const conds = [
+      eq(invoices.kind, 'purchase'), eq(invoices.partnerId, input.partnerId), eq(invoices.number, input.number), ne(invoices.status, 'cancelled'),
+    ];
+    if (exceptId) conds.push(ne(invoices.id, exceptId));
+    const [dup] = await tx.select({ id: invoices.id }).from(invoices).where(and(...conds));
+    if (dup) throw new ConflictException(`Fatura nr. ${input.number} e këtij furnitori është regjistruar tashmë`);
+  }
+
+  private async lockDraft(tx: Tx, id: string) {
+    const [inv] = await tx.select().from(invoices).where(eq(invoices.id, id)).for('update');
+    if (!inv) throw new NotFoundException('Fatura nuk u gjet');
+    if (inv.status !== 'draft') throw new BadRequestException('Fatura e lëshuar nuk mund të ndryshohet; anuloje dhe bëj një të re');
+    return inv;
+  }
+
+  private async controlAccounts(tx: Tx) {
+    const codes = Object.values(CONTROL_ACCOUNTS);
+    const rows = await tx.select({ id: accounts.id, code: accounts.code }).from(accounts).where(inArray(accounts.code, codes));
+    const byCode = new Map(rows.map((r) => [r.code, r.id]));
+    const out = {} as Record<keyof typeof CONTROL_ACCOUNTS, string>;
+    for (const [k, code] of Object.entries(CONTROL_ACCOUNTS) as [keyof typeof CONTROL_ACCOUNTS, string][]) {
+      const id = byCode.get(code);
+      if (!id) throw new BadRequestException(`Mungon llogaria ${code} në planin kontabël`);
+      out[k] = id;
+    }
+    return out;
+  }
+
+  private async load(tx: Tx, id: string) {
+    const [inv] = await tx.select().from(invoices).where(eq(invoices.id, id));
+    if (!inv) throw new NotFoundException('Fatura nuk u gjet');
+    const [partner] = await tx.select().from(partners).where(eq(partners.id, inv.partnerId));
+    const lines = await tx
+      .select({
+        id: invoiceLines.id, lineNo: invoiceLines.lineNo, description: invoiceLines.description,
+        accountId: invoiceLines.accountId, accountCode: accounts.code, accountName: accounts.name,
+        quantity: invoiceLines.quantity, unit: invoiceLines.unit, unitPrice: invoiceLines.unitPrice,
+        discountPercent: invoiceLines.discountPercent, vatRate: invoiceLines.vatRate,
+        net: invoiceLines.net, vat: invoiceLines.vat, total: invoiceLines.total,
+      })
+      .from(invoiceLines)
+      .innerJoin(accounts, eq(accounts.id, invoiceLines.accountId))
+      .where(eq(invoiceLines.invoiceId, id))
+      .orderBy(asc(invoiceLines.lineNo));
+    return { ...inv, partner, lines, vatBreakdown: vatBreakdown(lines) };
+  }
+}

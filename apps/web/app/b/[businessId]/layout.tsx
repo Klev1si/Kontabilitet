@@ -9,6 +9,9 @@ import { BusinessCtx } from '@/components/business-context';
 
 
 const NAV = [
+  { href: 'sales', label: 'Shitjet' },
+  { href: 'purchases', label: 'Blerjet' },
+  { href: 'partners', label: 'Partnerët' },
   { href: 'journal', label: 'Regjistrimet' },
   { href: 'accounts', label: 'Plani kontabël' },
   { href: 'trial-balance', label: 'Bilanci provues' },
@@ -38,7 +41,7 @@ export default function BusinessLayout({ children }: { children: React.ReactNode
           );
         })}
       </TopBar>
-      <main className="mx-auto max-w-6xl p-6">
+      <main className="mx-auto max-w-6xl p-6 print:max-w-none print:p-0">
         {error ? <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p> : children}
       </main>
     </BusinessCtx.Provider>

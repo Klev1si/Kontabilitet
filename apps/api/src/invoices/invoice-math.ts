@@ -1,0 +1,106 @@
+import Decimal from 'decimal.js';
+
+/** Normat e TVSH-së në Kosovë (2026): standarde, e reduktuar, zero. */
+export const VAT_RATES = ['18', '8', '0'] as const;
+export type VatRate = (typeof VAT_RATES)[number];
+
+/** Llogaritë e kontrollit nga plani kontabël (shih ledger/chart-template.ts). */
+export const CONTROL_ACCOUNTS = {
+  receivables: '1200',
+  vatDeductible: '1400',
+  payables: '2100',
+  vatPayable: '2200',
+} as const;
+
+/**
+ * Llogaritë që lejohen në rreshtat e faturës.
+ * Shitje: të hyrat. Blerje: shpenzimet, ose asetet që blihen (stoqe 13xx, parapagime 15xx, pajisje 16xx).
+ * Paraja (11xx), klientët, TVSH dhe amortizimi i akumuluar nuk zgjidhen kurrë në rresht.
+ */
+export function lineAccountAllowed(kind: 'sales' | 'purchase', a: { code: string; type: string }) {
+  if ((Object.values(CONTROL_ACCOUNTS) as string[]).includes(a.code)) return false;
+  if (kind === 'sales') return a.type === 'revenue';
+  if (a.type === 'expense') return true;
+  return a.type === 'asset' && /^1[356]/.test(a.code) && a.code !== '1690';
+}
+
+export type LineInput = { quantity: string; unitPrice: string; discountPercent: string; vatRate: string };
+export type LineAmounts = { net: string; vat: string; total: string };
+
+const round2 = (d: Decimal) => d.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+
+/**
+ * Shumat e një rreshti. TVSH llogaritet për çdo rresht dhe rrumbullakohet në cent,
+ * kështu totali i faturës është gjithmonë shuma e rreshtave.
+ */
+export function lineAmounts(l: LineInput): LineAmounts {
+  const gross = new Decimal(l.quantity).times(l.unitPrice);
+  const net = round2(gross.times(new Decimal(100).minus(l.discountPercent)).div(100));
+  const vat = round2(net.times(l.vatRate).div(100));
+  return { net: net.toFixed(2), vat: vat.toFixed(2), total: net.plus(vat).toFixed(2) };
+}
+
+export function invoiceTotals(lines: LineAmounts[]) {
+  let net = new Decimal(0);
+  let vat = new Decimal(0);
+  for (const l of lines) {
+    net = net.plus(l.net);
+    vat = vat.plus(l.vat);
+  }
+  return { subtotal: net.toFixed(2), vatTotal: vat.toFixed(2), total: net.plus(vat).toFixed(2) };
+}
+
+/** Përmbledhja e TVSH-së sipas normës, për faturën dhe më vonë për librat e TVSH-së. */
+export function vatBreakdown(lines: (LineAmounts & { vatRate: string })[]) {
+  const by = new Map<string, { net: Decimal; vat: Decimal }>();
+  for (const l of lines) {
+    const k = new Decimal(l.vatRate).toString();
+    const cur = by.get(k) ?? { net: new Decimal(0), vat: new Decimal(0) };
+    by.set(k, { net: cur.net.plus(l.net), vat: cur.vat.plus(l.vat) });
+  }
+  return [...by.entries()]
+    .sort((a, b) => Number(b[0]) - Number(a[0]))
+    .map(([rate, v]) => ({ rate, net: v.net.toFixed(2), vat: v.vat.toFixed(2) }));
+}
+
+export type JournalLine = { accountId: string; debit: string; credit: string; memo?: string };
+
+/**
+ * Regjistrimi kontabël i një fature.
+ *  Shitje:  Dt 1200 Klientët (totali) / Kr të hyrat (neto, sipas llogarisë) / Kr 2200 TVSH e pagueshme
+ *  Blerje:  Dt shpenzimi ose aseti (neto) / Dt 1400 TVSH e zbritshme / Kr 2100 Furnitorët (totali)
+ * Biznesi që nuk është i regjistruar për TVSH nuk e zbret TVSH-në e blerjeve: ajo shtohet në kosto.
+ */
+export function invoiceJournalLines(args: {
+  kind: 'sales' | 'purchase';
+  vatRegistered: boolean;
+  lines: (LineAmounts & { accountId: string })[];
+  control: { receivables: string; payables: string; vatPayable: string; vatDeductible: string };
+  memo: string;
+}): JournalLine[] {
+  const { kind, vatRegistered, lines, control, memo } = args;
+  const byAccount = new Map<string, Decimal>();
+  let vat = new Decimal(0);
+  let total = new Decimal(0);
+  for (const l of lines) {
+    const deductible = kind === 'sales' || vatRegistered;
+    const amount = deductible ? new Decimal(l.net) : new Decimal(l.total);
+    byAccount.set(l.accountId, (byAccount.get(l.accountId) ?? new Decimal(0)).plus(amount));
+    if (deductible) vat = vat.plus(l.vat);
+    total = total.plus(l.total);
+  }
+
+  const out: JournalLine[] = [];
+  const side = (d: Decimal, debit: boolean) => (debit ? { debit: d.toFixed(2), credit: '0' } : { debit: '0', credit: d.toFixed(2) });
+  const isSales = kind === 'sales';
+
+  out.push({ accountId: isSales ? control.receivables : control.payables, ...side(total, isSales), memo });
+  for (const [accountId, amount] of byAccount) {
+    if (!amount.isZero()) out.push({ accountId, ...side(amount, !isSales), memo });
+  }
+  if (!vat.isZero()) {
+    out.push({ accountId: isSales ? control.vatPayable : control.vatDeductible, ...side(vat, !isSales), memo: `TVSH · ${memo}` });
+  }
+  // Rreshti i kontrollit (klient/furnitor) shkon i pari në debi për shitjet; për blerjet i fundit.
+  return isSales ? out : [...out.slice(1), out[0]];
+}
