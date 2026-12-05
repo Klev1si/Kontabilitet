@@ -11,6 +11,7 @@ import { BusinessCtx } from '@/components/business-context';
 const NAV = [
   { href: 'sales', label: 'Shitjet' },
   { href: 'purchases', label: 'Blerjet' },
+  { href: 'imports', label: 'Importi' },
   { href: 'partners', label: 'Partnerët' },
   { href: 'vat', label: 'TVSH' },
   { href: 'journal', label: 'Regjistrimet' },

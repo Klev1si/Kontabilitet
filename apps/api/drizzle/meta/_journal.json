@@ -29,6 +29,20 @@
       "when": 1796500738608,
       "tag": "0003_invoice_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796502039561,
+      "tag": "0004_customs",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796502040072,
+      "tag": "0005_customs_rules",
+      "breakpoints": true
     }
   ]
 }

@@ -24,6 +24,7 @@ export const BASE_CHART: TemplateAccount[] = [
 
   { code: '2', name: 'Detyrimet', type: 'liability', isPostable: false },
   { code: '2100', name: 'Llogaritë e pagueshme - furnitorët', type: 'liability', parentCode: '2' },
+  { code: '2150', name: 'Detyrimet ndaj doganës', type: 'liability', parentCode: '2' },
   { code: '2200', name: 'TVSH e pagueshme', type: 'liability', parentCode: '2' },
   { code: '2300', name: 'Pagat e pagueshme', type: 'liability', parentCode: '2' },
   { code: '2310', name: 'Tatimi në paga i pagueshëm', type: 'liability', parentCode: '2' },

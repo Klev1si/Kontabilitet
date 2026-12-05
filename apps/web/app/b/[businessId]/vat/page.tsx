@@ -6,7 +6,8 @@ import { useEffect, useState } from 'react';
 import { api, eur } from '@/lib/api';
 
 type BookRow = {
-  invoiceId: string;
+  documentType: 'invoice' | 'customs';
+  documentId: string;
   event: 'issued' | 'cancelled';
   bookDate: string;
   invoiceDate: string;
@@ -16,7 +17,7 @@ type BookRow = {
   net18: string; vat18: string; net8: string; vat8: string; net0: string;
   totalNet: string; totalVat: string; total: string;
 };
-type Book = { rows: BookRow[]; totals: Omit<BookRow, 'invoiceId' | 'event' | 'bookDate' | 'invoiceDate' | 'number' | 'partnerName' | 'partnerNui'> };
+type Book = { rows: BookRow[]; totals: Omit<BookRow, 'documentType' | 'documentId' | 'event' | 'bookDate' | 'invoiceDate' | 'number' | 'partnerName' | 'partnerNui'> };
 type VatPeriod = {
   business: { vatRegistered: boolean };
   period: { year: number; month: number; from: string; to: string; due: string };
@@ -24,7 +25,7 @@ type VatPeriod = {
   purchases: Book;
   summary: Record<
     'taxable18' | 'outputVat18' | 'taxable8' | 'outputVat8' | 'zeroRated' | 'outputVat' | 'purchasesNet' |
-    'inputVat18' | 'inputVat8' | 'inputVat' | 'netVat' | 'payable' | 'credit', string>;
+    'inputVat18' | 'inputVat8' | 'importVat' | 'inputVat' | 'netVat' | 'payable' | 'credit', string>;
   ledgerCheck: { ok: boolean; accounts: { account: string; label: string; ledger: string; books: string; difference: string }[] };
 };
 
@@ -109,6 +110,7 @@ export default function VatPage() {
               <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
                 <dt>18%</dt><dd className="num">{eur(s.inputVat18)}</dd>
                 <dt>8%</dt><dd className="num">{eur(s.inputVat8)}</dd>
+                {Number(s.importVat) !== 0 && (<><dt className="pl-3 text-slate-500">prej saj në import</dt><dd className="num text-slate-500">{eur(s.importVat)}</dd></>)}
                 <dt className="text-slate-500">Blerjet neto</dt><dd className="num text-slate-500">{eur(s.purchasesNet)}</dd>
                 <dt className="border-t border-slate-200 pt-1 font-medium">Gjithsej</dt>
                 <dd className="num border-t border-slate-200 pt-1 font-medium">{eur(s.inputVat)}</dd>
@@ -137,7 +139,7 @@ export default function VatPage() {
             ) : (
               <>
                 <p className="mb-2 font-medium text-amber-900">
-                  Librat nuk përputhen me librin kryesor. Ka regjistrime TVSH-je pa faturë (p.sh. TVSH në import ose korrigjime me dorë):
+                  Librat nuk përputhen me librin kryesor. Ka regjistrime TVSH-je pa faturë (p.sh. TVSH në import e regjistruar me dorë në vend të deklaratës doganore, ose korrigjime):
                   kontrolloji para deklarimit.
                 </p>
                 <table className="text-sm">
@@ -173,7 +175,7 @@ export default function VatPage() {
               <thead>
                 <tr>
                   <th className="w-24">Data</th>
-                  <th className="w-36">Nr. i faturës</th>
+                  <th className="w-36">Nr. i dokumentit</th>
                   <th>{tab === 'sales' ? 'Blerësi' : 'Shitësi'}</th>
                   <th className="w-28">NUI</th>
                   <th className="num">Baza 18%</th>
@@ -186,10 +188,11 @@ export default function VatPage() {
               </thead>
               <tbody>
                 {book?.rows.map((r) => (
-                  <tr key={`${r.invoiceId}-${r.event}`} className={r.event === 'cancelled' ? 'text-red-700' : ''}>
+                  <tr key={`${r.documentId}-${r.event}`} className={r.event === 'cancelled' ? 'text-red-700' : ''}>
                     <td className="tabular-nums">{r.bookDate}</td>
                     <td className="tabular-nums">
-                      <Link className="hover:underline" href={`/b/${businessId}/invoices/${r.invoiceId}`}>{r.number}</Link>
+                      <Link className="hover:underline" href={r.documentType === 'customs' ? `/b/${businessId}/imports` : `/b/${businessId}/invoices/${r.documentId}`}>{r.number}</Link>
+                      {r.documentType === 'customs' && <span className="ml-1 rounded bg-violet-50 px-1.5 py-0.5 text-xs text-violet-800">DUD</span>}
                       {r.event === 'cancelled' && <span className="ml-1 text-xs">(anulim i {r.invoiceDate})</span>}
                     </td>
                     <td>{r.partnerName}</td>

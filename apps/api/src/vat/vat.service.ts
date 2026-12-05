@@ -10,7 +10,9 @@ export type BookKind = 'sales' | 'purchase';
 
 /** Një rresht në librin e shitjeve ose blerjeve. Shumat janë me shenjë: anulimi del negativ. */
 export type BookRow = {
-  invoiceId: string;
+  /** Fatura, ose deklarata doganore (vetëm në librin e blerjeve) */
+  documentType: 'invoice' | 'customs';
+  documentId: string;
   event: 'issued' | 'cancelled';
   bookDate: string;
   invoiceDate: string;
@@ -70,6 +72,10 @@ export class VatService {
       const outputVat = new Decimal(st.totalVat);
       const net = outputVat.minus(inputVat);
 
+      const importVat = purchases
+        .filter((r) => r.documentType === 'customs')
+        .reduce((a, r) => a.plus(r.totalVat), new Decimal(0));
+
       const ledger = await this.ledgerMovement(tx, from, to);
       const checks = [
         { account: CONTROL_ACCOUNTS.vatPayable, label: 'TVSH e pagueshme (2200)', ledger: ledger.vatPayable, books: outputVat.toFixed(2) },
@@ -89,6 +95,8 @@ export class VatService {
           purchasesNet: pt.totalNet,
           inputVat18: biz.vatRegistered ? pt.vat18 : '0.00',
           inputVat8: biz.vatRegistered ? pt.vat8 : '0.00',
+          /** TVSH e paguar në doganë (pjesë e inputVat) */
+          importVat: biz.vatRegistered ? importVat.toFixed(2) : '0.00',
           inputVat: inputVat.toFixed(2),
           /** Pozitiv: për pagesë. Negativ: tepricë (kredi) që bartet. */
           netVat: net.toFixed(2),
@@ -105,7 +113,7 @@ export class VatService {
     const p = await this.period(ctx, year, month);
     const book = kind === 'sales' ? p.sales : p.purchases;
     const header = [
-      'Nr.', 'Data e regjistrimit', 'Data e faturës', 'Nr. i faturës', 'Lloji',
+      'Nr.', 'Data e regjistrimit', 'Data e dokumentit', 'Nr. i dokumentit', 'Lloji',
       kind === 'sales' ? 'Blerësi' : 'Shitësi', 'NUI', 'Nr. TVSH',
       'Baza 18%', 'TVSH 18%', 'Baza 8%', 'TVSH 8%', 'Baza 0%', 'Gjithsej baza', 'Gjithsej TVSH', 'Totali',
     ];
@@ -117,7 +125,8 @@ export class VatService {
     const lines = [header.map(cell).join(';')];
     book.rows.forEach((r, i) => {
       lines.push([
-        i + 1, r.bookDate, r.invoiceDate, r.number, r.event === 'cancelled' ? 'Anulim' : 'Faturë',
+        i + 1, r.bookDate, r.invoiceDate, r.number,
+        r.event === 'cancelled' ? 'Anulim' : r.documentType === 'customs' ? 'Deklaratë doganore' : 'Faturë',
         r.partnerName, r.partnerNui, r.partnerVatNumber,
         ...AMOUNT_KEYS.map((k) => n(r[k])),
       ].map(cell).join(';'));
@@ -140,22 +149,53 @@ export class VatService {
           join journal_entries je on je.id = i.reversal_entry_id
          where i.kind = ${kind} and i.status = 'cancelled'
            and je.date between ${from}::date and ${to}::date
+      ),
+      invoice_rows as (
+        select 'invoice' as "documentType", d.id as "documentId", d.event, d.book_date as book_date, d.issue_date as doc_date, d.number,
+               p.name as "partnerName", p.nui as "partnerNui", p.vat_number as "partnerVatNumber",
+               d.sign * coalesce(sum(l.net) filter (where l.vat_rate = 18), 0) as net18,
+               d.sign * coalesce(sum(l.vat) filter (where l.vat_rate = 18), 0) as vat18,
+               d.sign * coalesce(sum(l.net) filter (where l.vat_rate = 8), 0) as net8,
+               d.sign * coalesce(sum(l.vat) filter (where l.vat_rate = 8), 0) as vat8,
+               d.sign * coalesce(sum(l.net) filter (where l.vat_rate = 0), 0) as net0,
+               d.sign * coalesce(sum(l.net), 0) as total_net,
+               d.sign * coalesce(sum(l.vat), 0) as total_vat,
+               d.sign * coalesce(sum(l.total), 0) as total
+          from docs d
+          join partners p on p.id = d.partner_id
+          join invoice_lines l on l.invoice_id = d.id
+         group by d.id, d.event, d.book_date, d.issue_date, d.number, d.sign, p.name, p.nui, p.vat_number
+      ),
+      -- Importi: TVSH e paguar në doganë hyn në librin e blerjeve në muajin e deklaratës.
+      customs_docs as (
+        select c.*, c.date as book_date, 1 as sign, 'issued' as event
+          from customs_declarations c
+         where ${kind} = 'purchase' and c.date between ${from}::date and ${to}::date
+        union all
+        select c.*, je.date as book_date, -1 as sign, 'cancelled' as event
+          from customs_declarations c
+          join journal_entries je on je.id = c.reversal_entry_id
+         where ${kind} = 'purchase' and c.status = 'cancelled' and je.date between ${from}::date and ${to}::date
+      ),
+      customs_rows as (
+        select 'customs' as "documentType", c.id as "documentId", c.event, c.book_date, c.date as doc_date, c.number,
+               'Dogana e Kosovës' as "partnerName", null::text as "partnerNui", null::text as "partnerVatNumber",
+               c.sign * c.vat_base_18 as net18, c.sign * c.vat_18 as vat18,
+               c.sign * c.vat_base_8 as net8, c.sign * c.vat_8 as vat8,
+               0::numeric as net0,
+               c.sign * (c.vat_base_18 + c.vat_base_8) as total_net,
+               c.sign * (c.vat_18 + c.vat_8) as total_vat,
+               c.sign * (c.vat_base_18 + c.vat_base_8 + c.vat_18 + c.vat_8) as total
+          from customs_docs c
       )
-      select d.id as "invoiceId", d.event, d.book_date::text as "bookDate", d.issue_date::text as "invoiceDate", d.number,
-             p.name as "partnerName", p.nui as "partnerNui", p.vat_number as "partnerVatNumber",
-             (d.sign * coalesce(sum(l.net) filter (where l.vat_rate = 18), 0))::numeric(18,2)::text as "net18",
-             (d.sign * coalesce(sum(l.vat) filter (where l.vat_rate = 18), 0))::numeric(18,2)::text as "vat18",
-             (d.sign * coalesce(sum(l.net) filter (where l.vat_rate = 8), 0))::numeric(18,2)::text as "net8",
-             (d.sign * coalesce(sum(l.vat) filter (where l.vat_rate = 8), 0))::numeric(18,2)::text as "vat8",
-             (d.sign * coalesce(sum(l.net) filter (where l.vat_rate = 0), 0))::numeric(18,2)::text as "net0",
-             (d.sign * coalesce(sum(l.net), 0))::numeric(18,2)::text as "totalNet",
-             (d.sign * coalesce(sum(l.vat), 0))::numeric(18,2)::text as "totalVat",
-             (d.sign * coalesce(sum(l.total), 0))::numeric(18,2)::text as "total"
-        from docs d
-        join partners p on p.id = d.partner_id
-        join invoice_lines l on l.invoice_id = d.id
-       group by d.id, d.event, d.book_date, d.issue_date, d.number, d.sign, p.name, p.nui, p.vat_number
-       order by d.book_date, d.event desc, d.number`);
+      select "documentType", "documentId", event, book_date::text as "bookDate", doc_date::text as "invoiceDate", number,
+             "partnerName", "partnerNui", "partnerVatNumber",
+             net18::numeric(18,2)::text as "net18", vat18::numeric(18,2)::text as "vat18",
+             net8::numeric(18,2)::text as "net8", vat8::numeric(18,2)::text as "vat8",
+             net0::numeric(18,2)::text as "net0", total_net::numeric(18,2)::text as "totalNet",
+             total_vat::numeric(18,2)::text as "totalVat", total::numeric(18,2)::text as "total"
+        from (select * from invoice_rows union all select * from customs_rows) x
+       order by book_date, event desc, "documentType" desc, number`);
     return r.rows;
   }
 

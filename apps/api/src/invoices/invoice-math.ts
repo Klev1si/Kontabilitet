@@ -12,13 +12,16 @@ export const CONTROL_ACCOUNTS = {
   vatPayable: '2200',
 } as const;
 
+/** Detyrimi ndaj doganës kur TVSH dhe dogana nuk paguhen menjëherë nga banka. */
+export const CUSTOMS_PAYABLE = '2150';
+
 /**
  * Llogaritë që lejohen në rreshtat e faturës.
  * Shitje: të hyrat. Blerje: shpenzimet, ose asetet që blihen (stoqe 13xx, parapagime 15xx, pajisje 16xx).
  * Paraja (11xx), klientët, TVSH dhe amortizimi i akumuluar nuk zgjidhen kurrë në rresht.
  */
 export function lineAccountAllowed(kind: 'sales' | 'purchase', a: { code: string; type: string }) {
-  if ((Object.values(CONTROL_ACCOUNTS) as string[]).includes(a.code)) return false;
+  if ((Object.values(CONTROL_ACCOUNTS) as string[]).includes(a.code) || a.code === CUSTOMS_PAYABLE) return false;
   if (kind === 'sales') return a.type === 'revenue';
   if (a.type === 'expense') return true;
   return a.type === 'asset' && /^1[356]/.test(a.code) && a.code !== '1690';
@@ -103,4 +106,36 @@ export function invoiceJournalLines(args: {
   }
   // Rreshti i kontrollit (klient/furnitor) shkon i pari në debi për shitjet; për blerjet i fundit.
   return isSales ? out : [...out.slice(1), out[0]];
+}
+
+/** TVSH e importit sipas bazës; dogana e llogarit për çdo artikull, kështu lejohet diferencë e vogël. */
+export const CUSTOMS_VAT_TOLERANCE = '1.00';
+
+export function customsVatDifference(base: string, vat: string, rate: '18' | '8') {
+  const expected = new Decimal(base).times(rate).div(100).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+  return { expected: expected.toFixed(2), difference: new Decimal(vat).minus(expected).abs().toFixed(2) };
+}
+
+/**
+ * Regjistrimi i deklaratës doganore.
+ *  Dt 1400 TVSH e zbritshme (TVSH e importit) + Dt kosto/stoqet (dogana + akciza) / Kr banka ose 2150 (totali)
+ * Biznesi pa TVSH nuk e zbret: TVSH shtohet në kosto.
+ */
+export function customsJournalLines(args: {
+  vatRegistered: boolean;
+  duty: string; excise: string; vat18: string; vat8: string;
+  costAccountId: string; creditAccountId: string; vatDeductibleId: string;
+  memo: string;
+}): JournalLine[] {
+  const vat = new Decimal(args.vat18).plus(args.vat8);
+  let cost = new Decimal(args.duty).plus(args.excise);
+  if (!args.vatRegistered) cost = cost.plus(vat);
+  const total = new Decimal(args.duty).plus(args.excise).plus(vat);
+  const out: JournalLine[] = [];
+  if (args.vatRegistered && !vat.isZero()) {
+    out.push({ accountId: args.vatDeductibleId, debit: vat.toFixed(2), credit: '0', memo: `TVSH në import · ${args.memo}` });
+  }
+  if (!cost.isZero()) out.push({ accountId: args.costAccountId, debit: cost.toFixed(2), credit: '0', memo: `Doganë · ${args.memo}` });
+  out.push({ accountId: args.creditAccountId, debit: '0', credit: total.toFixed(2), memo: args.memo });
+  return out;
 }

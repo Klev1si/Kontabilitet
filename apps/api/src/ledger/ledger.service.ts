@@ -149,6 +149,9 @@ export class LedgerService {
       if (entry.source === 'invoice') {
         throw new BadRequestException('Regjistrimi i një fature stornohet duke anuluar faturën');
       }
+      if (entry.source === 'customs') {
+        throw new BadRequestException('Regjistrimi i një deklarate doganore stornohet duke anuluar deklaratën');
+      }
       const newId = await this.reverseInTx(tx, ctx, id, date);
       return this.loadEntry(tx, newId);
     });

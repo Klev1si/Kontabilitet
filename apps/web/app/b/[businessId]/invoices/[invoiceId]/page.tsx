@@ -76,6 +76,9 @@ export default function InvoicePage() {
         {inv.status === 'issued' && can('invoices.issue') && (
           <button className="btn-secondary" onClick={() => setCancelling((c) => !c)}>Anulo faturën</button>
         )}
+        {inv.kind === 'purchase' && inv.status === 'issued' && can('invoices.issue') && (
+          <Link className="btn-secondary" href={`/b/${businessId}/imports?invoice=${inv.id}`}>Shto deklaratën doganore</Link>
+        )}
         <button className="btn-secondary" onClick={() => window.print()}>Printo / PDF</button>
       </div>
 

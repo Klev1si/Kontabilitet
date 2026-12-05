@@ -127,7 +127,7 @@ describe('TVSH: librat dhe përmbledhja mujore', () => {
     expect(r.headers['content-disposition']).toContain('libri-shitjeve-2026-11.csv');
     const text = r.text.replace(/^﻿/, '');
     const lines = text.trim().split('\r\n');
-    expect(lines[0]).toBe('Nr.;Data e regjistrimit;Data e faturës;Nr. i faturës;Lloji;Blerësi;NUI;Nr. TVSH;Baza 18%;TVSH 18%;Baza 8%;TVSH 8%;Baza 0%;Gjithsej baza;Gjithsej TVSH;Totali');
+    expect(lines[0]).toBe('Nr.;Data e regjistrimit;Data e dokumentit;Nr. i dokumentit;Lloji;Blerësi;NUI;Nr. TVSH;Baza 18%;TVSH 18%;Baza 8%;TVSH 8%;Baza 0%;Gjithsej baza;Gjithsej TVSH;Totali');
     expect(lines[1]).toBe('1;2026-11-05;2026-11-05;2026-0002;Faturë;"Klienti; ""Gama""";810000009;;100,00;18,00;50,00;4,00;30,00;180,00;22,00;202,00');
     expect(lines[4]).toContain(';Anulim;');
     expect(lines[4]).toContain('-11,80');

@@ -242,3 +242,47 @@ export const invoiceLines = pgTable('invoice_lines', {
   check('invoice_lines_discount_ck', sql`${t.discountPercent} between 0 and 100`),
   check('invoice_lines_total_ck', sql`${t.total} = ${t.net} + ${t.vat}`),
 ]);
+
+// ---------- Importi: deklaratat doganore ----------
+
+export const customsStatus = pgEnum('customs_status', ['posted', 'cancelled']);
+
+/**
+ * Deklarata doganore e importit. TVSH paguhet në doganë dhe zbritet në muajin e deklaratës.
+ * Mallin e faturon furnitori i huaj (faturë blerjeje me TVSH 0%); këtu hyjnë TVSH, dogana dhe akciza.
+ */
+export const customsDeclarations = pgTable('customs_declarations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  status: customsStatus('status').notNull().default('posted'),
+  /** Numri i deklaratës doganore (DUD) */
+  number: text('number').notNull(),
+  date: date('date').notNull(),
+  /** Fatura e furnitorit të huaj, nëse është regjistruar */
+  purchaseInvoiceId: uuid('purchase_invoice_id').references(() => invoices.id),
+  /** Vlera doganore e mallit: vetëm për informim, mallin e regjistron fatura e furnitorit */
+  customsValue: numeric('customs_value', { precision: 18, scale: 2 }).notNull().default('0'),
+  duty: numeric('duty', { precision: 18, scale: 2 }).notNull().default('0'),
+  excise: numeric('excise', { precision: 18, scale: 2 }).notNull().default('0'),
+  vatBase18: numeric('vat_base_18', { precision: 18, scale: 2 }).notNull().default('0'),
+  vat18: numeric('vat_18', { precision: 18, scale: 2 }).notNull().default('0'),
+  vatBase8: numeric('vat_base_8', { precision: 18, scale: 2 }).notNull().default('0'),
+  vat8: numeric('vat_8', { precision: 18, scale: 2 }).notNull().default('0'),
+  /** Gjithsej e paguar në doganë: dogana + akciza + TVSH */
+  total: numeric('total', { precision: 18, scale: 2 }).notNull(),
+  /** Llogaria ku hyn dogana dhe akciza (zakonisht 1300 Stoqet) */
+  costAccountId: uuid('cost_account_id').notNull().references(() => accounts.id),
+  /** Nga paguhet: banka/arka, ose 2150 Detyrimet ndaj doganës */
+  creditAccountId: uuid('credit_account_id').notNull().references(() => accounts.id),
+  notes: text('notes'),
+  journalEntryId: uuid('journal_entry_id').notNull().references(() => journalEntries.id),
+  reversalEntryId: uuid('reversal_entry_id').references(() => journalEntries.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [
+  index('customs_declarations_date_idx').on(t.businessId, t.date),
+  uniqueIndex('customs_declarations_number_uq').on(t.businessId, t.number).where(sql`${t.status} <> 'cancelled'`),
+  check('customs_declarations_amounts_ck', sql`${t.customsValue} >= 0 and ${t.duty} >= 0 and ${t.excise} >= 0 and ${t.vatBase18} >= 0 and ${t.vat18} >= 0 and ${t.vatBase8} >= 0 and ${t.vat8} >= 0`),
+  check('customs_declarations_total_ck', sql`${t.total} = ${t.duty} + ${t.excise} + ${t.vat18} + ${t.vat8} and ${t.total} > 0`),
+]);

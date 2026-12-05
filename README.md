@@ -45,9 +45,25 @@ Faqja **TVSH** jep për çdo muaj librin e shitjeve, librin e blerjeve dhe përm
 - Fatura hyn në muajin e lëshimit. Fatura e anuluar del me minus në muajin e anulimit (data e stornos),
   kështu muajt e deklaruar nuk ndryshojnë.
 - Kontrolli me librin kryesor: lëvizja e 2200 dhe 1400 krahasohet me librat. Diferenca tregon TVSH të regjistruar
-  pa faturë (p.sh. TVSH në import) që duhet kontrolluar para deklarimit.
+  me dorë pa dokument që duhet kontrolluar para deklarimit.
+- TVSH e importit: hyn nga deklaratat doganore (shih më poshtë) në librin e blerjeve, me rresht të veçantë në përmbledhje.
 - Eksport CSV për Excel (`;`, presje dhjetore, UTF-8). Kolonat janë ato të zakonshme të librave dhe duhen krahasuar
   me shabllonin aktual të ATK-së para ngarkimit në EDI.
+
+### Importi (deklaratat doganore)
+
+Fatura e furnitorit të huaj regjistrohet si blerje me TVSH 0%. TVSH paguhet në doganë dhe zbritet në muajin e
+deklaratës, prandaj deklarata doganore (DUD) regjistrohet veçmas te faqja **Importi**:
+
+| Debi | Kredi |
+|---|---|
+| 1400 TVSH e zbritshme (TVSH e importit), stoqet/kosto (dogana + akciza) | 2150 Detyrimet ndaj doganës, ose banka/arka |
+
+- TVSH kontrollohet ndaj bazës × normës; lejohet diferencë deri në 1 € (dogana rrumbullakon për artikull).
+- Numri i deklaratës nuk regjistrohet dy herë. Deklarata nuk ndryshohet; anulimi bën storno dhe del me minus
+  në muajin e anulimit.
+- Biznesi pa TVSH: TVSH e importit hyn në kosto.
+- Migrimi `0005` shton llogarinë 2150 edhe te bizneset ekzistuese.
 
 Rregullat kryesore zbatohen edhe nga baza, jo vetëm nga kodi:
 debi = kredi, regjistrimi i postuar nuk ndryshohet, periudha e mbyllur nuk pranon postime,
@@ -59,7 +75,7 @@ dhe një biznes nuk sheh asnjëherë të dhënat e një tjetri.
 apps/
   api/   NestJS + Drizzle ORM + PostgreSQL (port 4000)
     drizzle/   migrimet SQL (0001 = RLS dhe rregullat e librit kryesor)
-    src/       auth, businesses, ledger, invoices, vat, db
+    src/       auth, businesses, ledger, invoices, customs, vat, db
     test/      teste end-to-end kundër PostgreSQL
   web/   Next.js + Tailwind (port 3000); /api/* përcillet te API
 ```
