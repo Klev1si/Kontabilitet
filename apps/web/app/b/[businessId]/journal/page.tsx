@@ -19,6 +19,7 @@ const LOCKED: Record<string, string> = {
   invoice: 'Nga një faturë: anulimi bëhet te fatura.',
   customs: 'Nga një deklaratë doganore: anulimi bëhet te Importi.',
   bank: 'Nga banka: hiqe përputhjen te Banka.',
+  cash: 'Nga një mandat: anulimi bëhet te Arka.',
   opening: 'Gjendja fillestare: ndryshohet duke e rihapur te Gjendja fillestare.',
 };
 

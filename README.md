@@ -21,6 +21,7 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Librat e TVSH-së dhe përmbledhja mujore, TVSH e importit nga deklaratat doganore
 - Banka: importi i ekstrakteve (CSV, CAMT.053), përputhja me faturat dhe statusi i pagesës
 - Gjendja fillestare: saldot e llogarive dhe faturat e papaguara nga para fillimit
+- Arka: mandatet e arkëtimit dhe të pagesës, pagesa e faturave me para në dorë, libri i arkës
 
 ### Faturat dhe libri kryesor
 
@@ -93,6 +94,21 @@ Faqja **Banka** mban llogaritë bankare, importon ekstraktet dhe lidh çdo lëvi
 - Transaksioni që nuk regjistrohet (p.sh. transfer mes dy llogarive tona, i regjistruar te tjetra) shpërfillet me arsye.
 - Të dhënat nga banka (data, shuma, përshkrimi) nuk ndryshohen as nga baza (`drizzle/0007_bank_rules.sql`).
 
+### Arka
+
+Faqja **Arka** mban arkat dhe mandatet:
+
+- Arka e parë lidhet me 1100 Paraja në arkë; të tjerat me 1101–1109 ("Arka · emri"). Bankat nuk mund të përdorin 110x.
+- **Mandat arkëtimi** (`MA-2026-0001`) dhe **mandat pagese** (`MP-2026-0001`), me numër rendor për çdo arkë dhe vit nga baza.
+  Postohen menjëherë dhe printohen me nënshkrimet (dorëzoi/mori, arkëtari).
+- Mandati paguan fatura (edhe pjesërisht ose disa njëherësh; partneri merret nga fatura) dhe/ose shkon në një llogari,
+  me butona për kapitalin e pronarit, huatë, shpenzimet, qiranë, pagat. Nga fatura: **Arkëto me arkë / Paguaj me arkë**.
+- Nuk lejohen: transferet arkë ↔ bankë (regjistrohen te Banka nga ekstrakti, që të mos dyfishohen), 1200/2100 pa faturë, 1400/2200.
+- **Arka nuk del në minus** në asnjë ditë nga data e mandatit e tutje; kontrollohet edhe kur anulohet një arkëtim.
+- Anulimi bën storno dhe i kthen faturat të papaguara. Mandati nuk ndryshon dhe nuk fshihet (`drizzle/0011_cash_rules.sql`).
+- **Libri i arkës** për periudhë: saldo fillestare, çdo lëvizje (edhe ato nga banka ose gjendja fillestare) me saldo, saldo përfundimtare; printohet.
+- Arkëtari (roli `cashier`) bën mandate dhe sheh faturat, por nuk lëshon e nuk anulon fatura.
+
 ### Gjendja fillestare
 
 Kur një biznes fillon në Kontabilist (në fillim të vitit ose gjatë vitit, nga një program tjetër), faqja
@@ -151,7 +167,8 @@ balancimin, llogaritë e grupit, storno, mbylljen e periudhës, ndarjen mes zyra
 si dhe faturat (totalet me TVSH, numërimin, regjistrimet kontabël, anulimin, pandryshueshmërinë)
 TVSH-në (librat mujorë, anulimet në muaj tjetër, kontrolli me librin kryesor, CSV), importin
 bankën (importi CSV/CAMT pa dyfishime, sugjerimet, pagesat e pjesshme dhe për disa fatura, storno, lejet)
-dhe gjendjen fillestare (balancimi, faturat fillestare dhe numërimi, rihapja, pagesat, data).
+gjendjen fillestare (balancimi, faturat fillestare dhe numërimi, rihapja, pagesat, data) dhe arkën
+(numërimi i mandateve, pagesat e faturave, saldo jo negative, anulimi, libri i arkës, rolet).
 
 ## Shënime
 

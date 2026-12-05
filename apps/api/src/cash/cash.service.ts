@@ -251,6 +251,18 @@ export class CashService {
     });
   }
 
+  /** Faturat e papaguara për formën e mandatit (arkëtari nuk ka qasje te Banka). */
+  listOpenInvoices(ctx: BusinessContext, kind?: 'sales' | 'purchase') {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) =>
+      (await tx.execute<{ id: string; kind: 'sales' | 'purchase'; number: string; issueDate: string; total: string; remaining: string; partnerId: string; partnerName: string }>(sql`
+        select i.id, i.kind, i.number, i.issue_date::text as "issueDate", i.total::text as total, i.partner_id as "partnerId", pt.name as "partnerName",
+               (i.total - coalesce((select sum(p.amount) from invoice_payments p where p.invoice_id = i.id), 0))::numeric(18,2)::text as remaining
+          from invoices i join partners pt on pt.id = i.partner_id
+         where i.status = 'issued' and (${kind ?? null}::text is null or i.kind::text = ${kind ?? null})
+           and i.total > coalesce((select sum(p.amount) from invoice_payments p where p.invoice_id = i.id), 0)
+         order by pt.name, i.issue_date, i.number`)).rows);
+  }
+
   // ---------- Ndihmëse ----------
 
   /** Saldo e arkës nuk del në minus në asnjë ditë nga `from` e tutje. */

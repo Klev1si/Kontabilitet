@@ -4,6 +4,7 @@ import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../
 import { ZodPipe } from '../common/zod.pipe';
 import { BookSchema, CashDocSchema, CashService, ListDocsSchema, RegisterSchema, type CashDocInput } from './cash.service';
 
+const OpenQuery = z.object({ kind: z.enum(['sales', 'purchase']).optional() });
 const CancelSchema = z.object({ date: z.iso.date().optional() });
 
 @Controller('businesses/:businessId/cash')
@@ -27,6 +28,12 @@ export class CashController {
   @RequirePermission('cash.read')
   book(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Query(new ZodPipe(BookSchema)) q: z.infer<typeof BookSchema>) {
     return this.cash.book(ctx, id, q.from, q.to);
+  }
+
+  @Get('open-invoices')
+  @RequirePermission('cash.read')
+  openInvoices(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(OpenQuery)) q: z.infer<typeof OpenQuery>) {
+    return this.cash.listOpenInvoices(ctx, q.kind);
   }
 
   @Get('documents')

@@ -13,6 +13,7 @@ const NAV = [
   { href: 'purchases', label: 'Blerjet' },
   { href: 'imports', label: 'Importi' },
   { href: 'bank', label: 'Banka' },
+  { href: 'cash', label: 'Arka' },
   { href: 'partners', label: 'Partnerët' },
   { href: 'vat', label: 'TVSH' },
   { href: 'journal', label: 'Regjistrimet' },

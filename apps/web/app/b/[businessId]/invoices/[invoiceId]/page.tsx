@@ -195,17 +195,32 @@ export default function InvoicePage() {
               <span className={Number(inv.remaining) > 0 ? 'text-amber-800' : 'text-green-700'}>
                 {Number(inv.remaining) > 0 ? <>Mbetet: <span className="tabular-nums">{eur(inv.remaining)} €</span></> : '✓ E paguar plotësisht'}
               </span>
-              {Number(inv.remaining) > 0 && can('bank.manage') && (
-                <Link className="ml-auto text-blue-700 hover:underline" href={`/b/${businessId}/bank`}>Përputh pagesën te Banka →</Link>
+              {Number(inv.remaining) > 0 && (
+                <span className="ml-auto flex gap-4">
+                  {can('cash.manage') && (
+                    <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/cash?invoice=${inv.id}`}>
+                      {inv.kind === 'sales' ? 'Arkëto me arkë' : 'Paguaj me arkë'} →
+                    </Link>
+                  )}
+                  {can('bank.manage') && <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/bank`}>Përputh pagesën te Banka →</Link>}
+                </span>
               )}
             </div>
             {inv.payments.length > 0 && (
               <ul className="mt-2 space-y-0.5 text-slate-600">
-                {inv.payments.map((p) => <li key={p.id} className="tabular-nums">{p.date} · me bankë · {eur(p.amount)} €</li>)}
+                {inv.payments.map((p) => (
+                  <li key={p.id} className="tabular-nums">
+                    {p.date} ·{' '}
+                    {p.cashDocumentId
+                      ? <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/cash/${p.cashDocumentId}`}>me arkë · {p.cashNumber}</Link>
+                      : 'me bankë'}
+                    {' '}· {eur(p.amount)} €
+                  </li>
+                ))}
               </ul>
             )}
             {inv.payments.length > 0 && can('invoices.issue') && (
-              <p className="mt-2 text-xs text-slate-500">Fatura me pagesa nuk anulohet. Për ta anuluar, hiq më parë përputhjen e pagesës te Banka.</p>
+              <p className="mt-2 text-xs text-slate-500">Fatura me pagesa nuk anulohet. Për ta anuluar, hiq më parë pagesën (përputhjen te Banka ose mandatin te Arka).</p>
             )}
           </section>
         )}

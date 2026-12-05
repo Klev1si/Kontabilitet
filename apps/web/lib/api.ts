@@ -132,7 +132,7 @@ export type Invoice = Omit<InvoiceSummary, 'partnerName'> & {
   partner: Partner;
   lines: InvoiceLine[];
   vatBreakdown: { rate: string; net: string; vat: string }[];
-  payments: { id: string; amount: string; date: string; bankTransactionId: string }[];
+  payments: { id: string; amount: string; date: string; bankTransactionId: string | null; cashDocumentId: string | null; cashNumber: string | null }[];
   remaining: string;
 };
 
@@ -203,3 +203,46 @@ export type OpeningBalance = {
   firstEntryDate: string | null;
   paid: { invoiceId: string; number: string | null; paid: string }[];
 };
+
+export type CashRegister = { id: string; name: string; ledgerAccountId: string; ledgerCode: string; balance: string; lastDate: string | null };
+export type CashKind = 'receipt' | 'payment';
+export type CashDocSummary = {
+  id: string;
+  cashRegisterId: string;
+  kind: CashKind;
+  status: 'posted' | 'cancelled';
+  number: string;
+  date: string;
+  partnerId: string | null;
+  partnerName: string | null;
+  person: string | null;
+  description: string;
+  amount: string;
+  /** Numrat e faturave të paguara, të ndarë me presje */
+  invoices: string | null;
+};
+export type CashDoc = Omit<CashDocSummary, 'partnerName' | 'invoices'> & {
+  register: { id: string; name: string };
+  partner: Partner | null;
+  payments: { invoiceId: string; amount: string; number: string; kind: InvoiceKind }[];
+  lines: { accountCode: string; accountName: string; debit: string; credit: string; memo: string | null }[];
+  entryNumber: number;
+  journalEntryId: string;
+  reversalEntryId: string | null;
+  cancelledAt: string | null;
+  createdAt: string;
+};
+export type CashBook = {
+  register: { id: string; name: string };
+  from: string;
+  to: string;
+  opening: string;
+  rows: {
+    entryId: string; entryNumber: number; date: string; source: string; description: string; inflow: string; outflow: string;
+    documentId: string | null; documentNumber: string | null; cancels: boolean; partnerName: string | null; person: string | null; balance: string;
+  }[];
+  inflow: string;
+  outflow: string;
+  closing: string;
+};
+export const CASH_KIND: Record<CashKind, string> = { receipt: 'Mandat arkëtimi', payment: 'Mandat pagese' };
