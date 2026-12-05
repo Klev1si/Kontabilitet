@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
-import { accounts, businesses, invoiceLines, invoicePayments, invoices, partners } from '../db/schema';
+import { accounts, businesses, invoiceLines, invoicePayments, invoices, partners, cashDocuments } from '../db/schema';
 import { LedgerService } from '../ledger/ledger.service';
 import { CONTROL_ACCOUNTS, VAT_RATES, invoiceJournalLines, lineAccountAllowed, invoiceTotals, lineAmounts, vatBreakdown } from './invoice-math';
 
@@ -319,8 +319,12 @@ export class InvoicesService {
       .where(eq(invoiceLines.invoiceId, id))
       .orderBy(asc(invoiceLines.lineNo));
     const payments = await tx
-      .select({ id: invoicePayments.id, amount: invoicePayments.amount, date: invoicePayments.date, bankTransactionId: invoicePayments.bankTransactionId })
+      .select({
+        id: invoicePayments.id, amount: invoicePayments.amount, date: invoicePayments.date,
+        bankTransactionId: invoicePayments.bankTransactionId, cashDocumentId: invoicePayments.cashDocumentId, cashNumber: cashDocuments.number,
+      })
       .from(invoicePayments)
+      .leftJoin(cashDocuments, eq(cashDocuments.id, invoicePayments.cashDocumentId))
       .where(eq(invoicePayments.invoiceId, id))
       .orderBy(asc(invoicePayments.date));
     const paid = payments.reduce((s, p) => s + Math.round(Number(p.amount) * 100), 0);

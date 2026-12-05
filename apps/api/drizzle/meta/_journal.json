@@ -71,6 +71,20 @@
       "when": 1796503969624,
       "tag": "0009_opening_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796504562599,
+      "tag": "0010_cash",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796504600970,
+      "tag": "0011_cash_rules",
+      "breakpoints": true
     }
   ]
 }

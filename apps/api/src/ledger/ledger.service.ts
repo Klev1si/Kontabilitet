@@ -152,6 +152,9 @@ export class LedgerService {
       if (entry.source === 'bank') {
         throw new BadRequestException('Regjistrimi bankar stornohet duke hequr përputhjen te faqja e bankës');
       }
+      if (entry.source === 'cash') {
+        throw new BadRequestException('Regjistrimi i një mandati stornohet duke anuluar mandatin te Arka');
+      }
       if (entry.source === 'opening') {
         throw new BadRequestException('Gjendja fillestare korrigjohet duke e rihapur te faqja Gjendja fillestare');
       }

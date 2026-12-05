@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   boolean,
   check,
   date,
@@ -348,14 +349,18 @@ export const invoicePayments = pgTable('invoice_payments', {
   id: uuid('id').primaryKey().defaultRandom(),
   businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
   invoiceId: uuid('invoice_id').notNull().references(() => invoices.id),
-  bankTransactionId: uuid('bank_transaction_id').notNull().references(() => bankTransactions.id, { onDelete: 'cascade' }),
+  /** Pagesa vjen ose nga banka, ose nga arka (saktësisht njëra) */
+  bankTransactionId: uuid('bank_transaction_id').references(() => bankTransactions.id, { onDelete: 'cascade' }),
+  cashDocumentId: uuid('cash_document_id').references((): AnyPgColumn => cashDocuments.id),
   amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
   date: date('date').notNull(),
   createdAt: createdAt(),
 }, (t) => [
   index('invoice_payments_invoice_idx').on(t.invoiceId),
   index('invoice_payments_tx_idx').on(t.bankTransactionId),
+  index('invoice_payments_cash_idx').on(t.cashDocumentId),
   check('invoice_payments_amount_ck', sql`${t.amount} > 0`),
+  check('invoice_payments_source_ck', sql`num_nonnulls(${t.bankTransactionId}, ${t.cashDocumentId}) = 1`),
 ]);
 
 export const openingStatus = pgEnum('opening_status', ['draft', 'posted']);
@@ -379,4 +384,45 @@ export const openingBalances = pgTable('opening_balances', {
   createdAt: createdAt(),
 }, (t) => [
   uniqueIndex('opening_balances_business_uq').on(t.businessId),
+]);
+
+/** Arka: e para lidhet me 1100, të tjerat me 1101–1109. */
+export const cashRegisters = pgTable('cash_registers', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  ledgerAccountId: uuid('ledger_account_id').notNull().references(() => accounts.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('cash_registers_ledger_uq').on(t.ledgerAccountId),
+]);
+
+export const cashDocKind = pgEnum('cash_doc_kind', ['receipt', 'payment']);
+export const cashDocStatus = pgEnum('cash_doc_status', ['posted', 'cancelled']);
+
+/** Mandat arkëtimi (MA) ose mandat pagese (MP): postohet menjëherë, anulohet me storno. */
+export const cashDocuments = pgTable('cash_documents', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  cashRegisterId: uuid('cash_register_id').notNull().references(() => cashRegisters.id),
+  kind: cashDocKind('kind').notNull(),
+  status: cashDocStatus('status').notNull().default('posted'),
+  /** MA-2026-0001 / MP-2026-0001, i dhënë nga baza për çdo arkë */
+  number: text('number'),
+  sequence: integer('sequence'),
+  date: date('date').notNull(),
+  partnerId: uuid('partner_id').references(() => partners.id),
+  /** Kush i dorëzoi / mori paratë */
+  person: text('person'),
+  description: text('description').notNull(),
+  amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
+  journalEntryId: uuid('journal_entry_id').notNull().references(() => journalEntries.id),
+  reversalEntryId: uuid('reversal_entry_id').references(() => journalEntries.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('cash_documents_number_uq').on(t.cashRegisterId, t.number),
+  index('cash_documents_list_idx').on(t.businessId, t.cashRegisterId, t.date),
+  check('cash_documents_amount_ck', sql`${t.amount} > 0`),
 ]);
