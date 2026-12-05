@@ -100,6 +100,8 @@ export type InvoiceSummary = {
   subtotal: string;
   vatTotal: string;
   total: string;
+  /** Sa është paguar përmes bankës */
+  paid: string;
 };
 
 export type InvoiceLine = {
@@ -128,6 +130,8 @@ export type Invoice = Omit<InvoiceSummary, 'partnerName'> & {
   partner: Partner;
   lines: InvoiceLine[];
   vatBreakdown: { rate: string; net: string; vat: string }[];
+  payments: { id: string; amount: string; date: string; bankTransactionId: string }[];
+  remaining: string;
 };
 
 export const INVOICE_STATUS: Record<InvoiceStatus, { label: string; cls: string }> = {
@@ -142,3 +146,45 @@ export const statusLabel = (kind: InvoiceKind, status: InvoiceStatus) =>
 
 /** Numër me deri në `max` decimale, pa zero të panevojshme (3.000 -> 3). */
 export const qty = (v: string | number, max = 3) => formatNumber(v, 0, max);
+
+export type BankAccount = {
+  id: string;
+  name: string;
+  iban: string | null;
+  currency: string;
+  ledgerAccountId: string;
+  ledgerCode: string;
+  balance: string;
+  unmatched: number;
+  lastDate: string | null;
+};
+
+export type BankTxStatus = 'unmatched' | 'matched' | 'ignored';
+
+export type BankTransaction = {
+  id: string;
+  bankAccountId: string;
+  date: string;
+  /** Pozitive = hyrje, negative = dalje */
+  amount: string;
+  description: string;
+  counterparty: string | null;
+  reference: string | null;
+  status: BankTxStatus;
+  journalEntryId: string | null;
+  note: string | null;
+  payments: { invoiceId: string; amount: string; number: string; kind: InvoiceKind }[];
+  /** `group`: pagesë e vetme për disa fatura të të njëjtit partner */
+  suggestions: { invoiceId: string; number: string; partnerName: string; remaining: string; score: number; reasons: string[]; group: boolean }[];
+};
+
+export type OpenInvoice = {
+  id: string;
+  kind: InvoiceKind;
+  number: string;
+  issueDate: string;
+  total: string;
+  paid: string;
+  remaining: string;
+  partnerName: string;
+};

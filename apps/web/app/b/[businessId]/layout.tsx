@@ -12,6 +12,7 @@ const NAV = [
   { href: 'sales', label: 'Shitjet' },
   { href: 'purchases', label: 'Blerjet' },
   { href: 'imports', label: 'Importi' },
+  { href: 'bank', label: 'Banka' },
   { href: 'partners', label: 'Partnerët' },
   { href: 'vat', label: 'TVSH' },
   { href: 'journal', label: 'Regjistrimet' },

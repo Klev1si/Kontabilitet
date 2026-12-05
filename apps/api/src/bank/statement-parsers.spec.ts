@@ -137,6 +137,19 @@ describe('sugjerimet', () => {
     expect(s.map((x) => x.invoiceId)).toEqual(['p1']);
   });
 
+  it('një pagesë për disa fatura të të njëjtit partner sugjerohet si grup', () => {
+    const lib = [
+      { id: 'a', partnerId: 'L', kind: 'sales' as const, number: '2026-0002', issueDate: '2026-11-02', total: '59.00', paid: '0.00', remaining: '59.00', partnerName: 'Restorant Liburnia', partnerNui: null },
+      { id: 'b', partnerId: 'L', kind: 'sales' as const, number: '2026-0003', issueDate: '2026-11-03', total: '118.00', paid: '20.00', remaining: '98.00', partnerName: 'Restorant Liburnia', partnerNui: null },
+      { id: 'c', partnerId: 'H', kind: 'sales' as const, number: '2026-0004', issueDate: '2026-11-03', total: '157.00', paid: '0.00', remaining: '157.00', partnerName: 'Hotel', partnerNui: null },
+    ];
+    const s = suggest({ amount: '157.00', description: 'Pagese per dy fatura', counterparty: 'Restorant Liburnia', reference: null }, lib);
+    expect(s.map((x) => [x.invoiceId, x.group])).toEqual([['a', true], ['b', true]]);
+    // Pa emrin e partnerit, fatura e vetme me shumën e saktë fiton
+    const t = suggest({ amount: '157.00', description: 'Transfer', counterparty: null, reference: null }, lib);
+    expect(t[0]).toMatchObject({ invoiceId: 'c', group: false });
+  });
+
   it('pa sugjerim kur nuk ka asnjë lidhje të fortë', () => {
     expect(suggest({ amount: '17.00', description: 'Diçka', counterparty: null, reference: null }, open)).toEqual([]);
   });

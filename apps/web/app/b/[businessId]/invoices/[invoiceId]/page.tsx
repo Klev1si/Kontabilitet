@@ -73,7 +73,7 @@ export default function InvoicePage() {
             {inv.kind === 'sales' ? 'Lësho faturën' : 'Regjistro faturën'}
           </button>
         )}
-        {inv.status === 'issued' && can('invoices.issue') && (
+        {inv.status === 'issued' && can('invoices.issue') && inv.payments.length === 0 && (
           <button className="btn-secondary" onClick={() => setCancelling((c) => !c)}>Anulo faturën</button>
         )}
         {inv.kind === 'purchase' && inv.status === 'issued' && can('invoices.issue') && (
@@ -173,6 +173,29 @@ export default function InvoicePage() {
             <dd className="num border-t border-slate-300 pt-1 text-base font-semibold">{eur(inv.total)}</dd>
           </dl>
         </section>
+
+        {inv.status === 'issued' && (
+          <section className="rounded-md border border-slate-200 p-3 text-sm print:hidden">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+              <span className="font-medium">Pagesat</span>
+              <span>Paguar: <span className="tabular-nums">{eur(inv.paid)} €</span></span>
+              <span className={Number(inv.remaining) > 0 ? 'text-amber-800' : 'text-green-700'}>
+                {Number(inv.remaining) > 0 ? <>Mbetet: <span className="tabular-nums">{eur(inv.remaining)} €</span></> : '✓ E paguar plotësisht'}
+              </span>
+              {Number(inv.remaining) > 0 && can('bank.manage') && (
+                <Link className="ml-auto text-blue-700 hover:underline" href={`/b/${businessId}/bank`}>Përputh pagesën te Banka →</Link>
+              )}
+            </div>
+            {inv.payments.length > 0 && (
+              <ul className="mt-2 space-y-0.5 text-slate-600">
+                {inv.payments.map((p) => <li key={p.id} className="tabular-nums">{p.date} · me bankë · {eur(p.amount)} €</li>)}
+              </ul>
+            )}
+            {inv.payments.length > 0 && can('invoices.issue') && (
+              <p className="mt-2 text-xs text-slate-500">Fatura me pagesa nuk anulohet. Për ta anuluar, hiq më parë përputhjen e pagesës te Banka.</p>
+            )}
+          </section>
+        )}
 
         {inv.notes && <p className="whitespace-pre-line text-sm text-slate-600">{inv.notes}</p>}
 

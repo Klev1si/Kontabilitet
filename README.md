@@ -18,6 +18,8 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Partnerët (klientët dhe furnitorët) me NUI, adresë dhe kontakt
 - Faturat e shitjes dhe blerjes: rreshta me sasi, çmim, zbritje dhe TVSH 18% / 8% / 0%,
   draft → lëshuar → anuluar, pamje për printim/PDF nga shfletuesi
+- Librat e TVSH-së dhe përmbledhja mujore, TVSH e importit nga deklaratat doganore
+- Banka: importi i ekstrakteve (CSV, CAMT.053), përputhja me faturat dhe statusi i pagesës
 
 ### Faturat dhe libri kryesor
 
@@ -65,6 +67,31 @@ deklaratës, prandaj deklarata doganore (DUD) regjistrohet veçmas te faqja **Im
 - Biznesi pa TVSH: TVSH e importit hyn në kosto.
 - Migrimi `0005` shton llogarinë 2150 edhe te bizneset ekzistuese.
 
+### Banka
+
+Faqja **Banka** mban llogaritë bankare, importon ekstraktet dhe lidh çdo lëvizje me faturat ose me një llogari.
+
+- Llogaria e parë bankare lidhet me 1110; të tjerat marrin 1111, 1112, … që saldot të ndahen për çdo bankë.
+- Importi: CSV nga çdo e-banking (ndarësi, formati i datës, presja dhjetore dhe kolonat gjenden vetë nga koka e skedarit
+  dhe mund të ndryshohen në parapamje; shuma me shenjë ose kolona debi/kredi) ose XML CAMT.053 (ISO 20022, vetëm hyrjet BOOK).
+  Skedarët në Windows-1250 lexohen saktë.
+- Çdo rresht ka gjurmë, kështu që i njëjti ekstrakt ose ekstraktet që mbivendosen nuk importohen dy herë,
+  ndërsa dy tarifa identike në të njëjtën ditë mbeten dy. CAMT.053 me IBAN tjetër nga llogaria refuzohet.
+- Sugjerimet: shuma e mbetur, numri i faturës në përshkrim, NUI ose emri i partnerit. Një pagesë që mbyll disa fatura
+  të të njëjtit partner sugjerohet si grup.
+
+| Lëvizja | Debi | Kredi |
+|---|---|---|
+| Hyrje | banka (11xx) | 1200 Klientët për faturat e shitjes, ose llogaria e zgjedhur |
+| Dalje | 2100 Furnitorët për faturat e blerjes, ose llogaria e zgjedhur (5600 tarifat, 2150 dogana, 2200 TVSH, pagat…) | banka (11xx) |
+
+- Pagesat e pjesshme dhe një pagesë për disa fatura lejohen; fatura nuk paguhet më shumë se totali.
+  Lista dhe fatura tregojnë **Paguar / Pjesërisht / E papaguar** dhe sa mbetet.
+- Heqja e përputhjes bën storno dhe e kthen transaksionin për t'u përputhur sërish. Regjistrimi bankar nuk stornohet
+  nga faqja e regjistrimeve, dhe fatura me pagesa nuk anulohet pa hequr më parë pagesën.
+- Transaksioni që nuk regjistrohet (p.sh. transfer mes dy llogarive tona, i regjistruar te tjetra) shpërfillet me arsye.
+- Të dhënat nga banka (data, shuma, përshkrimi) nuk ndryshohen as nga baza (`drizzle/0007_bank_rules.sql`).
+
 Rregullat kryesore zbatohen edhe nga baza, jo vetëm nga kodi:
 debi = kredi, regjistrimi i postuar nuk ndryshohet, periudha e mbyllur nuk pranon postime,
 dhe një biznes nuk sheh asnjëherë të dhënat e një tjetri.
@@ -103,7 +130,8 @@ pnpm --filter @kontabilist/api test
 Testet krijojnë bazën `kontabilist_test` nga e para dhe kontrollojnë: kyçjen, krijimin e biznesit,
 balancimin, llogaritë e grupit, storno, mbylljen e periudhës, ndarjen mes zyrave (RLS) dhe lejet e roleve,
 si dhe faturat (totalet me TVSH, numërimin, regjistrimet kontabël, anulimin, pandryshueshmërinë)
-dhe TVSH-në (librat mujorë, anulimet në muaj tjetër, kontrolli me librin kryesor, CSV).
+TVSH-në (librat mujorë, anulimet në muaj tjetër, kontrolli me librin kryesor, CSV), importin
+dhe bankën (importi CSV/CAMT pa dyfishime, sugjerimet, pagesat e pjesshme dhe për disa fatura, storno, lejet).
 
 ## Shënime
 

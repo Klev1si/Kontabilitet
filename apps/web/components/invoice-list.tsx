@@ -32,7 +32,8 @@ export function InvoiceList({ kind }: { kind: InvoiceKind }) {
   const totals = useMemo(() => {
     const issued = (rows ?? []).filter((r) => r.status === 'issued');
     const sum = (k: 'subtotal' | 'vatTotal' | 'total') => issued.reduce((s, r) => s + Math.round(Number(r[k]) * 100), 0) / 100;
-    return { count: issued.length, subtotal: sum('subtotal'), vat: sum('vatTotal'), total: sum('total') };
+    const unpaid = issued.reduce((s, r) => s + Math.round(Number(r.total) * 100) - Math.round(Number(r.paid) * 100), 0) / 100;
+    return { count: issued.length, subtotal: sum('subtotal'), vat: sum('vatTotal'), total: sum('total'), unpaid };
   }, [rows]);
 
   const today = new Date().toISOString().slice(0, 10);
@@ -67,6 +68,7 @@ export function InvoiceList({ kind }: { kind: InvoiceKind }) {
         <p className="ml-auto text-sm text-slate-500">
           {kind === 'sales' ? 'Të lëshuara' : 'Të regjistruara'}: <span className="font-medium text-slate-800">{totals.count}</span> · Neto {eur(totals.subtotal)} · TVSH {eur(totals.vat)} ·{' '}
           <span className="font-medium text-slate-800">Totali {eur(totals.total)} €</span>
+          {totals.unpaid > 0 && <> · <span className="text-amber-800">{kind === 'sales' ? 'Pa arkëtuar' : 'Pa paguar'} {eur(totals.unpaid)} €</span></>}
         </p>
       </div>
 
@@ -84,6 +86,7 @@ export function InvoiceList({ kind }: { kind: InvoiceKind }) {
               <th className="w-28 num">Neto</th>
               <th className="w-24 num">TVSH</th>
               <th className="w-28 num">Totali</th>
+              <th className="w-28">Pagesa</th>
             </tr>
           </thead>
           <tbody>
@@ -103,15 +106,25 @@ export function InvoiceList({ kind }: { kind: InvoiceKind }) {
                   <td className="num">{eur(r.subtotal)}</td>
                   <td className="num">{eur(r.vatTotal)}</td>
                   <td className="num font-medium">{eur(r.total)}</td>
+                  <td><Paid inv={r} /></td>
                 </tr>
               );
             })}
             {rows?.length === 0 && (
-              <tr><td colSpan={8} className="text-center text-slate-500">Nuk ka fatura për këtë filtër.</td></tr>
+              <tr><td colSpan={9} className="text-center text-slate-500">Nuk ka fatura për këtë filtër.</td></tr>
             )}
           </tbody>
         </table>
       </div>
     </div>
   );
+}
+
+function Paid({ inv }: { inv: InvoiceSummary }) {
+  if (inv.status !== 'issued') return null;
+  const paid = Math.round(Number(inv.paid) * 100);
+  const total = Math.round(Number(inv.total) * 100);
+  if (paid >= total) return <span className="rounded bg-green-100 px-2 py-0.5 text-xs text-green-800">Paguar</span>;
+  if (paid > 0) return <span className="rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800" title={`Paguar ${eur(inv.paid)} nga ${eur(inv.total)}`}>Pjesërisht</span>;
+  return <span className="text-xs text-slate-400">E papaguar</span>;
 }

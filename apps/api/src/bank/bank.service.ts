@@ -73,25 +73,39 @@ export const ListTxSchema = z.object({
   to: z.iso.date().optional(),
 });
 
-type OpenInvoice = { id: string; kind: 'sales' | 'purchase'; number: string; issueDate: string; total: string; paid: string; remaining: string; partnerName: string; partnerNui: string | null };
+type OpenInvoice = { id: string; partnerId?: string; kind: 'sales' | 'purchase'; number: string; issueDate: string; total: string; paid: string; remaining: string; partnerName: string; partnerNui: string | null };
 
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
 
 /**
  * Sugjerimet e përputhjes: shuma e mbetur e njëjtë, numri i faturës në përshkrim/referencë,
  * emri ose NUI e partnerit. Kthen deri në 3 fatura me pikë >= 40.
+ * Kur një pagesë mbyll disa fatura të të njëjtit partner (shuma = gjithë sa mbetet), ato sugjerohen
+ * bashkë me `group: true`.
  */
 export function suggest(tx: { amount: string; description: string; counterparty: string | null; reference: string | null }, open: OpenInvoice[]) {
   const amount = new Decimal(tx.amount);
   const kind = amount.gt(0) ? 'sales' : 'purchase';
   const hay = norm(`${tx.description} ${tx.reference ?? ''} ${tx.counterparty ?? ''}`);
   const abs = amount.abs();
-  return open
-    .filter((i) => i.kind === kind && new Decimal(i.remaining).gt(0))
+  const candidates = open.filter((i) => i.kind === kind && new Decimal(i.remaining).gt(0));
+  const partnerKey = (i: OpenInvoice) => i.partnerId ?? `${i.partnerName}|${i.partnerNui ?? ''}`;
+  const byPartner = new Map<string, OpenInvoice[]>();
+  for (const i of candidates) byPartner.set(partnerKey(i), [...(byPartner.get(partnerKey(i)) ?? []), i]);
+  const grouped = new Set(
+    [...byPartner.values()]
+      .filter((g) => g.length >= 2 && g.reduce((s, i) => s.plus(i.remaining), new Decimal(0)).equals(abs))
+      .flatMap((g) => g.map((i) => i.id)),
+  );
+  const scored = candidates
     .map((i) => {
       let score = 0;
       const reasons: string[] = [];
-      if (new Decimal(i.remaining).equals(abs)) {
+      const group = grouped.has(i.id);
+      if (group) {
+        score += 45;
+        reasons.push('bashkë me faturat e tjera të partnerit');
+      } else if (new Decimal(i.remaining).equals(abs)) {
         score += 50;
         reasons.push('shuma e mbetur');
       } else if (new Decimal(i.total).equals(abs)) {
@@ -113,11 +127,16 @@ export function suggest(tx: { amount: string; description: string; counterparty:
           reasons.push('emri i partnerit');
         }
       }
-      return { invoiceId: i.id, number: i.number, partnerName: i.partnerName, remaining: i.remaining, score, reasons };
+      return { invoiceId: i.id, number: i.number, partnerName: i.partnerName, remaining: i.remaining, score, reasons, group };
     })
     .filter((s) => s.score >= 40)
-    .sort((a, b) => b.score - a.score || a.number.localeCompare(b.number))
-    .slice(0, 3);
+    .sort((a, b) => b.score - a.score || a.number.localeCompare(b.number));
+  // Grupi del i plotë kur është sugjerimi më i mirë; përndryshe 3 të parat, pa grup.
+  if (scored[0]?.group) {
+    const key = partnerKey(candidates.find((i) => i.id === scored[0].invoiceId)!);
+    return scored.filter((s) => s.group && partnerKey(candidates.find((i) => i.id === s.invoiceId)!) === key).slice(0, 20);
+  }
+  return scored.map((s) => ({ ...s, group: false })).slice(0, 3);
 }
 
 @Injectable()
@@ -254,7 +273,7 @@ export class BankService {
   openInvoices(tx: Tx, kind?: 'sales' | 'purchase') {
     return tx
       .execute<OpenInvoice>(sql`
-        select i.id, i.kind, i.number, i.issue_date::text as "issueDate", i.total::text as total,
+        select i.id, i.partner_id as "partnerId", i.kind, i.number, i.issue_date::text as "issueDate", i.total::text as total,
                coalesce(p.paid, 0)::numeric(18,2)::text as paid, (i.total - coalesce(p.paid, 0))::numeric(18,2)::text as remaining,
                pt.name as "partnerName", pt.nui as "partnerNui"
           from invoices i
