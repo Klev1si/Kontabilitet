@@ -23,6 +23,8 @@ export const PERMISSIONS = [
   'fiscal.read',
   'fiscal.issue',
   'fiscal.manage',
+  'payroll.read',
+  'payroll.manage',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

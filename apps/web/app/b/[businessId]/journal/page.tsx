@@ -23,6 +23,7 @@ const LOCKED: Record<string, string> = {
   opening: 'Gjendja fillestare: ndryshohet duke e rihapur te Gjendja fillestare.',
   closing: 'Mbyllja e vitit: stornohet duke e rihapur vitin te Periudhat.',
   fiscal: 'Nga një kupon fiskal: anulohet te Fiskalizimi.',
+  payroll: 'Nga një listëpagesë: anulohet te Pagat.',
 };
 
 export default function JournalPage() {

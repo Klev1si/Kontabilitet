@@ -547,3 +547,79 @@ export const fiscalCouponItems = pgTable('fiscal_coupon_items', {
   check('fiscal_coupon_items_tax_ck', sql`${t.tax} in ('exempt', '0', '8', '18')`),
   check('fiscal_coupon_items_qty_ck', sql`${t.quantity} > 0 and ${t.unitPrice} >= 0 and ${t.total} > 0`),
 ]);
+
+// ---------- Pagat ----------
+
+/** Punonjësi. Numri personal (10 shifra) është unik në biznes; punonjësi me paga nuk fshihet, por largohet me datë. */
+export const employees = pgTable('employees', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  firstName: text('first_name').notNull(),
+  lastName: text('last_name').notNull(),
+  personalNo: text('personal_no').notNull(),
+  position: text('position'),
+  startDate: date('start_date').notNull(),
+  endDate: date('end_date'),
+  /** Punëdhënësi primar: shkallët 0/8/10%; sekondar: 10% e sheshtë */
+  primaryEmployer: boolean('primary_employer').notNull().default(true),
+  grossSalary: numeric('gross_salary', { precision: 18, scale: 2 }).notNull(),
+  iban: text('iban'),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('employees_personal_no_uq').on(t.businessId, t.personalNo),
+  check('employees_personal_no_ck', sql`${t.personalNo} ~ '^[0-9]{10}$'`),
+  check('employees_gross_ck', sql`${t.grossSalary} >= 0`),
+  check('employees_dates_ck', sql`${t.endDate} is null or ${t.endDate} >= ${t.startDate}`),
+]);
+
+export const payrollStatus = pgEnum('payroll_status', ['posted', 'cancelled']);
+
+/** Listëpagesa mujore: postohet menjëherë (regjistrimi në ditën e fundit të muajit), anulohet me storno. */
+export const payrollRuns = pgTable('payroll_runs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  year: integer('year').notNull(),
+  month: integer('month').notNull(),
+  payDate: date('pay_date').notNull(),
+  status: payrollStatus('status').notNull().default('posted'),
+  /** Rregullat tatimore të zbatuara (data e fillimit të tyre) */
+  rulesFrom: date('rules_from').notNull(),
+  employeeCount: integer('employee_count').notNull(),
+  gross: numeric('gross', { precision: 18, scale: 2 }).notNull(),
+  pensionEmployee: numeric('pension_employee', { precision: 18, scale: 2 }).notNull(),
+  pensionEmployer: numeric('pension_employer', { precision: 18, scale: 2 }).notNull(),
+  tax: numeric('tax', { precision: 18, scale: 2 }).notNull(),
+  net: numeric('net', { precision: 18, scale: 2 }).notNull(),
+  journalEntryId: uuid('journal_entry_id').notNull().references(() => journalEntries.id),
+  reversalEntryId: uuid('reversal_entry_id').references(() => journalEntries.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('payroll_runs_month_uq').on(t.businessId, t.year, t.month).where(sql`${t.status} = 'posted'`),
+  check('payroll_runs_month_ck', sql`${t.month} between 1 and 12`),
+  check('payroll_runs_totals_ck', sql`${t.net} = ${t.gross} - ${t.pensionEmployee} - ${t.tax} and ${t.net} >= 0 and ${t.pensionEmployer} >= 0`),
+]);
+
+export const payrollLines = pgTable('payroll_lines', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  runId: uuid('run_id').notNull().references(() => payrollRuns.id),
+  employeeId: uuid('employee_id').notNull().references(() => employees.id),
+  lineNo: integer('line_no').notNull(),
+  /** Kopje e të dhënave të punonjësit në kohën e pagës */
+  employeeName: text('employee_name').notNull(),
+  personalNo: text('personal_no').notNull(),
+  primaryEmployer: boolean('primary_employer').notNull(),
+  gross: numeric('gross', { precision: 18, scale: 2 }).notNull(),
+  pensionEmployee: numeric('pension_employee', { precision: 18, scale: 2 }).notNull(),
+  pensionEmployer: numeric('pension_employer', { precision: 18, scale: 2 }).notNull(),
+  taxable: numeric('taxable', { precision: 18, scale: 2 }).notNull(),
+  tax: numeric('tax', { precision: 18, scale: 2 }).notNull(),
+  net: numeric('net', { precision: 18, scale: 2 }).notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('payroll_lines_employee_uq').on(t.runId, t.employeeId),
+  check('payroll_lines_math_ck', sql`${t.gross} > 0 and ${t.pensionEmployee} >= 0 and ${t.pensionEmployer} >= 0 and ${t.tax} >= 0
+    and ${t.taxable} = ${t.gross} - ${t.pensionEmployee} and ${t.net} = ${t.taxable} - ${t.tax} and ${t.net} >= 0`),
+]);

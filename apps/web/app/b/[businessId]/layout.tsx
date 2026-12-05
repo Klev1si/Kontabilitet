@@ -15,6 +15,7 @@ const NAV = [
   { href: 'bank', label: 'Banka' },
   { href: 'cash', label: 'Arka' },
   { href: 'fiscal', label: 'Fiskalizimi' },
+  { href: 'payroll', label: 'Pagat' },
   { href: 'partners', label: 'Partnerët' },
   { href: 'vat', label: 'TVSH' },
   { href: 'journal', label: 'Regjistrimet' },

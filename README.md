@@ -25,6 +25,7 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Gjendja fillestare: saldot e llogarive dhe faturat e papaguara nga para fillimit
 - Arka: mandatet e arkëtimit dhe të pagesës, pagesa e faturave me para në dorë, libri i arkës
 - Fiskalizimi (ATK): pajisjet POS, kuponët fiskalë me QR, dërgimi te ATK, anulimi, raporti ditor
+- Pagat: punonjësit, listëpagesa mujore me pension dhe tatim në paga, fletëpagesat, deklarata mujore (CSV)
 
 ### Faturat dhe libri kryesor
 
@@ -205,6 +206,27 @@ nuk ka ende punë në sfond. ATK kërkon që çelësi privat të mos dalë nga p
 `FISCAL_KEY_SECRET`) në server, që në SEF në cloud është "pajisja". Në prodhim çelësat duhet të jenë në HSM/KMS,
 dhe softueri duhet certifikuar nga ATK para përdorimit me kuponë të vërtetë.
 
+### Pagat
+
+Faqja **Pagat** mban punonjësit dhe listëpagesat mujore:
+
+- **Punonjësit**: emri, numri personal (10 shifra, unik në biznes), pozita, paga bruto, IBAN, fillimi dhe largimi,
+  punëdhënës primar ose sekondar. Punonjësi me paga nuk fshihet dhe numri i tij personal nuk ndryshon; largohet me datë.
+- **Llogaritja** (`apps/api/src/payroll/payroll-rules.ts`, rregulla me datë fillimi, zbatohet ai në fuqi në datën e pagesës):
+  kontributi pensional 5% i punëtorit dhe 5% i punëdhënësit nga paga bruto; tatimi mbi pagën bruto pa kontributin e punëtorit,
+  me shkallët mujore 0% deri 250 €, 8% deri 450 €, 10% mbi to (nga 23.08.2024; më parë 0 / 4 / 8 / 10%),
+  ose 10% e sheshtë te punëdhënësi sekondar.
+- **Listëpagesa**: zgjidh muajin, punonjësit që kanë qenë në punë atë muaj dalin me pagën e tyre (ndryshohet për muajin),
+  llogaritja shfaqet menjëherë; postohet në ditën e fundit të muajit: Dr 5200 bruto, Dr 5210 pensioni i punëdhënësit,
+  Cr 2300 neto, Cr 2310 tatimi, Cr 2320 kontributet. Një listëpagesë për muaj; anulimi bën storno dhe lejon rillogaritjen.
+- Afati i deklarimit dhe pagesës: 15 i muajit pasues. **Deklarata CSV** ka për çdo punonjës numrin personal, bruton,
+  kontributet, pagën e tatueshme, tatimin dhe neton, për t'u plotësuar në EDI. Listëpagesa dhe **fletëpagesat** printohen.
+- Pagesa e neto-s, tatimit dhe kontributeve bëhet nga Banka ose Arka në 2300 / 2310 / 2320.
+- Baza nuk lejon ndryshimin ose fshirjen e listëpagesës dhe të rreshtave; totalet dhe regjistrimi kontrollohen me rreshtat
+  (`drizzle/0017_payroll_rules.sql`). Roli "Llogaritësi i pagave" sheh dhe bën vetëm pagat.
+
+Ende jo: orët shtesë, pushimet dhe sëmundjet si zëra të veçantë, kontributet vullnetare mbi 5%, pagesa me skedar bankar.
+
 ## Si ta nisësh lokalisht
 
 Kërkesat: Node.js 22+, pnpm 10+, Docker (ose PostgreSQL 16 lokal).
@@ -235,7 +257,8 @@ gjendjen fillestare (balancimi, faturat fillestare dhe numërimi, rihapja, pages
 (bilanci dhe rezultati i viteve, krahasimi me vitin e kaluar, kartelat, mosha e borxheve e barazuar me librin) dhe mbylljen e vitit
 (radha e viteve, draftet, regjistrimi në 3200, bllokimi i postimeve, rihapja, rregullat e bazës, lejet) dhe fiskalizimin
 (TVSH nga çmimet, Protobuf dhe nënshkrimi, CSR, regjistrimi dhe dërgimi te një ATK e rreme, kuponët në pritje dhe të refuzuar,
-anulimi, libri i shitjeve, raporti ditor, rregullat e bazës, lejet).
+anulimi, libri i shitjeve, raporti ditor, rregullat e bazës, lejet) dhe pagat (shkallët e tatimit, punëdhënësi sekondar,
+regjistrimi kontabël, një listëpagesë për muaj, anulimi në muaj të mbyllur, deklarata CSV, rregullat e bazës, rolet).
 
 ## Shënime
 
