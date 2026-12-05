@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from './auth/auth.module';
+import { BankController } from './bank/bank.controller';
+import { BankService } from './bank/bank.service';
 import { BusinessGuard } from './businesses/business-access';
 import { BusinessesController } from './businesses/businesses.controller';
 import { CustomsController } from './customs/customs.controller';
@@ -14,7 +16,7 @@ import { VatService } from './vat/vat.service';
 
 @Module({
   imports: [DbModule, AuthModule],
-  controllers: [BusinessesController, LedgerController, InvoicesController, CustomsController, VatController],
-  providers: [LedgerService, InvoicesService, CustomsService, VatService, BusinessGuard],
+  controllers: [BusinessesController, LedgerController, InvoicesController, CustomsController, BankController, VatController],
+  providers: [LedgerService, InvoicesService, CustomsService, BankService, VatService, BusinessGuard],
 })
 export class AppModule {}

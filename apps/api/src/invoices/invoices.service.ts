@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
-import { accounts, businesses, invoiceLines, invoices, partners } from '../db/schema';
+import { accounts, businesses, invoiceLines, invoicePayments, invoices, partners } from '../db/schema';
 import { LedgerService } from '../ledger/ledger.service';
 import { CONTROL_ACCOUNTS, VAT_RATES, invoiceJournalLines, lineAccountAllowed, invoiceTotals, lineAmounts, vatBreakdown } from './invoice-math';
 
@@ -127,6 +127,7 @@ export class InvoicesService {
           issueDate: invoices.issueDate, dueDate: invoices.dueDate,
           partnerId: invoices.partnerId, partnerName: partners.name,
           subtotal: invoices.subtotal, vatTotal: invoices.vatTotal, total: invoices.total,
+          paid: sql<string>`(select coalesce(sum(p.amount), 0)::numeric(18,2)::text from invoice_payments p where p.invoice_id = ${invoices.id})`,
         })
         .from(invoices)
         .innerJoin(partners, eq(partners.id, invoices.partnerId))
@@ -316,6 +317,15 @@ export class InvoicesService {
       .innerJoin(accounts, eq(accounts.id, invoiceLines.accountId))
       .where(eq(invoiceLines.invoiceId, id))
       .orderBy(asc(invoiceLines.lineNo));
-    return { ...inv, partner, lines, vatBreakdown: vatBreakdown(lines) };
+    const payments = await tx
+      .select({ id: invoicePayments.id, amount: invoicePayments.amount, date: invoicePayments.date, bankTransactionId: invoicePayments.bankTransactionId })
+      .from(invoicePayments)
+      .where(eq(invoicePayments.invoiceId, id))
+      .orderBy(asc(invoicePayments.date));
+    const paid = payments.reduce((s, p) => s + Math.round(Number(p.amount) * 100), 0);
+    return {
+      ...inv, partner, lines, vatBreakdown: vatBreakdown(lines), payments,
+      paid: (paid / 100).toFixed(2), remaining: ((Math.round(Number(inv.total) * 100) - paid) / 100).toFixed(2),
+    };
   }
 }

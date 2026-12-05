@@ -3,14 +3,14 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { PERMISSIONS, type Permission } from '../common/permissions';
 import { businessCategories, roles } from './schema';
 
-const read: Permission[] = ['business.read', 'accounts.read', 'journal.read', 'reports.read', 'invoices.read'];
+const read: Permission[] = ['business.read', 'accounts.read', 'journal.read', 'reports.read', 'invoices.read', 'bank.read'];
 
 export const ROLE_DEFINITIONS: { key: string; name: string; permissions: Permission[] }[] = [
   { key: 'chief_accountant', name: 'Kontabilisti kryesor', permissions: [...PERMISSIONS] },
   {
     key: 'accountant',
     name: 'Kontabilisti',
-    permissions: [...read, 'journal.create', 'journal.post', 'partners.manage', 'invoices.create', 'invoices.issue'],
+    permissions: [...read, 'journal.create', 'journal.post', 'partners.manage', 'invoices.create', 'invoices.issue', 'bank.manage'],
   },
   { key: 'payroll', name: 'Llogaritësi i pagave', permissions: ['business.read'] },
   { key: 'cashier', name: 'Arkëtari / shitësi', permissions: ['business.read'] },

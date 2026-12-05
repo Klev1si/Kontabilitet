@@ -286,3 +286,71 @@ export const customsDeclarations = pgTable('customs_declarations', {
   check('customs_declarations_amounts_ck', sql`${t.customsValue} >= 0 and ${t.duty} >= 0 and ${t.excise} >= 0 and ${t.vatBase18} >= 0 and ${t.vat18} >= 0 and ${t.vatBase8} >= 0 and ${t.vat8} >= 0`),
   check('customs_declarations_total_ck', sql`${t.total} = ${t.duty} + ${t.excise} + ${t.vat18} + ${t.vat8} and ${t.total} > 0`),
 ]);
+
+// ---------- Banka: llogaritë, ekstraktet, transaksionet, pagesat e faturave ----------
+
+export const bankTxStatus = pgEnum('bank_tx_status', ['unmatched', 'matched', 'ignored']);
+
+/** Llogari bankare e biznesit, e lidhur me një llogari analitike 11xx në planin kontabël. */
+export const bankAccounts = pgTable('bank_accounts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  iban: text('iban'),
+  currency: text('currency').notNull().default('EUR'),
+  ledgerAccountId: uuid('ledger_account_id').notNull().references(() => accounts.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('bank_accounts_ledger_uq').on(t.businessId, t.ledgerAccountId),
+  uniqueIndex('bank_accounts_iban_uq').on(t.businessId, t.iban),
+]);
+
+export const bankImports = pgTable('bank_imports', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  bankAccountId: uuid('bank_account_id').notNull().references(() => bankAccounts.id),
+  fileName: text('file_name'),
+  format: text('format').notNull(),
+  imported: integer('imported').notNull(),
+  skipped: integer('skipped').notNull(),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+});
+
+export const bankTransactions = pgTable('bank_transactions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  bankAccountId: uuid('bank_account_id').notNull().references(() => bankAccounts.id),
+  importId: uuid('import_id').notNull().references(() => bankImports.id),
+  date: date('date').notNull(),
+  /** Pozitiv: hyrje në llogari. Negativ: dalje. */
+  amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
+  description: text('description').notNull().default(''),
+  counterparty: text('counterparty'),
+  reference: text('reference'),
+  /** Gjurmë e rreshtit për të mos e importuar dy herë */
+  fingerprint: text('fingerprint').notNull(),
+  status: bankTxStatus('status').notNull().default('unmatched'),
+  journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
+  note: text('note'),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('bank_transactions_fingerprint_uq').on(t.bankAccountId, t.fingerprint),
+  index('bank_transactions_list_idx').on(t.businessId, t.bankAccountId, t.date),
+  check('bank_transactions_amount_ck', sql`${t.amount} <> 0`),
+]);
+
+/** Pjesa e një transaksioni bankar që paguan një faturë (pagesë e pjesshme ose disa fatura me një pagesë). */
+export const invoicePayments = pgTable('invoice_payments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  invoiceId: uuid('invoice_id').notNull().references(() => invoices.id),
+  bankTransactionId: uuid('bank_transaction_id').notNull().references(() => bankTransactions.id, { onDelete: 'cascade' }),
+  amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
+  date: date('date').notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  index('invoice_payments_invoice_idx').on(t.invoiceId),
+  index('invoice_payments_tx_idx').on(t.bankTransactionId),
+  check('invoice_payments_amount_ck', sql`${t.amount} > 0`),
+]);
