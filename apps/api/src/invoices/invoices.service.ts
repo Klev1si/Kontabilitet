@@ -126,7 +126,7 @@ export class InvoicesService {
           id: invoices.id, kind: invoices.kind, status: invoices.status, number: invoices.number,
           issueDate: invoices.issueDate, dueDate: invoices.dueDate,
           partnerId: invoices.partnerId, partnerName: partners.name,
-          subtotal: invoices.subtotal, vatTotal: invoices.vatTotal, total: invoices.total,
+          subtotal: invoices.subtotal, vatTotal: invoices.vatTotal, total: invoices.total, opening: invoices.opening,
           paid: sql<string>`(select coalesce(sum(p.amount), 0)::numeric(18,2)::text from invoice_payments p where p.invoice_id = ${invoices.id})`,
         })
         .from(invoices)
@@ -223,6 +223,7 @@ export class InvoicesService {
       const [inv] = await tx.select().from(invoices).where(eq(invoices.id, id)).for('update');
       if (!inv) throw new NotFoundException('Fatura nuk u gjet');
       if (inv.status !== 'issued' || !inv.journalEntryId) throw new BadRequestException('Anulohen vetëm faturat e lëshuara');
+      if (inv.opening) throw new BadRequestException('Fatura nga gjendja fillestare korrigjohet te Gjendja fillestare');
       if (date && date < inv.issueDate) throw new BadRequestException('Data e anulimit nuk mund të jetë para datës së faturës');
       const reversalId = await this.ledger.reverseInTx(
         tx, ctx, inv.journalEntryId, date ?? inv.issueDate, `Anulim i faturës nr. ${inv.number}`,

@@ -210,10 +210,13 @@ export const invoices = pgTable('invoices', {
   createdBy: uuid('created_by').notNull().references(() => users.id),
   issuedAt: timestamp('issued_at', { withTimezone: true }),
   cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  /** Faturë e papaguar nga para fillimit, e hyrë me gjendjen fillestare: pa rreshta, nuk hyn në librat e TVSH-së */
+  opening: boolean('opening').notNull().default(false),
   createdAt: createdAt(),
 }, (t) => [
   index('invoices_list_idx').on(t.businessId, t.kind, t.issueDate),
-  uniqueIndex('invoices_sales_number_uq').on(t.businessId, t.number).where(sql`${t.kind} = 'sales'`),
+  // Faturat hapëse të anuluara (gjendja fillestare e rihapur) lirojnë numrin për postimin e ri.
+  uniqueIndex('invoices_sales_number_uq').on(t.businessId, t.number).where(sql`${t.kind} = 'sales' and not (${t.opening} and ${t.status} = 'cancelled')`),
   uniqueIndex('invoices_purchase_number_uq').on(t.businessId, t.partnerId, t.number).where(sql`${t.kind} = 'purchase' and ${t.status} <> 'cancelled'`),
   check('invoices_totals_ck', sql`${t.total} = ${t.subtotal} + ${t.vatTotal}`),
   check('invoices_due_ck', sql`${t.dueDate} is null or ${t.dueDate} >= ${t.issueDate}`),
@@ -353,4 +356,27 @@ export const invoicePayments = pgTable('invoice_payments', {
   index('invoice_payments_invoice_idx').on(t.invoiceId),
   index('invoice_payments_tx_idx').on(t.bankTransactionId),
   check('invoice_payments_amount_ck', sql`${t.amount} > 0`),
+]);
+
+export const openingStatus = pgEnum('opening_status', ['draft', 'posted']);
+
+/**
+ * Gjendja fillestare e biznesit kur fillon të punojë në Kontabilist: saldot e llogarive dhe faturat e papaguara.
+ * Si draft ruhet këtu (jsonb); postimi krijon regjistrimin kontabël dhe faturat hapëse.
+ */
+export const openingBalances = pgTable('opening_balances', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  date: date('date').notNull(),
+  status: openingStatus('status').notNull().default('draft'),
+  /** [{ accountId, debit, credit }] pa 1200 dhe 2100, që dalin nga faturat */
+  lines: jsonb('lines').notNull().default(sql`'[]'::jsonb`),
+  /** [{ kind, partnerId, number, issueDate, dueDate, amount }] */
+  invoices: jsonb('invoices').notNull().default(sql`'[]'::jsonb`),
+  journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
+  updatedBy: uuid('updated_by').notNull().references(() => users.id),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('opening_balances_business_uq').on(t.businessId),
 ]);

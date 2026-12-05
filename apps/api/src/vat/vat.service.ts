@@ -141,13 +141,13 @@ export class VatService {
       with docs as (
         select i.id, i.number, i.issue_date, i.partner_id, i.issue_date as book_date, 1 as sign, 'issued' as event
           from invoices i
-         where i.kind = ${kind} and i.status in ('issued', 'cancelled')
+         where i.kind = ${kind} and i.status in ('issued', 'cancelled') and not i.opening
            and i.issue_date between ${from}::date and ${to}::date
         union all
         select i.id, i.number, i.issue_date, i.partner_id, je.date as book_date, -1 as sign, 'cancelled' as event
           from invoices i
           join journal_entries je on je.id = i.reversal_entry_id
-         where i.kind = ${kind} and i.status = 'cancelled'
+         where i.kind = ${kind} and i.status = 'cancelled' and not i.opening
            and je.date between ${from}::date and ${to}::date
       ),
       invoice_rows as (
@@ -199,7 +199,11 @@ export class VatService {
     return r.rows;
   }
 
-  /** Lëvizja neto e llogarive të TVSH-së në libër (vetëm regjistrimet e postuara). */
+  /**
+   * Lëvizja neto e llogarive të TVSH-së në libër (vetëm regjistrimet e postuara).
+   * Pa gjendjen fillestare (saldot e vjetra) dhe pa pagesat nga banka (pagesa e TVSH-së në ATK
+   * mbyll detyrimin, nuk është TVSH e muajit); as stornot e tyre.
+   */
   private async ledgerMovement(tx: Tx, from: string, to: string) {
     const r = await tx.execute<{ code: string; amount: string }>(sql`
       select a.code,
@@ -209,7 +213,8 @@ export class VatService {
         left join journal_lines l on l.account_id = a.id
         left join journal_entries e on e.id = l.entry_id
        where a.code in (${CONTROL_ACCOUNTS.vatPayable}, ${CONTROL_ACCOUNTS.vatDeductible})
-         and (l.id is null or (e.status = 'posted' and e.date between ${from}::date and ${to}::date))
+         and (l.id is null or (e.status = 'posted' and e.date between ${from}::date and ${to}::date
+              and coalesce((select o.source from journal_entries o where o.id = e.reversal_of), e.source) not in ('opening', 'bank')))
        group by a.code`);
     const by = new Map(r.rows.map((x) => [x.code, new Decimal(x.amount)]));
     return {
