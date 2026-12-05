@@ -120,6 +120,21 @@ export const fiscalPeriods = pgTable('fiscal_periods', {
   check('fiscal_periods_month_ck', sql`${t.month} between 1 and 12`),
 ]);
 
+/**
+ * Viti i mbyllur: rezultati (të hyrat − shpenzimet) kalon në 3200 me regjistrimin `closing` më 31.12
+ * dhe të 12 muajt mbyllen. Rihapja bën storno dhe e fshin rreshtin.
+ */
+export const fiscalYears = pgTable('fiscal_years', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  year: integer('year').notNull(),
+  /** Mungon kur viti nuk kishte të hyra apo shpenzime */
+  closingEntryId: uuid('closing_entry_id').references((): AnyPgColumn => journalEntries.id),
+  result: numeric('result', { precision: 18, scale: 2 }).notNull(),
+  closedAt: timestamp('closed_at', { withTimezone: true }).notNull().defaultNow(),
+  closedBy: uuid('closed_by').notNull().references(() => users.id),
+}, (t) => [uniqueIndex('fiscal_years_uq').on(t.businessId, t.year)]);
+
 export const journalEntries = pgTable('journal_entries', {
   id: uuid('id').primaryKey().defaultRandom(),
   businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),

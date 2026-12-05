@@ -19,6 +19,7 @@ const NAV = [
   { href: 'journal', label: 'Regjistrimet' },
   { href: 'accounts', label: 'Plani kontabël' },
   { href: 'opening', label: 'Gjendja fillestare' },
+  { href: 'periods', label: 'Periudhat' },
   { href: 'reports', label: 'Raportet' },
 ];
 

@@ -24,7 +24,7 @@ function Sheet() {
       <table className="table">
         <thead><tr><th>{title}</th><th className="num w-36">Shuma</th></tr></thead>
         <tbody>
-          {groups.map((g) => <GroupRows key={g.key} group={g} from={from} to={q.date} />)}
+          {groups.filter((g) => g.lines.length > 0).map((g) => <GroupRows key={g.key} group={g} from={from} to={q.date} />)}
           <tr className="text-base font-semibold">
             <td className="border-t-2 border-slate-800">Gjithsej {title.toLowerCase()}</td>
             <td className="num border-t-2 border-slate-800">{eur(total)}</td>
@@ -49,7 +49,7 @@ function Sheet() {
         </div>
       )}
       <p className="text-xs text-slate-500 print:hidden">
-        Vitet ende nuk mbyllen me regjistrim: rezultati i vitit dhe i viteve të kaluara llogaritet nga llogaritë e të hyrave dhe shpenzimeve. Kliko një llogari për kartelën e saj nga fillimi i vitit.
+        Rezultati i vitit, dhe i viteve të kaluara që nuk janë mbyllur te Periudhat, llogaritet nga llogaritë e të hyrave dhe shpenzimeve; pas mbylljes kalon në 3200. Kliko një llogari për kartelën e saj nga fillimi i vitit.
       </p>
     </ReportShell>
   );

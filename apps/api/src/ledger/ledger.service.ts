@@ -158,6 +158,9 @@ export class LedgerService {
       if (entry.source === 'opening') {
         throw new BadRequestException('Gjendja fillestare korrigjohet duke e rihapur te faqja Gjendja fillestare');
       }
+      if (entry.source === 'closing') {
+        throw new BadRequestException('Mbyllja e vitit stornohet duke rihapur vitin te faqja Periudhat');
+      }
       if (entry.source === 'customs') {
         throw new BadRequestException('Regjistrimi i një deklarate doganore stornohet duke anuluar deklaratën');
       }
@@ -246,6 +249,20 @@ export class LedgerService {
         });
       await this.audit(tx, ctx, 'close', 'fiscal_period', undefined, { year, month });
       return { year, month, status: 'closed' };
+    });
+  }
+
+  /** Rihap një muaj; baza e refuzon kur viti është mbyllur. */
+  reopenPeriod(ctx: BusinessContext, year: number, month: number) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const r = await tx
+        .update(fiscalPeriods)
+        .set({ status: 'open', closedAt: null, closedBy: null })
+        .where(and(eq(fiscalPeriods.year, year), eq(fiscalPeriods.month, month), eq(fiscalPeriods.status, 'closed')))
+        .returning({ id: fiscalPeriods.id });
+      if (!r.length) throw new BadRequestException(`Periudha ${month}/${year} nuk është e mbyllur`);
+      await this.audit(tx, ctx, 'reopen', 'fiscal_period', undefined, { year, month });
+      return { year, month, status: 'open' };
     });
   }
 

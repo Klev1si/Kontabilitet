@@ -13,6 +13,7 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Rolet dhe lejet: pronari/administratori i zyrës, kontabilisti kryesor, kontabilisti, pronari i biznesit, auditori etj.
 - Plani kontabël që krijohet automatikisht sipas kategorisë
 - Libri kryesor: regjistrime draft dhe të postuara, numërim rendor, storno, mbyllja e periudhës
+- Periudhat: mbyllja dhe rihapja e muajve, mbyllja e vitit (rezultati në 3200)
 - Raportet: bilanci i gjendjes, pasqyra e të ardhurave, bilanci provues, kartela e llogarisë dhe e partnerit,
   mosha e borxheve
 - Regjistri i auditimit për çdo veprim
@@ -128,13 +129,29 @@ Kur një biznes fillon në Kontabilist (në fillim të vitit ose gjatë vitit, n
 - E poston kontabilisti kryesor (leja `opening.manage`); të tjerët e shohin.
 - Kontrolli i TVSH-së me librin kryesor nuk numëron saldot fillestare të 2200/1400 dhe pagesat e TVSH-së nga banka.
 
+### Periudhat dhe mbyllja e vitit
+
+Faqja **Periudhat** tregon çdo vit nga regjistrimi i parë: rezultatin, muajt (regjistrime, drafte, i mbyllur apo jo).
+
+- **Muajt** mbyllen dhe rihapen me një klik. Muaji i mbyllur nuk pranon asnjë postim: as manual, as faturë, bankë, arkë
+  apo doganë me datë në të. Mbyllet vetëm pa drafte.
+- **Mbyllja e vitit** tregon më parë regjistrimin: çdo llogari të hyrash e shpenzimesh kthehet në zero dhe rezultati
+  kalon në 3200 Fitimi i mbajtur, me regjistrimin `closing` më 31.12; pastaj mbyllen të 12 muajt.
+  Kërkon që viti të ketë mbaruar, të mos ketë drafte dhe vitet e mëparshme me regjistrime të jenë mbyllur.
+- **Rihapja** (vetëm viti i fundit i mbyllur): storno e mbylljes më 31.12 dhe hapen të 12 muajt.
+- Pasqyra e të ardhurave nuk i numëron regjistrimet e mbylljes, ndaj tregon rezultatin edhe për vitet e mbyllura.
+- E bën kontabilisti kryesor (leja `period.close`); të tjerët e shohin.
+- Baza (`0013_fiscal_years_rules.sql`): viti i mbyllur ka të 12 muajt të mbyllur dhe të hyrat/shpenzimet zero, rezultati
+  përputhet me regjistrimin; regjistrimi `closing` ekziston vetëm me vitin e mbyllur dhe stornohet vetëm kur rihapet;
+  muajt e një viti të mbyllur nuk rihapen.
+
 ### Raportet
 
 Faqja **Raportet** mbledh raportet financiare. Të gjitha lexojnë vetëm regjistrimet e postuara, kanë filtrat në URL
 (lidhja hap të njëjtin raport) dhe printohen ose ruhen si PDF me emrin dhe NUI-n e biznesit.
 
-- **Bilanci i gjendjes** në një datë: asetet afatgjata (16xx–19xx) dhe afatshkurtra, detyrimet, kapitali. Vitet ende nuk
-  mbyllen me regjistrim, ndaj rezultati i vitit dhe i viteve të kaluara shfaqen si rreshta të kapitalit. Paralajmëron
+- **Bilanci i gjendjes** në një datë: asetet afatgjata (16xx–19xx) dhe afatshkurtra, detyrimet, kapitali. Rezultati i vitit
+  dhe i viteve të kaluara të pambyllura shfaqen si rreshta të kapitalit; vitet e mbyllura janë në 3200. Paralajmëron
   nëse asetet nuk barazohen me detyrimet dhe kapitalin.
 - **Pasqyra e të ardhurave** për një periudhë: të hyrat, kosto e mallrave (51xx) dhe fitimi bruto, shpenzimet,
   fitimi para tatimit; me krahasim me të njëjtën periudhë një vit më parë.
@@ -185,8 +202,9 @@ si dhe faturat (totalet me TVSH, numërimin, regjistrimet kontabël, anulimin, p
 TVSH-në (librat mujorë, anulimet në muaj tjetër, kontrolli me librin kryesor, CSV), importin
 bankën (importi CSV/CAMT pa dyfishime, sugjerimet, pagesat e pjesshme dhe për disa fatura, storno, lejet)
 gjendjen fillestare (balancimi, faturat fillestare dhe numërimi, rihapja, pagesat, data) arkën
-(numërimi i mandateve, pagesat e faturave, saldo jo negative, anulimi, libri i arkës, rolet) dhe raportet
-(bilanci dhe rezultati i viteve, krahasimi me vitin e kaluar, kartelat, mosha e borxheve e barazuar me librin).
+(numërimi i mandateve, pagesat e faturave, saldo jo negative, anulimi, libri i arkës, rolet) raportet
+(bilanci dhe rezultati i viteve, krahasimi me vitin e kaluar, kartelat, mosha e borxheve e barazuar me librin) dhe mbylljen e vitit
+(radha e viteve, draftet, regjistrimi në 3200, bllokimi i postimeve, rihapja, rregullat e bazës, lejet).
 
 ## Shënime
 

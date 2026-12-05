@@ -39,7 +39,8 @@ const bucketOf = (days: number): BucketKey => AGING_BUCKETS.find((b) => days <= 
 export class ReportsService {
   constructor(private readonly dbs: DbService) {}
 
-  private async balances(tx: Tx, from: string | null, to: string): Promise<Balance[]> {
+  /** `withoutClosing`: pa regjistrimet e mbylljes së vitit dhe storno të tyre (për pasqyrën e të ardhurave). */
+  private async balances(tx: Tx, from: string | null, to: string, withoutClosing = false): Promise<Balance[]> {
     const r = await tx.execute<Balance>(sql`
       select a.id, a.code, a.name, a.type,
              coalesce(sum(l.debit), 0)::text as debit, coalesce(sum(l.credit), 0)::text as credit
@@ -47,6 +48,7 @@ export class ReportsService {
         join journal_lines l on l.account_id = a.id
         join journal_entries e on e.id = l.entry_id and e.status = 'posted'
        where e.date <= ${to}::date and (${from}::date is null or e.date >= ${from}::date)
+         and (not ${withoutClosing} or coalesce((select o.source from journal_entries o where o.id = e.reversal_of), e.source) <> 'closing')
        group by a.id
        order by a.code`);
     return r.rows;
@@ -67,8 +69,8 @@ export class ReportsService {
   incomeStatement(ctx: BusinessContext, from: string, to: string, compare: boolean) {
     if (from > to) throw new BadRequestException('Data "nga" është pas datës "deri"');
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
-      const cur = await this.balances(tx, from, to);
-      const prev = compare ? await this.balances(tx, yearBefore(from), yearBefore(to)) : [];
+      const cur = await this.balances(tx, from, to, true);
+      const prev = compare ? await this.balances(tx, yearBefore(from), yearBefore(to), true) : [];
       const prevById = new Map(prev.map((b) => [b.id, b]));
       const ids = new Map([...cur, ...prev].map((b) => [b.id, b]));
 
@@ -108,8 +110,8 @@ export class ReportsService {
   }
 
   /**
-   * Bilanci i gjendjes në një datë. Vitet nuk mbyllen ende me regjistrim: rezultati i viteve të kaluara dhe
-   * ai i vitit shfaqen si rreshta të kapitalit, të llogaritur nga llogaritë e të hyrave dhe shpenzimeve.
+   * Bilanci i gjendjes në një datë. Rezultati i vitit dhe i viteve të kaluara të pambyllura shfaqen si rreshta të
+   * kapitalit, të llogaritur nga llogaritë e të hyrave dhe shpenzimeve; vitet e mbyllura janë tashmë në 3200.
    */
   balanceSheet(ctx: BusinessContext, date: string) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {

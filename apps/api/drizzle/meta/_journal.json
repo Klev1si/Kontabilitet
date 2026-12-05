@@ -85,6 +85,20 @@
       "when": 1796504600970,
       "tag": "0011_cash_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796512567256,
+      "tag": "0012_fiscal_years",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796512567766,
+      "tag": "0013_fiscal_years_rules",
+      "breakpoints": true
     }
   ]
 }
