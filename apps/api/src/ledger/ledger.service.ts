@@ -87,7 +87,7 @@ export class LedgerService {
           status: journalEntries.status,
           source: journalEntries.source,
           reversalOf: journalEntries.reversalOf,
-          total: sql<string>`(select coalesce(sum(debit),0)::text from journal_lines l where l.entry_id = ${journalEntries.id})`,
+          total: sql<string>`(select coalesce(sum(l.debit), 0)::text from journal_lines l where l.entry_id = "journal_entries"."id")`,
         })
         .from(journalEntries)
         .where(conds.length ? and(...conds) : undefined)
