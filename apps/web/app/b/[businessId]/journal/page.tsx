@@ -22,6 +22,7 @@ const LOCKED: Record<string, string> = {
   cash: 'Nga një mandat: anulimi bëhet te Arka.',
   opening: 'Gjendja fillestare: ndryshohet duke e rihapur te Gjendja fillestare.',
   closing: 'Mbyllja e vitit: stornohet duke e rihapur vitin te Periudhat.',
+  fiscal: 'Nga një kupon fiskal: anulohet te Fiskalizimi.',
 };
 
 export default function JournalPage() {

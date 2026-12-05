@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   check,
   date,
@@ -440,4 +441,109 @@ export const cashDocuments = pgTable('cash_documents', {
   uniqueIndex('cash_documents_number_uq').on(t.cashRegisterId, t.number),
   index('cash_documents_list_idx').on(t.businessId, t.cashRegisterId, t.date),
   check('cash_documents_amount_ck', sql`${t.amount} > 0`),
+]);
+
+// ---------- Fiskalizimi (SEF): pajisjet dhe kuponët fiskalë ----------
+
+/** simulation: pa lidhje me ATK (demo dhe teste); test: fiskalizimi-test.atk-ks.org; production: fiskalizimi.atk-ks.org */
+export const fiscalEnv = pgEnum('fiscal_env', ['simulation', 'test', 'production']);
+export const fiscalCouponType = pgEnum('fiscal_coupon_type', ['sale', 'cancel']);
+/** pending: i nënshkruar, pret dërgimin (p.sh. pa internet); sent: ATK e pranoi; rejected: ATK e refuzoi */
+export const fiscalCouponStatus = pgEnum('fiscal_coupon_status', ['pending', 'sent', 'rejected']);
+
+export const fiscalSettings = pgTable('fiscal_settings', {
+  businessId: uuid('business_id').primaryKey().references(() => businesses.id, { onDelete: 'cascade' }),
+  environment: fiscalEnv('environment').notNull().default('simulation'),
+  /** Numri i fiskalizimit nga EDI */
+  fiscalizationNo: text('fiscalization_no'),
+  /** ID e aplikacionit që jep ATK pas certifikimit të SEF-it */
+  applicationId: bigint('application_id', { mode: 'bigint' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Pika e shitjes (POS): çdo pajisje ka çelësin dhe certifikatën e vet nga ATK. */
+export const fiscalDevices = pgTable('fiscal_devices', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  environment: fiscalEnv('environment').notNull(),
+  branchId: integer('branch_id').notNull(),
+  posId: integer('pos_id').notNull(),
+  location: text('location').notNull(),
+  /** Paratë në dorë hyjnë në këtë arkë */
+  cashRegisterId: uuid('cash_register_id').notNull().references(() => cashRegisters.id),
+  /** Llogaria e të hyrave për shitjet me kupon */
+  revenueAccountId: uuid('revenue_account_id').notNull().references(() => accounts.id),
+  active: boolean('active').notNull().default(true),
+  privateKeyEnc: text('private_key_enc').notNull(),
+  publicKeyPem: text('public_key_pem').notNull(),
+  certificatePem: text('certificate_pem'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('fiscal_devices_pos_uq').on(t.businessId, t.environment, t.branchId, t.posId).where(sql`${t.active}`),
+  check('fiscal_devices_ids_ck', sql`${t.branchId} > 0 and ${t.posId} > 0`),
+]);
+
+export const fiscalCoupons = pgTable('fiscal_coupons', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  deviceId: uuid('device_id').notNull().references(() => fiscalDevices.id),
+  /** CouponId i ATK: unik për biznesin dhe mjedisin, me radhë */
+  couponNo: bigint('coupon_no', { mode: 'number' }).notNull(),
+  type: fiscalCouponType('type').notNull(),
+  /** Kuponi i anulimit tregon kuponin origjinal */
+  referenceId: uuid('reference_id').references((): AnyPgColumn => fiscalCoupons.id),
+  environment: fiscalEnv('environment').notNull(),
+  verificationNo: text('verification_no').notNull(),
+  issuedAt: timestamp('issued_at', { withTimezone: true }).notNull(),
+  /** Data në Kosovë (Europe/Belgrade): për librin kryesor dhe librin e shitjeve */
+  date: date('date').notNull(),
+  operator: text('operator').notNull(),
+  total: numeric('total', { precision: 18, scale: 2 }).notNull(),
+  totalTax: numeric('total_tax', { precision: 18, scale: 2 }).notNull(),
+  totalNoTax: numeric('total_no_tax', { precision: 18, scale: 2 }).notNull(),
+  /** [{ tax, letter, gross, net, vat }] në cent */
+  taxGroups: jsonb('tax_groups').notNull(),
+  /** [{ kind, amount }] */
+  payments: jsonb('payments').notNull(),
+  /** Protobuf PosCoupon në Base64 dhe nënshkrimi i tij: saktësisht çfarë dërgohet te ATK */
+  detailsB64: text('details_b64').notNull(),
+  signature: text('signature').notNull(),
+  /** Teksti i kodit QR: CitizenCoupon në Base64 | nënshkrimi */
+  qrCode: text('qr_code').notNull(),
+  status: fiscalCouponStatus('status').notNull().default('pending'),
+  transactionNo: text('transaction_no'),
+  attempts: integer('attempts').notNull().default(0),
+  lastError: text('last_error'),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  journalEntryId: uuid('journal_entry_id').notNull().references(() => journalEntries.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('fiscal_coupons_no_uq').on(t.businessId, t.environment, t.couponNo),
+  uniqueIndex('fiscal_coupons_cancel_uq').on(t.referenceId),
+  index('fiscal_coupons_list_idx').on(t.businessId, t.date),
+  index('fiscal_coupons_pending_idx').on(t.businessId, t.status),
+  check('fiscal_coupons_ref_ck', sql`(${t.type} = 'cancel') = (${t.referenceId} is not null)`),
+  check('fiscal_coupons_totals_ck', sql`${t.total} = ${t.totalTax} + ${t.totalNoTax} and ${t.total} > 0`),
+]);
+
+export const fiscalCouponItems = pgTable('fiscal_coupon_items', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  couponId: uuid('coupon_id').notNull().references(() => fiscalCoupons.id),
+  lineNo: integer('line_no').notNull(),
+  name: text('name').notNull(),
+  unit: text('unit').notNull(),
+  quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+  /** Çmimi për njësi me TVSH, në €0.0001 si te ATK */
+  unitPrice: numeric('unit_price', { precision: 18, scale: 4 }).notNull(),
+  total: numeric('total', { precision: 18, scale: 2 }).notNull(),
+  /** exempt | 0 | 8 | 18 */
+  tax: text('tax').notNull(),
+}, (t) => [
+  index('fiscal_coupon_items_coupon_idx').on(t.couponId),
+  check('fiscal_coupon_items_tax_ck', sql`${t.tax} in ('exempt', '0', '8', '18')`),
+  check('fiscal_coupon_items_qty_ck', sql`${t.quantity} > 0 and ${t.unitPrice} >= 0 and ${t.total} > 0`),
 ]);

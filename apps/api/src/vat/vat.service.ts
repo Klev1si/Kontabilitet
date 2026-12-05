@@ -10,8 +10,8 @@ export type BookKind = 'sales' | 'purchase';
 
 /** Një rresht në librin e shitjeve ose blerjeve. Shumat janë me shenjë: anulimi del negativ. */
 export type BookRow = {
-  /** Fatura, ose deklarata doganore (vetëm në librin e blerjeve) */
-  documentType: 'invoice' | 'customs';
+  /** Fatura, deklarata doganore (vetëm blerje), ose kuponët fiskalë të një dite (vetëm shitje) */
+  documentType: 'invoice' | 'customs' | 'fiscal';
   documentId: string;
   event: 'issued' | 'cancelled';
   bookDate: string;
@@ -126,7 +126,7 @@ export class VatService {
     book.rows.forEach((r, i) => {
       lines.push([
         i + 1, r.bookDate, r.invoiceDate, r.number,
-        r.event === 'cancelled' ? 'Anulim' : r.documentType === 'customs' ? 'Deklaratë doganore' : 'Faturë',
+        r.event === 'cancelled' ? 'Anulim' : r.documentType === 'customs' ? 'Deklaratë doganore' : r.documentType === 'fiscal' ? 'Kuponë fiskalë' : 'Faturë',
         r.partnerName, r.partnerNui, r.partnerVatNumber,
         ...AMOUNT_KEYS.map((k) => n(r[k])),
       ].map(cell).join(';'));
@@ -151,7 +151,7 @@ export class VatService {
            and je.date between ${from}::date and ${to}::date
       ),
       invoice_rows as (
-        select 'invoice' as "documentType", d.id as "documentId", d.event, d.book_date as book_date, d.issue_date as doc_date, d.number,
+        select 'invoice' as "documentType", d.id::text as "documentId", d.event, d.book_date as book_date, d.issue_date as doc_date, d.number,
                p.name as "partnerName", p.nui as "partnerNui", p.vat_number as "partnerVatNumber",
                d.sign * coalesce(sum(l.net) filter (where l.vat_rate = 18), 0) as net18,
                d.sign * coalesce(sum(l.vat) filter (where l.vat_rate = 18), 0) as vat18,
@@ -178,7 +178,7 @@ export class VatService {
          where ${kind} = 'purchase' and c.status = 'cancelled' and je.date between ${from}::date and ${to}::date
       ),
       customs_rows as (
-        select 'customs' as "documentType", c.id as "documentId", c.event, c.book_date, c.date as doc_date, c.number,
+        select 'customs' as "documentType", c.id::text as "documentId", c.event, c.book_date, c.date as doc_date, c.number,
                'Dogana e Kosovës' as "partnerName", null::text as "partnerNui", null::text as "partnerVatNumber",
                c.sign * c.vat_base_18 as net18, c.sign * c.vat_18 as vat18,
                c.sign * c.vat_base_8 as net8, c.sign * c.vat_8 as vat8,
@@ -187,6 +187,26 @@ export class VatService {
                c.sign * (c.vat_18 + c.vat_8) as total_vat,
                c.sign * (c.vat_base_18 + c.vat_base_8 + c.vat_18 + c.vat_8) as total
           from customs_docs c
+      ),
+      -- Kuponët fiskalë: një rresht për ditë te konsumatorët finalë; anulimet me minus në ditën e anulimit.
+      fiscal_groups as (
+        select f.date, case when f.type = 'cancel' then -1 else 1 end as sign, g->>'tax' as tax,
+               (g->>'net')::numeric as net, (g->>'vat')::numeric as vat
+          from fiscal_coupons f, jsonb_array_elements(f.tax_groups) g
+         where ${kind} = 'sales' and f.date between ${from}::date and ${to}::date
+      ),
+      fiscal_rows as (
+        select 'fiscal' as "documentType", g.date::text as "documentId", 'issued' as event, g.date as book_date, g.date as doc_date,
+               'Kuponë fiskalë (' || (select count(*) from fiscal_coupons f where f.date = g.date) || ')' as number,
+               'Konsumatorë finalë' as "partnerName", null::text as "partnerNui", null::text as "partnerVatNumber",
+               coalesce(sum(g.sign * g.net) filter (where g.tax = '18'), 0) as net18,
+               coalesce(sum(g.sign * g.vat) filter (where g.tax = '18'), 0) as vat18,
+               coalesce(sum(g.sign * g.net) filter (where g.tax = '8'), 0) as net8,
+               coalesce(sum(g.sign * g.vat) filter (where g.tax = '8'), 0) as vat8,
+               coalesce(sum(g.sign * g.net) filter (where g.tax in ('0', 'exempt')), 0) as net0,
+               sum(g.sign * g.net) as total_net, sum(g.sign * g.vat) as total_vat, sum(g.sign * (g.net + g.vat)) as total
+          from fiscal_groups g
+         group by g.date
       )
       select "documentType", "documentId", event, book_date::text as "bookDate", doc_date::text as "invoiceDate", number,
              "partnerName", "partnerNui", "partnerVatNumber",
@@ -194,7 +214,7 @@ export class VatService {
              net8::numeric(18,2)::text as "net8", vat8::numeric(18,2)::text as "vat8",
              net0::numeric(18,2)::text as "net0", total_net::numeric(18,2)::text as "totalNet",
              total_vat::numeric(18,2)::text as "totalVat", total::numeric(18,2)::text as "total"
-        from (select * from invoice_rows union all select * from customs_rows) x
+        from (select * from invoice_rows union all select * from customs_rows union all select * from fiscal_rows) x
        order by book_date, event desc, "documentType" desc, number`);
     return r.rows;
   }

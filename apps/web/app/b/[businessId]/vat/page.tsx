@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { api, eur } from '@/lib/api';
 
 type BookRow = {
-  documentType: 'invoice' | 'customs';
+  documentType: 'invoice' | 'customs' | 'fiscal';
   documentId: string;
   event: 'issued' | 'cancelled';
   bookDate: string;
@@ -191,7 +191,7 @@ export default function VatPage() {
                   <tr key={`${r.documentId}-${r.event}`} className={r.event === 'cancelled' ? 'text-red-700' : ''}>
                     <td className="tabular-nums">{r.bookDate}</td>
                     <td className="tabular-nums">
-                      <Link className="hover:underline" href={r.documentType === 'customs' ? `/b/${businessId}/imports` : `/b/${businessId}/invoices/${r.documentId}`}>{r.number}</Link>
+                      <Link className="hover:underline" href={r.documentType === 'customs' ? `/b/${businessId}/imports` : r.documentType === 'fiscal' ? `/b/${businessId}/fiscal?tab=daily&date=${r.documentId}` : `/b/${businessId}/invoices/${r.documentId}`}>{r.number}</Link>
                       {r.documentType === 'customs' && <span className="ml-1 rounded bg-violet-50 px-1.5 py-0.5 text-xs text-violet-800">DUD</span>}
                       {r.event === 'cancelled' && <span className="ml-1 text-xs">(anulim i {r.invoiceDate})</span>}
                     </td>

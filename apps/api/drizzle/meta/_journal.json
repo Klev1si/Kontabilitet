@@ -99,6 +99,20 @@
       "when": 1796512567766,
       "tag": "0013_fiscal_years_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796513167200,
+      "tag": "0014_fiscal",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796513167700,
+      "tag": "0015_fiscal_rules",
+      "breakpoints": true
     }
   ]
 }

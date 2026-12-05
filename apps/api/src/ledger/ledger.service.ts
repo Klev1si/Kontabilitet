@@ -158,6 +158,9 @@ export class LedgerService {
       if (entry.source === 'opening') {
         throw new BadRequestException('Gjendja fillestare korrigjohet duke e rihapur te faqja Gjendja fillestare');
       }
+      if (entry.source === 'fiscal') {
+        throw new BadRequestException('Regjistrimi i një kuponi fiskal stornohet duke anuluar kuponin te Fiskalizimi');
+      }
       if (entry.source === 'closing') {
         throw new BadRequestException('Mbyllja e vitit stornohet duke rihapur vitin te faqja Periudhat');
       }

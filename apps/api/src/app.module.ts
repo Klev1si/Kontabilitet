@@ -19,12 +19,15 @@ import { ReportsController } from './reports/reports.controller';
 import { ReportsService } from './reports/reports.service';
 import { YearsController } from './years/years.controller';
 import { YearsService } from './years/years.service';
+import { AtkClient } from './fiscal/atk-client';
+import { FiscalController } from './fiscal/fiscal.controller';
+import { FiscalService } from './fiscal/fiscal.service';
 import { VatController } from './vat/vat.controller';
 import { VatService } from './vat/vat.service';
 
 @Module({
   imports: [DbModule, AuthModule],
-  controllers: [BusinessesController, LedgerController, InvoicesController, CustomsController, BankController, VatController, OpeningController, CashController, ReportsController, YearsController],
-  providers: [LedgerService, InvoicesService, CustomsService, BankService, VatService, OpeningService, CashService, ReportsService, YearsService, BusinessGuard],
+  controllers: [BusinessesController, LedgerController, InvoicesController, CustomsController, BankController, VatController, OpeningController, CashController, ReportsController, YearsController, FiscalController],
+  providers: [LedgerService, InvoicesService, CustomsService, BankService, VatService, OpeningService, CashService, ReportsService, YearsService, FiscalService, AtkClient, BusinessGuard],
 })
 export class AppModule {}

@@ -24,6 +24,7 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Banka: importi i ekstrakteve (CSV, CAMT.053), përputhja me faturat dhe statusi i pagesës
 - Gjendja fillestare: saldot e llogarive dhe faturat e papaguara nga para fillimit
 - Arka: mandatet e arkëtimit dhe të pagesës, pagesa e faturave me para në dorë, libri i arkës
+- Fiskalizimi (ATK): pajisjet POS, kuponët fiskalë me QR, dërgimi te ATK, anulimi, raporti ditor
 
 ### Faturat dhe libri kryesor
 
@@ -176,6 +177,34 @@ apps/
   web/   Next.js + Tailwind (port 3000); /api/* përcillet te API
 ```
 
+### Fiskalizimi
+
+Faqja **Fiskalizimi** lëshon kuponë fiskalë sipas protokollit të ATK-së (UA MF 01/2026), të ndërtuar nga shembulli zyrtar
+[fiskalizimi/pos-golang](https://github.com/fiskalizimi/pos-golang):
+
+- **Mjediset**: *Simulim* (i parazgjedhur: kuponët nënshkruhen dhe postohen në libra, por nuk dërgohen te ATK),
+  *Test* (`fiskalizimi-test.atk-ks.org`) dhe *Prodhim* (`fiskalizimi.atk-ks.org`). Kuponët e simulimit janë shitje të vërteta në libra;
+  përdore në biznes prove.
+- **Pajisjet (POS)**: degë + ID e POS-it, vendi, arka dhe llogaria e të hyrave. Në test/prodhim regjistrimi ndjek ATK-në:
+  `POST /ca/verify/{nui}` me numrin e fiskalizimit dhe ID e aplikacionit, pastaj çelës i ri ECDSA P-256 dhe CSR
+  (`C=RKS, O=NUI, OU=POS, L=Dega, CN=emri i biznesit`) që ATK e nënshkruan me `POST /ca/signcsr`.
+- **Kuponi**: artikujt me çmim me TVSH dhe normë (A përjashtuar, C 0%, D 8%, E 18%), pagesat me para/kartelë dhe kusuri.
+  Serializohet në Protobuf, nënshkruhet (SHA-256 + ECDSA, ASN.1) dhe dërgohet në `POST /pos/coupon`.
+  Kodi QR = kuponi i qytetarit (Base64) `|` nënshkrimi; kuponi printohet në 80 mm me numrin e verifikimit dhe numrin e ATK-së.
+- **Kontabilizimi** në të njëjtin transaksion: Dr arka (para) / 1260 (kartelë e të tjera, krijohet vetë),
+  Cr të hyrat (baza) dhe 2200 (TVSH). Kuponët hyjnë në librin e shitjeve si një rresht ditor "Konsumatorë finalë".
+- **Pa lidhje**: kuponi ruhet "në pritje" dhe ridërgohet me radhë në çdo kupon të ri ose me **Dërgo tani**;
+  4xx nga ATK e bën "të refuzuar" (nuk ridërgohet).
+- **Anulimi**: kupon i llojit Cancel që i referohet shitjes dhe storno e regjistrimit. Kuponi nuk ndryshohet, nuk fshihet
+  dhe artikujt nuk shtohen më vonë (`drizzle/0015_fiscal_rules.sql`).
+- **Raporti ditor** për çdo pajisje: kuponët nga–deri, shitjet, anulimet, grupet e TVSH-së dhe mënyrat e pagesës.
+- Lejet: arkëtari lëshon dhe anulon kuponë; vetëm kontabilisti ndryshon mjedisin dhe pajisjet.
+
+Kufizime të njohura: kuponët e kthimit (Return) dhe zbritjet në kupon nuk janë ende; dërgimi i kuponëve në pritje
+nuk ka ende punë në sfond. ATK kërkon që çelësi privat të mos dalë nga pajisja: këtu ruhet i enkriptuar (AES-256-GCM me
+`FISCAL_KEY_SECRET`) në server, që në SEF në cloud është "pajisja". Në prodhim çelësat duhet të jenë në HSM/KMS,
+dhe softueri duhet certifikuar nga ATK para përdorimit me kuponë të vërtetë.
+
 ## Si ta nisësh lokalisht
 
 Kërkesat: Node.js 22+, pnpm 10+, Docker (ose PostgreSQL 16 lokal).
@@ -204,7 +233,9 @@ bankën (importi CSV/CAMT pa dyfishime, sugjerimet, pagesat e pjesshme dhe për 
 gjendjen fillestare (balancimi, faturat fillestare dhe numërimi, rihapja, pagesat, data) arkën
 (numërimi i mandateve, pagesat e faturave, saldo jo negative, anulimi, libri i arkës, rolet) raportet
 (bilanci dhe rezultati i viteve, krahasimi me vitin e kaluar, kartelat, mosha e borxheve e barazuar me librin) dhe mbylljen e vitit
-(radha e viteve, draftet, regjistrimi në 3200, bllokimi i postimeve, rihapja, rregullat e bazës, lejet).
+(radha e viteve, draftet, regjistrimi në 3200, bllokimi i postimeve, rihapja, rregullat e bazës, lejet) dhe fiskalizimin
+(TVSH nga çmimet, Protobuf dhe nënshkrimi, CSR, regjistrimi dhe dërgimi te një ATK e rreme, kuponët në pritje dhe të refuzuar,
+anulimi, libri i shitjeve, raporti ditor, rregullat e bazës, lejet).
 
 ## Shënime
 

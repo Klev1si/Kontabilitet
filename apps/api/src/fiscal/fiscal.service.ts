@@ -1,0 +1,440 @@
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import Decimal from 'decimal.js';
+import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import type { BusinessContext } from '../businesses/business-access';
+import { DbService, type Tx } from '../db/db.service';
+import {
+  accounts, businesses, cashRegisters, fiscalCouponItems, fiscalCoupons, fiscalDevices, fiscalSettings, users,
+} from '../db/schema';
+import { CONTROL_ACCOUNTS } from '../invoices/invoice-math';
+import { LedgerService } from '../ledger/ledger.service';
+import { AtkClient, AtkError, type FiscalEnv } from './atk-client';
+import {
+  buildCoupons, createCsr, decryptKey, encryptKey, newKeyPair, PAYMENT_TYPE, signBase64, TAX_RATE, verificationNo, verifyBase64,
+  type CouponItemInput, type PaymentKind, type TaxCode,
+} from './atk-protocol';
+
+/** Pagesat me kartelë, kupon apo çek presin te kjo llogari derisa paratë të hyjnë në bankë. */
+export const CARD_CLEARING = { code: '1260', name: 'Arkëtime me kartelë dhe kupona në pritje' };
+
+const TAX_CODES = ['exempt', '0', '8', '18'] as const;
+const PAYMENT_KINDS = Object.keys(PAYMENT_TYPE) as [PaymentKind, ...PaymentKind[]];
+const decimalString = (max: number) => z.union([z.string(), z.number()]).transform((v) => String(v).trim().replace(',', '.'))
+  .refine((v) => new RegExp(`^\\d{1,12}(\\.\\d{1,${max}})?$`).test(v), `Numër me deri në ${max} decimale`);
+
+export const SettingsSchema = z.object({
+  environment: z.enum(['simulation', 'test', 'production']),
+  fiscalizationNo: z.string().trim().max(40).nullish().transform((v) => v || null),
+  applicationId: z.union([z.string(), z.number()]).nullish().transform((v) => (v === null || v === undefined || v === '' ? null : String(v)))
+    .refine((v) => v === null || /^\d{1,18}$/.test(v), 'ID e aplikacionit është numër'),
+});
+
+export const DeviceSchema = z.object({
+  name: z.string().trim().min(2, 'Shëno emrin e pajisjes').max(80),
+  branchId: z.coerce.number().int().min(1).max(999_999),
+  posId: z.coerce.number().int().min(1).max(999_999),
+  location: z.string().trim().min(2, 'Shëno vendin (qytetin)').max(80),
+  cashRegisterId: z.uuid(),
+  revenueAccountId: z.uuid(),
+});
+export const DeviceUpdateSchema = DeviceSchema.pick({ name: true, location: true, cashRegisterId: true, revenueAccountId: true })
+  .extend({ active: z.boolean() }).partial();
+
+export const CouponSchema = z.object({
+  deviceId: z.uuid(),
+  items: z.array(z.object({
+    name: z.string().trim().min(1, 'Shëno artikullin').max(120),
+    unit: z.string().trim().min(1).max(20).default('copë'),
+    quantity: decimalString(3).refine((v) => Number(v) > 0, 'Sasia duhet të jetë pozitive'),
+    /** Çmimi për njësi me TVSH */
+    unitPrice: decimalString(4),
+    tax: z.enum(TAX_CODES),
+  })).min(1, 'Kuponi duhet të ketë të paktën një artikull').max(300),
+  payments: z.array(z.object({ kind: z.enum(PAYMENT_KINDS), amount: decimalString(2) })).min(1).max(6),
+});
+export type CouponInput = z.infer<typeof CouponSchema>;
+
+export const CouponQuery = z.object({
+  from: z.iso.date().optional(), to: z.iso.date().optional(),
+  status: z.enum(['pending', 'sent', 'rejected']).optional(), deviceId: z.uuid().optional(),
+});
+
+/** Data në Kosovë. */
+export const kosovoDate = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Belgrade' }).format(d);
+
+const toUnits = (v: string, decimals: number) => {
+  const [i, f = ''] = v.split('.');
+  return BigInt(i) * 10n ** BigInt(decimals) + BigInt((f + '0'.repeat(decimals)).slice(0, decimals));
+};
+const cents = (c: bigint) => new Decimal(c.toString()).div(100).toFixed(2);
+
+@Injectable()
+export class FiscalService {
+  private readonly log = new Logger('Fiscal');
+
+  constructor(
+    private readonly dbs: DbService,
+    private readonly ledger: LedgerService,
+    private readonly atk: AtkClient,
+  ) {}
+
+  // ---------- Cilësimet ----------
+
+  getSettings(ctx: BusinessContext) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => this.settings(tx, ctx.businessId));
+  }
+
+  private async settings(tx: Tx, businessId: string) {
+    const [s] = await tx.select().from(fiscalSettings).where(eq(fiscalSettings.businessId, businessId));
+    return {
+      environment: (s?.environment ?? 'simulation') as FiscalEnv,
+      fiscalizationNo: s?.fiscalizationNo ?? null,
+      applicationId: s?.applicationId?.toString() ?? null,
+    };
+  }
+
+  saveSettings(ctx: BusinessContext, input: z.infer<typeof SettingsSchema>) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const values = {
+        environment: input.environment, fiscalizationNo: input.fiscalizationNo,
+        applicationId: input.applicationId === null ? null : BigInt(input.applicationId), updatedAt: new Date(),
+      };
+      await tx.insert(fiscalSettings).values({ businessId: ctx.businessId, ...values })
+        .onConflictDoUpdate({ target: fiscalSettings.businessId, set: values });
+      await this.ledger.audit(tx, ctx, 'update', 'fiscal_settings', undefined, input);
+      return this.settings(tx, ctx.businessId);
+    });
+  }
+
+  // ---------- Pajisjet (POS) ----------
+
+  listDevices(ctx: BusinessContext) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) =>
+      tx.select({
+        id: fiscalDevices.id, name: fiscalDevices.name, environment: fiscalDevices.environment, branchId: fiscalDevices.branchId,
+        posId: fiscalDevices.posId, location: fiscalDevices.location, active: fiscalDevices.active,
+        cashRegisterId: fiscalDevices.cashRegisterId, cashRegisterName: cashRegisters.name,
+        revenueAccountId: fiscalDevices.revenueAccountId, revenueAccountCode: accounts.code,
+        hasCertificate: sql<boolean>`${fiscalDevices.certificatePem} is not null`, createdAt: fiscalDevices.createdAt,
+      })
+        .from(fiscalDevices)
+        .innerJoin(cashRegisters, eq(cashRegisters.id, fiscalDevices.cashRegisterId))
+        .innerJoin(accounts, eq(accounts.id, fiscalDevices.revenueAccountId))
+        .orderBy(desc(fiscalDevices.active), asc(fiscalDevices.branchId), asc(fiscalDevices.posId)),
+    );
+  }
+
+  /**
+   * Regjistron një POS. Në mjedisin test/prodhim ndjek procedurën e ATK-së: verifikimi me numrin e fiskalizimit,
+   * CSR me çelësin e ri dhe nënshkrimi i saj nga ATK. Thirrjet te ATK bëhen jashtë transaksionit të bazës.
+   */
+  async createDevice(ctx: BusinessContext, input: z.infer<typeof DeviceSchema>) {
+    const pre = await this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const s = await this.settings(tx, ctx.businessId);
+      const [b] = await tx.select({ nui: businesses.nui, name: businesses.name }).from(businesses).where(eq(businesses.id, ctx.businessId));
+      const [dup] = await tx.select({ id: fiscalDevices.id }).from(fiscalDevices).where(and(
+        eq(fiscalDevices.environment, s.environment), eq(fiscalDevices.branchId, input.branchId), eq(fiscalDevices.posId, input.posId), eq(fiscalDevices.active, true)));
+      if (dup) throw new BadRequestException(`Ka tashmë një POS aktiv me degën ${input.branchId} dhe ID ${input.posId}`);
+      return { s, b };
+    });
+    const keys = newKeyPair();
+    let certificatePem: string | null = null;
+    if (pre.s.environment !== 'simulation') {
+      const env = pre.s.environment;
+      if (!pre.b.nui || !/^\d{1,15}$/.test(pre.b.nui)) throw new BadRequestException('Biznesi duhet të ketë NUI numerik (te të dhënat e biznesit)');
+      if (!pre.s.fiscalizationNo) throw new BadRequestException('Shëno numrin e fiskalizimit nga EDI te cilësimet');
+      if (!pre.s.applicationId) throw new BadRequestException('Shëno ID e aplikacionit nga ATK te cilësimet');
+      const ids = { pos_id: input.posId, branch_id: input.branchId, application_id: Number(pre.s.applicationId) };
+      try {
+        const v = await this.atk.verify(env, pre.b.nui, { fiscalization_no: pre.s.fiscalizationNo, ...ids });
+        const csr = await createCsr(keys.privateKeyPem, keys.publicKeyPem, {
+          nui: pre.b.nui, posId: String(input.posId), branchId: String(input.branchId), businessName: v.business_name,
+        });
+        const signed = await this.atk.signCsr(env, {
+          business_name: v.business_name, business_id: Number(pre.b.nui), verification_code: v.verification_code, csr, ...ids,
+        });
+        certificatePem = signed.signed_certificate;
+      } catch (e) {
+        if (e instanceof AtkError) throw new BadRequestException(`Regjistrimi i POS-it te ATK dështoi: ${e.message}`);
+        throw e;
+      }
+    }
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const [d] = await tx.insert(fiscalDevices).values({
+        businessId: ctx.businessId, environment: pre.s.environment, ...input,
+        privateKeyEnc: encryptKey(keys.privateKeyPem), publicKeyPem: keys.publicKeyPem, certificatePem, createdBy: ctx.userId,
+      }).returning({ id: fiscalDevices.id });
+      await this.ledger.audit(tx, ctx, 'create', 'fiscal_device', d.id, { ...input, environment: pre.s.environment });
+      return { id: d.id, environment: pre.s.environment, hasCertificate: certificatePem !== null };
+    });
+  }
+
+  updateDevice(ctx: BusinessContext, id: string, input: z.infer<typeof DeviceUpdateSchema>) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const r = await tx.update(fiscalDevices).set(input).where(eq(fiscalDevices.id, id)).returning({ id: fiscalDevices.id });
+      if (!r.length) throw new NotFoundException('Pajisja nuk u gjet');
+      await this.ledger.audit(tx, ctx, 'update', 'fiscal_device', id, input);
+      return { id };
+    });
+  }
+
+  // ---------- Kuponët ----------
+
+  /**
+   * Lëshon kuponin: e numëron, e nënshkruan, e regjistron në librin kryesor dhe e ruan si "në pritje";
+   * pastaj, jashtë transaksionit, e dërgon te ATK bashkë me kuponët e mëparshëm të padërguar.
+   */
+  async issue(ctx: BusinessContext, input: CouponInput) {
+    const id = await this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const device = await this.device(tx, input.deviceId);
+      const [biz] = await tx.select({ vatRegistered: businesses.vatRegistered }).from(businesses).where(eq(businesses.id, ctx.businessId));
+      if (!biz.vatRegistered && input.items.some((i) => i.tax === '8' || i.tax === '18')) {
+        throw new BadRequestException('Biznesi nuk është në TVSH: artikujt janë të përjashtuar (A)');
+      }
+      const items: CouponItemInput[] = input.items.map((i) => {
+        const qty = toUnits(i.quantity, 3);
+        const price4 = toUnits(i.unitPrice, 4);
+        const totalCents = (qty * price4 + 50_000n) / 100_000n; // 10^3 × 10^4 → cent, gjysmë lart
+        if (totalCents <= 0n) throw new BadRequestException(`Artikulli "${i.name}" ka vlerë zero`);
+        return { name: i.name, unit: i.unit, quantity: Number(i.quantity), unitPrice4: price4, totalCents, tax: i.tax as TaxCode, type: 'TT' };
+      });
+      const total = items.reduce((s, i) => s + i.totalCents, 0n);
+      const payments = input.payments.map((p) => ({ kind: p.kind, amountCents: toUnits(p.amount, 2) })).filter((p) => p.amountCents > 0n);
+      const paid = payments.reduce((s, p) => s + p.amountCents, 0n);
+      if (paid !== total) throw new BadRequestException(`Pagesat (${cents(paid)}) duhet të jenë sa totali i kuponit (${cents(total)}); kusurin e llogarit arka`);
+      return this.createCoupon(tx, ctx, device, { type: 'sale', items, payments, reference: null });
+    });
+    await this.sendPendingSafe(ctx);
+    return this.get(ctx, id);
+  }
+
+  /** Anulimi: kupon i ri i llojit Cancel me të njëjtët artikuj dhe storno e regjistrimit të shitjes. */
+  async cancel(ctx: BusinessContext, couponId: string) {
+    const id = await this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('fiscal_coupon:' || ${ctx.businessId}))`);
+      const [orig] = await tx.select().from(fiscalCoupons).where(eq(fiscalCoupons.id, couponId));
+      if (!orig) throw new NotFoundException('Kuponi nuk u gjet');
+      if (orig.type !== 'sale') throw new BadRequestException('Anulohet vetëm kuponi i shitjes');
+      const [done] = await tx.select({ id: fiscalCoupons.id }).from(fiscalCoupons).where(eq(fiscalCoupons.referenceId, couponId));
+      if (done) throw new BadRequestException('Ky kupon është anuluar tashmë');
+      if (orig.status === 'rejected') throw new BadRequestException('Kuponi i refuzuar nga ATK nuk anulohet me kupon; korrigjohet me ATK-në');
+      const device = await this.device(tx, orig.deviceId);
+      if (device.environment !== orig.environment) throw new BadRequestException('Kuponi është i një mjedisi tjetër');
+      const lines = await tx.select().from(fiscalCouponItems).where(eq(fiscalCouponItems.couponId, couponId)).orderBy(asc(fiscalCouponItems.lineNo));
+      const items: CouponItemInput[] = lines.map((l) => ({
+        name: l.name, unit: l.unit, quantity: Number(l.quantity), unitPrice4: toUnits(new Decimal(l.unitPrice).toFixed(4), 4),
+        totalCents: toUnits(new Decimal(l.total).toFixed(2), 2), tax: l.tax as TaxCode, type: 'TT',
+      }));
+      const payments = (orig.payments as { kind: PaymentKind; amount: string }[]).map((p) => ({ kind: p.kind, amountCents: toUnits(p.amount, 2) }));
+      return this.createCoupon(tx, ctx, device, { type: 'cancel', items, payments, reference: orig });
+    });
+    await this.sendPendingSafe(ctx);
+    return this.get(ctx, id);
+  }
+
+  private async device(tx: Tx, id: string) {
+    const [d] = await tx.select({
+      id: fiscalDevices.id, environment: fiscalDevices.environment, branchId: fiscalDevices.branchId, posId: fiscalDevices.posId,
+      location: fiscalDevices.location, active: fiscalDevices.active, privateKeyEnc: fiscalDevices.privateKeyEnc,
+      revenueAccountId: fiscalDevices.revenueAccountId, cashAccountId: cashRegisters.ledgerAccountId,
+    }).from(fiscalDevices).innerJoin(cashRegisters, eq(cashRegisters.id, fiscalDevices.cashRegisterId)).where(eq(fiscalDevices.id, id));
+    if (!d) throw new NotFoundException('Pajisja nuk u gjet');
+    if (!d.active) throw new BadRequestException('Pajisja është çaktivizuar');
+    return d;
+  }
+
+  private async createCoupon(
+    tx: Tx, ctx: BusinessContext, device: Awaited<ReturnType<FiscalService['device']>>,
+    c: { type: 'sale' | 'cancel'; items: CouponItemInput[]; payments: { kind: PaymentKind; amountCents: bigint }[]; reference: typeof fiscalCoupons.$inferSelect | null },
+  ) {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('fiscal_coupon:' || ${ctx.businessId}))`);
+    const s = await this.settings(tx, ctx.businessId);
+    if (device.environment !== s.environment) {
+      throw new BadRequestException(`Pajisja është regjistruar në mjedisin "${device.environment}", ndërsa cilësimet janë "${s.environment}"`);
+    }
+    const [biz] = await tx.select({ nui: businesses.nui }).from(businesses).where(eq(businesses.id, ctx.businessId));
+    const [user] = await tx.select({ name: users.fullName }).from(users).where(eq(users.id, ctx.userId));
+    const [{ next }] = (await tx.execute<{ next: number }>(sql`
+      select coalesce(max(coupon_no), 0)::bigint + 1 as next from fiscal_coupons where environment = ${device.environment}`)).rows;
+    const couponNo = Number(next);
+    const now = new Date();
+    const date = kosovoDate(now);
+    const vno = verificationNo();
+    const nui = biz.nui && /^\d+$/.test(biz.nui) ? BigInt(biz.nui) : 0n;
+    if (device.environment !== 'simulation' && nui === 0n) throw new BadRequestException('Biznesi duhet të ketë NUI numerik');
+
+    const built = buildCoupons({
+      businessId: nui, couponId: BigInt(couponNo), branchId: BigInt(device.branchId), posId: BigInt(device.posId),
+      applicationId: BigInt(s.applicationId ?? 0), location: device.location, operatorId: user.name, verificationNo: vno,
+      type: c.type, time: Math.floor(now.getTime() / 1000), referenceNo: BigInt(c.reference?.couponNo ?? 0), items: c.items, payments: c.payments,
+    });
+    const key = decryptKey(device.privateKeyEnc);
+    const signature = signBase64(built.posBase64, key);
+    const qrCode = `${built.citizenBase64}|${signBase64(built.citizenBase64, key)}`;
+
+    // Regjistrimi kontabël: shitja → arka/kartelat në debi, të hyrat dhe TVSH në kredi; anulimi → storno e shitjes.
+    let entryId: string;
+    if (c.type === 'cancel') {
+      entryId = await this.ledger.reverseInTx(tx, ctx, c.reference!.journalEntryId, date, `Anulim i kuponit fiskal nr. ${c.reference!.couponNo}`);
+    } else {
+      const cash = c.payments.filter((p) => p.kind === 'cash').reduce((a, p) => a + p.amountCents, 0n);
+      const other = built.total - cash;
+      const lines: { accountId: string; debit: string; credit: string; memo?: string }[] = [];
+      if (cash > 0n) lines.push({ accountId: device.cashAccountId, debit: cents(cash), credit: '0' });
+      if (other > 0n) lines.push({ accountId: await this.clearingAccount(tx, ctx), debit: cents(other), credit: '0', memo: 'Kartelë / kupon / tjetër' });
+      lines.push({ accountId: device.revenueAccountId, debit: '0', credit: cents(built.total - built.totalTax) });
+      if (built.totalTax > 0n) {
+        const [vat] = await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.code, CONTROL_ACCOUNTS.vatPayable));
+        lines.push({ accountId: vat.id, debit: '0', credit: cents(built.totalTax) });
+      }
+      entryId = await this.ledger.insertEntry(tx, ctx, {
+        date, description: `Kupon fiskal nr. ${couponNo}`, source: 'fiscal', post: true, lines,
+      });
+    }
+
+    const [row] = await tx.insert(fiscalCoupons).values({
+      businessId: ctx.businessId, deviceId: device.id, couponNo, type: c.type, referenceId: c.reference?.id ?? null,
+      environment: device.environment, verificationNo: vno, issuedAt: now, date, operator: user.name,
+      total: cents(built.total), totalTax: cents(built.totalTax), totalNoTax: cents(built.total - built.totalTax),
+      taxGroups: built.groups.map((g) => ({ tax: g.tax, letter: g.letter, rate: TAX_RATE[g.tax], gross: cents(g.gross), net: cents(g.net), vat: cents(g.vat) })),
+      payments: c.payments.map((p) => ({ kind: p.kind, amount: cents(p.amountCents) })),
+      detailsB64: built.posBase64, signature, qrCode, journalEntryId: entryId, createdBy: ctx.userId,
+    }).returning({ id: fiscalCoupons.id });
+    await tx.insert(fiscalCouponItems).values(c.items.map((i, k) => ({
+      businessId: ctx.businessId, couponId: row.id, lineNo: k + 1, name: i.name, unit: i.unit, quantity: String(i.quantity),
+      unitPrice: new Decimal(i.unitPrice4.toString()).div(10_000).toFixed(4), total: cents(i.totalCents), tax: i.tax,
+    })));
+    await this.ledger.audit(tx, ctx, c.type === 'sale' ? 'issue' : 'cancel', 'fiscal_coupon', row.id, { couponNo, total: cents(built.total) });
+    return row.id;
+  }
+
+  private async clearingAccount(tx: Tx, ctx: BusinessContext) {
+    const [a] = await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.code, CARD_CLEARING.code));
+    if (a) return a.id;
+    const [n] = await tx.insert(accounts).values({
+      businessId: ctx.businessId, code: CARD_CLEARING.code, name: CARD_CLEARING.name, type: 'asset', parentCode: '1',
+    }).returning({ id: accounts.id });
+    return n.id;
+  }
+
+  /** Dërgon kuponët në pritje me radhë; ndalet te gabimi i parë i lidhjes (ATK e pret radhën e numrave). */
+  async sendPending(ctx: BusinessContext, limit = 50) {
+    const pending = await this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) =>
+      tx.select({ id: fiscalCoupons.id, environment: fiscalCoupons.environment, details: fiscalCoupons.detailsB64, signature: fiscalCoupons.signature,
+        couponNo: fiscalCoupons.couponNo, publicKey: fiscalDevices.publicKeyPem })
+        .from(fiscalCoupons).innerJoin(fiscalDevices, eq(fiscalDevices.id, fiscalCoupons.deviceId))
+        .where(eq(fiscalCoupons.status, 'pending')).orderBy(asc(fiscalCoupons.environment), asc(fiscalCoupons.couponNo)).limit(limit));
+    let sent = 0;
+    let failed = 0;
+    for (const p of pending) {
+      let update: Partial<typeof fiscalCoupons.$inferInsert>;
+      let stop = false;
+      try {
+        let transactionNo: string;
+        if (p.environment === 'simulation') {
+          // Simulim: kontrollohet vetëm nënshkrimi, pa dërgim
+          if (!verifyBase64(p.details, p.signature, p.publicKey)) throw new AtkError('Nënshkrimi nuk verifikohet', true);
+          transactionNo = `SIM-${p.couponNo}`;
+        } else {
+          transactionNo = (await this.atk.sendCoupon(p.environment, p.details, p.signature)).transactionNo;
+        }
+        update = { status: 'sent', transactionNo, sentAt: new Date(), lastError: null };
+        sent++;
+      } catch (e) {
+        const err = e instanceof AtkError ? e : new AtkError((e as Error).message, false);
+        update = err.permanent ? { status: 'rejected', lastError: err.message } : { lastError: err.message };
+        failed++;
+        stop = !err.permanent;
+        this.log.warn(`Kuponi ${p.couponNo}: ${err.message}`);
+      }
+      await this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) =>
+        tx.update(fiscalCoupons).set({ ...update, attempts: sql`${fiscalCoupons.attempts} + 1` }).where(eq(fiscalCoupons.id, p.id)));
+      if (stop) break;
+    }
+    const [{ n }] = await this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) =>
+      (await tx.execute<{ n: number }>(sql`select count(*)::int as n from fiscal_coupons where status = 'pending'`)).rows);
+    return { sent, failed, pending: n };
+  }
+
+  private async sendPendingSafe(ctx: BusinessContext) {
+    try {
+      await this.sendPending(ctx);
+    } catch (e) {
+      this.log.error(`Dërgimi i kuponëve dështoi: ${(e as Error).message}`);
+    }
+  }
+
+  list(ctx: BusinessContext, q: z.infer<typeof CouponQuery>) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const cancels = sql`(select c2.coupon_no from fiscal_coupons c2 where c2.reference_id = ${fiscalCoupons.id})`;
+      return tx.select({
+        id: fiscalCoupons.id, couponNo: fiscalCoupons.couponNo, type: fiscalCoupons.type, environment: fiscalCoupons.environment,
+        issuedAt: fiscalCoupons.issuedAt, date: fiscalCoupons.date, operator: fiscalCoupons.operator, deviceName: fiscalDevices.name,
+        total: fiscalCoupons.total, totalTax: fiscalCoupons.totalTax, payments: fiscalCoupons.payments, status: fiscalCoupons.status,
+        transactionNo: fiscalCoupons.transactionNo, lastError: fiscalCoupons.lastError,
+        referenceNo: sql<number | null>`(select r.coupon_no from fiscal_coupons r where r.id = ${fiscalCoupons.referenceId})`,
+        cancelledBy: sql<number | null>`${cancels}`,
+      })
+        .from(fiscalCoupons).innerJoin(fiscalDevices, eq(fiscalDevices.id, fiscalCoupons.deviceId))
+        .where(and(
+          q.from ? gte(fiscalCoupons.date, q.from) : undefined, q.to ? lte(fiscalCoupons.date, q.to) : undefined,
+          q.status ? eq(fiscalCoupons.status, q.status) : undefined, q.deviceId ? eq(fiscalCoupons.deviceId, q.deviceId) : undefined,
+        ))
+        .orderBy(desc(fiscalCoupons.issuedAt), desc(fiscalCoupons.couponNo)).limit(500);
+    });
+  }
+
+  get(ctx: BusinessContext, id: string) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const [c] = await tx.select({
+        coupon: fiscalCoupons, device: { name: fiscalDevices.name, branchId: fiscalDevices.branchId, posId: fiscalDevices.posId, location: fiscalDevices.location },
+      }).from(fiscalCoupons).innerJoin(fiscalDevices, eq(fiscalDevices.id, fiscalCoupons.deviceId)).where(eq(fiscalCoupons.id, id));
+      if (!c) throw new NotFoundException('Kuponi nuk u gjet');
+      const items = await tx.select().from(fiscalCouponItems).where(eq(fiscalCouponItems.couponId, id)).orderBy(asc(fiscalCouponItems.lineNo));
+      const related = await tx.select({ id: fiscalCoupons.id, couponNo: fiscalCoupons.couponNo, type: fiscalCoupons.type }).from(fiscalCoupons)
+        .where(c.coupon.referenceId ? eq(fiscalCoupons.id, c.coupon.referenceId) : eq(fiscalCoupons.referenceId, id));
+      const { detailsB64: _d, signature: _s, ...coupon } = c.coupon;
+      return { ...coupon, device: c.device, items, related: related[0] ?? null };
+    });
+  }
+
+  /** Raporti ditor: shitjet, anulimet, grupet e TVSH-së dhe mënyrat e pagesës, për çdo pajisje. */
+  daily(ctx: BusinessContext, date: string) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const rows = await tx.select({
+        deviceId: fiscalCoupons.deviceId, deviceName: fiscalDevices.name, type: fiscalCoupons.type, total: fiscalCoupons.total,
+        taxGroups: fiscalCoupons.taxGroups, payments: fiscalCoupons.payments, status: fiscalCoupons.status, couponNo: fiscalCoupons.couponNo,
+      }).from(fiscalCoupons).innerJoin(fiscalDevices, eq(fiscalDevices.id, fiscalCoupons.deviceId))
+        .where(eq(fiscalCoupons.date, date)).orderBy(asc(fiscalCoupons.couponNo));
+      type Agg = { sales: number; cancels: number; total: Decimal; byTax: Map<string, { gross: Decimal; net: Decimal; vat: Decimal }>; byPayment: Map<string, Decimal>; first: number; last: number; pending: number };
+      const devices = new Map<string, Agg & { deviceName: string }>();
+      const all: Agg = { sales: 0, cancels: 0, total: new Decimal(0), byTax: new Map(), byPayment: new Map(), first: 0, last: 0, pending: 0 };
+      const add = (a: Agg, r: (typeof rows)[number]) => {
+        const sign = r.type === 'cancel' ? -1 : 1;
+        if (r.type === 'sale') a.sales++; else a.cancels++;
+        if (r.status === 'pending') a.pending++;
+        a.first = a.first ? Math.min(a.first, r.couponNo) : r.couponNo;
+        a.last = Math.max(a.last, r.couponNo);
+        a.total = a.total.plus(new Decimal(r.total).mul(sign));
+        for (const g of r.taxGroups as { tax: string; gross: string; net: string; vat: string }[]) {
+          const t = a.byTax.get(g.tax) ?? { gross: new Decimal(0), net: new Decimal(0), vat: new Decimal(0) };
+          a.byTax.set(g.tax, { gross: t.gross.plus(new Decimal(g.gross).mul(sign)), net: t.net.plus(new Decimal(g.net).mul(sign)), vat: t.vat.plus(new Decimal(g.vat).mul(sign)) });
+        }
+        for (const p of r.payments as { kind: string; amount: string }[]) a.byPayment.set(p.kind, (a.byPayment.get(p.kind) ?? new Decimal(0)).plus(new Decimal(p.amount).mul(sign)));
+      };
+      for (const r of rows) {
+        let d = devices.get(r.deviceId);
+        if (!d) devices.set(r.deviceId, (d = { deviceName: r.deviceName, sales: 0, cancels: 0, total: new Decimal(0), byTax: new Map(), byPayment: new Map(), first: 0, last: 0, pending: 0 }));
+        add(d, r);
+        add(all, r);
+      }
+      const out = (a: Agg) => ({
+        sales: a.sales, cancels: a.cancels, pending: a.pending, firstNo: a.first || null, lastNo: a.last || null, total: a.total.toFixed(2),
+        byTax: TAX_CODES.filter((t) => a.byTax.has(t)).map((t) => ({ tax: t, gross: a.byTax.get(t)!.gross.toFixed(2), net: a.byTax.get(t)!.net.toFixed(2), vat: a.byTax.get(t)!.vat.toFixed(2) })),
+        byPayment: [...a.byPayment].map(([kind, v]) => ({ kind, amount: v.toFixed(2) })),
+      });
+      return { date, devices: [...devices].map(([deviceId, d]) => ({ deviceId, deviceName: d.deviceName, ...out(d) })), totals: out(all) };
+    });
+  }
+}
