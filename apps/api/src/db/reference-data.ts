@@ -1,0 +1,52 @@
+import { sql } from 'drizzle-orm';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { PERMISSIONS, type Permission } from '../common/permissions';
+import { businessCategories, roles } from './schema';
+
+const read: Permission[] = ['business.read', 'accounts.read', 'journal.read', 'reports.read'];
+
+export const ROLE_DEFINITIONS: { key: string; name: string; permissions: Permission[] }[] = [
+  { key: 'chief_accountant', name: 'Kontabilisti kryesor', permissions: [...PERMISSIONS] },
+  {
+    key: 'accountant',
+    name: 'Kontabilisti',
+    permissions: [...read, 'journal.create', 'journal.post'],
+  },
+  { key: 'payroll', name: 'Llogaritësi i pagave', permissions: ['business.read'] },
+  { key: 'cashier', name: 'Arkëtari / shitësi', permissions: ['business.read'] },
+  { key: 'client_owner', name: 'Pronari i biznesit (klient)', permissions: read },
+  { key: 'auditor', name: 'Auditori', permissions: read },
+];
+
+export const CATEGORY_DEFINITIONS = [
+  { key: 'retail', name: 'Tregti me pakicë', requiresFiscalization: true, modules: ['pos', 'inventory'] },
+  { key: 'wholesale', name: 'Tregti me shumicë', requiresFiscalization: false, modules: ['inventory'] },
+  { key: 'services', name: 'Shërbime profesionale', requiresFiscalization: true, modules: [] },
+  { key: 'hospitality', name: 'Restorante dhe bare', requiresFiscalization: true, modules: ['pos', 'inventory', 'recipes'] },
+  { key: 'construction', name: 'Ndërtim', requiresFiscalization: false, modules: ['projects'] },
+  { key: 'manufacturing', name: 'Prodhim', requiresFiscalization: false, modules: ['inventory', 'production'] },
+  { key: 'transport', name: 'Transport', requiresFiscalization: false, modules: [] },
+  { key: 'agriculture', name: 'Bujqësi', requiresFiscalization: false, modules: ['inventory'] },
+  { key: 'ngo', name: 'OJQ', requiresFiscalization: false, modules: ['projects'] },
+  { key: 'individual', name: 'Biznes individual', requiresFiscalization: true, modules: [] },
+];
+
+/** Idempotent: mund të ekzekutohet pas çdo migrimi. */
+export async function seedReferenceData(db: NodePgDatabase) {
+  for (const r of ROLE_DEFINITIONS) {
+    await db
+      .insert(roles)
+      .values(r)
+      .onConflictDoUpdate({ target: roles.key, set: { name: r.name, permissions: r.permissions } });
+  }
+  for (const c of CATEGORY_DEFINITIONS) {
+    await db
+      .insert(businessCategories)
+      .values(c)
+      .onConflictDoUpdate({
+        target: businessCategories.key,
+        set: { name: c.name, requiresFiscalization: c.requiresFiscalization, modules: c.modules },
+      });
+  }
+  await db.execute(sql`select 1`);
+}
