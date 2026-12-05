@@ -17,6 +17,7 @@ const NAV = [
   { href: 'vat', label: 'TVSH' },
   { href: 'journal', label: 'Regjistrimet' },
   { href: 'accounts', label: 'Plani kontabël' },
+  { href: 'opening', label: 'Gjendja fillestare' },
   { href: 'trial-balance', label: 'Bilanci provues' },
 ];
 

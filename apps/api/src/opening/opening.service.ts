@@ -94,7 +94,6 @@ export class OpeningService {
           .values(input.invoices.map((i) => ({
             businessId: ctx.businessId, kind: i.kind, partnerId: i.partnerId, number: i.number, issueDate: i.issueDate, dueDate: i.dueDate,
             subtotal: D(i.amount).toFixed(2), vatTotal: '0', total: D(i.amount).toFixed(2), opening: true, createdBy: ctx.userId,
-            notes: 'Nga gjendja fillestare: shuma e papaguar',
           })))
           .returning({ id: invoices.id });
         await tx.update(invoices).set({ status: 'issued', journalEntryId: entryId }).where(inArray(invoices.id, ids.map((r) => r.id)));

@@ -20,6 +20,7 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
   draft → lëshuar → anuluar, pamje për printim/PDF nga shfletuesi
 - Librat e TVSH-së dhe përmbledhja mujore, TVSH e importit nga deklaratat doganore
 - Banka: importi i ekstrakteve (CSV, CAMT.053), përputhja me faturat dhe statusi i pagesës
+- Gjendja fillestare: saldot e llogarive dhe faturat e papaguara nga para fillimit
 
 ### Faturat dhe libri kryesor
 
@@ -92,6 +93,24 @@ Faqja **Banka** mban llogaritë bankare, importon ekstraktet dhe lidh çdo lëvi
 - Transaksioni që nuk regjistrohet (p.sh. transfer mes dy llogarive tona, i regjistruar te tjetra) shpërfillet me arsye.
 - Të dhënat nga banka (data, shuma, përshkrimi) nuk ndryshohen as nga baza (`drizzle/0007_bank_rules.sql`).
 
+### Gjendja fillestare
+
+Kur një biznes fillon në Kontabilist (në fillim të vitit ose gjatë vitit, nga një program tjetër), faqja
+**Gjendja fillestare** merr saldot e llogarive në atë datë dhe faturat që ishin ende të papaguara.
+
+- Saldot shkruhen për çdo llogari (debi ose kredi); shumat pranohen edhe si `1.000,00`. Diferenca mund të çohet
+  me një klik në 3200 Fitimi i mbajtur. Postohet vetëm kur debi = kredi.
+- 1200 Klientët dhe 2100 Furnitorët nuk shkruhen me dorë: dalin nga faturat e papaguara (klienti/furnitori, numri, data,
+  afati, shuma e papaguar). Këto bëhen fatura "Fillestare": dalin te Shitjet/Blerjet, pagesat e tyre përputhen te Banka,
+  por nuk kanë rreshta dhe nuk hyjnë në librat e TVSH-së (janë deklaruar më parë).
+- Numri i vjetër i shitjes në të njëjtin vit (p.sh. `2026-0050`) e vazhdon numërimin: fatura e parë e re merr `2026-0051`.
+- Data nuk mund të jetë pas regjistrimit të parë të postuar. Drafti ruhet edhe i paplotë; postimi bën një regjistrim
+  `opening` në librin kryesor.
+- Ndryshimi: **Rihap për ndryshim** bën storno, anulon faturat fillestare dhe kthen draftin. Nuk lejohet kur një faturë
+  fillestare ka pagesë nga banka (hiqet më parë përputhja).
+- E poston kontabilisti kryesor (leja `opening.manage`); të tjerët e shohin.
+- Kontrolli i TVSH-së me librin kryesor nuk numëron saldot fillestare të 2200/1400 dhe pagesat e TVSH-së nga banka.
+
 Rregullat kryesore zbatohen edhe nga baza, jo vetëm nga kodi:
 debi = kredi, regjistrimi i postuar nuk ndryshohet, periudha e mbyllur nuk pranon postime,
 dhe një biznes nuk sheh asnjëherë të dhënat e një tjetri.
@@ -131,7 +150,8 @@ Testet krijojnë bazën `kontabilist_test` nga e para dhe kontrollojnë: kyçjen
 balancimin, llogaritë e grupit, storno, mbylljen e periudhës, ndarjen mes zyrave (RLS) dhe lejet e roleve,
 si dhe faturat (totalet me TVSH, numërimin, regjistrimet kontabël, anulimin, pandryshueshmërinë)
 TVSH-në (librat mujorë, anulimet në muaj tjetër, kontrolli me librin kryesor, CSV), importin
-dhe bankën (importi CSV/CAMT pa dyfishime, sugjerimet, pagesat e pjesshme dhe për disa fatura, storno, lejet).
+bankën (importi CSV/CAMT pa dyfishime, sugjerimet, pagesat e pjesshme dhe për disa fatura, storno, lejet)
+dhe gjendjen fillestare (balancimi, faturat fillestare dhe numërimi, rihapja, pagesat, data).
 
 ## Shënime
 

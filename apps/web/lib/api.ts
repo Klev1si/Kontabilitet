@@ -100,6 +100,8 @@ export type InvoiceSummary = {
   subtotal: string;
   vatTotal: string;
   total: string;
+  /** Faturë e papaguar nga para fillimit (gjendja fillestare) */
+  opening: boolean;
   /** Sa është paguar përmes bankës */
   paid: string;
 };
@@ -187,4 +189,17 @@ export type OpenInvoice = {
   paid: string;
   remaining: string;
   partnerName: string;
+};
+
+export type OpeningLine = { accountId: string; debit: string; credit: string };
+export type OpeningInvoice = { kind: InvoiceKind; partnerId: string; number: string; issueDate: string; dueDate: string | null; amount: string };
+export type OpeningBalance = {
+  status: 'none' | 'draft' | 'posted';
+  date: string | null;
+  lines: OpeningLine[];
+  invoices: OpeningInvoice[];
+  journalEntryId: string | null;
+  /** Data e regjistrimit më të hershëm (jo fillestar); gjendja nuk mund të jetë pas saj */
+  firstEntryDate: string | null;
+  paid: { invoiceId: string; number: string | null; paid: string }[];
 };

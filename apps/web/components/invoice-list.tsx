@@ -102,6 +102,7 @@ export function InvoiceList({ kind }: { kind: InvoiceKind }) {
                   <td className={`tabular-nums ${overdue ? 'text-red-700' : ''}`}>{r.dueDate ?? '—'}</td>
                   <td>
                     <span className={`rounded px-2 py-0.5 text-xs ${INVOICE_STATUS[r.status].cls}`}>{statusLabel(kind, r.status)}</span>
+                    {r.opening && <span className="ml-1 rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600" title="Nga gjendja fillestare">Fillestare</span>}
                   </td>
                   <td className="num">{eur(r.subtotal)}</td>
                   <td className="num">{eur(r.vatTotal)}</td>

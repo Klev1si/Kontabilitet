@@ -73,10 +73,10 @@ export default function InvoicePage() {
             {inv.kind === 'sales' ? 'Lësho faturën' : 'Regjistro faturën'}
           </button>
         )}
-        {inv.status === 'issued' && can('invoices.issue') && inv.payments.length === 0 && (
+        {inv.status === 'issued' && can('invoices.issue') && inv.payments.length === 0 && !inv.opening && (
           <button className="btn-secondary" onClick={() => setCancelling((c) => !c)}>Anulo faturën</button>
         )}
-        {inv.kind === 'purchase' && inv.status === 'issued' && can('invoices.issue') && (
+        {inv.kind === 'purchase' && inv.status === 'issued' && can('invoices.issue') && !inv.opening && (
           <Link className="btn-secondary" href={`/b/${businessId}/imports?invoice=${inv.id}`}>Shto deklaratën doganore</Link>
         )}
         <button className="btn-secondary" onClick={() => window.print()}>Printo / PDF</button>
@@ -123,6 +123,17 @@ export default function InvoicePage() {
           <Party title={inv.kind === 'sales' ? 'Blerësi' : 'Furnitori'} p={inv.partner} />
         </section>
 
+        {inv.opening ? (
+          <section className="rounded-md border border-slate-200 bg-slate-50 p-4 text-sm">
+            <p>
+              Faturë e papaguar nga para fillimit në Kontabilist, e hyrë me{' '}
+              <Link className="text-blue-700 hover:underline print:no-underline" href={`/b/${businessId}/opening`}>gjendjen fillestare</Link>.
+              Rreshtat dhe TVSH janë në programin e vjetër; këtu mbahet vetëm shuma e papaguar.
+            </p>
+            <p className="mt-2 text-base font-semibold">Shuma e papaguar në fillim: <span className="tabular-nums">{eur(inv.total)} €</span></p>
+          </section>
+        ) : (
+          <>
         <table className="table">
           <thead>
             <tr>
@@ -173,6 +184,8 @@ export default function InvoicePage() {
             <dd className="num border-t border-slate-300 pt-1 text-base font-semibold">{eur(inv.total)}</dd>
           </dl>
         </section>
+          </>
+        )}
 
         {inv.status === 'issued' && (
           <section className="rounded-md border border-slate-200 p-3 text-sm print:hidden">
