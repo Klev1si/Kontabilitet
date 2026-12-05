@@ -19,7 +19,7 @@ const NAV = [
   { href: 'journal', label: 'Regjistrimet' },
   { href: 'accounts', label: 'Plani kontabël' },
   { href: 'opening', label: 'Gjendja fillestare' },
-  { href: 'trial-balance', label: 'Bilanci provues' },
+  { href: 'reports', label: 'Raportet' },
 ];
 
 export default function BusinessLayout({ children }: { children: React.ReactNode }) {
@@ -38,7 +38,7 @@ export default function BusinessLayout({ children }: { children: React.ReactNode
         <span className="font-medium text-slate-800">{business?.name ?? '…'}</span>
         {NAV.map((n) => {
           const href = `/b/${businessId}/${n.href}`;
-          const active = pathname.startsWith(href);
+          const active = pathname.startsWith(href) || (n.href === 'reports' && pathname.endsWith('/trial-balance'));
           return (
             <Link key={n.href} href={href} className={active ? 'font-medium text-blue-700' : 'text-slate-600 hover:text-slate-900'}>
               {n.label}

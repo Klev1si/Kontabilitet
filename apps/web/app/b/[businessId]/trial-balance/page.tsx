@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api, eur } from '@/lib/api';
@@ -24,6 +25,7 @@ export default function TrialBalancePage() {
 
   return (
     <div className="space-y-6">
+      <Link className="text-sm text-slate-600 hover:underline print:hidden" href={`/b/${businessId}/reports`}>← Raportet</Link>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <h1 className="text-2xl font-semibold">Bilanci provues</h1>
         <div className="flex gap-3">
@@ -50,7 +52,7 @@ export default function TrialBalancePage() {
           <tbody>
             {tb?.lines.map((l) => (
               <tr key={l.id}>
-                <td className="tabular-nums">{l.code}</td><td>{l.name}</td>
+                <td className="tabular-nums">{l.code}</td><td><Link className="hover:underline" href={`/b/${businessId}/reports/ledger?account=${l.id}&from=${from}&to=${to}`}>{l.name}</Link></td>
                 <td className="num">{eur(l.debit)}</td><td className="num">{eur(l.credit)}</td>
                 <td className="num">{eur(l.balanceDebit)}</td><td className="num">{eur(l.balanceCredit)}</td>
               </tr>

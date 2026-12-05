@@ -15,12 +15,14 @@ import { LedgerController } from './ledger/ledger.controller';
 import { LedgerService } from './ledger/ledger.service';
 import { OpeningController } from './opening/opening.controller';
 import { OpeningService } from './opening/opening.service';
+import { ReportsController } from './reports/reports.controller';
+import { ReportsService } from './reports/reports.service';
 import { VatController } from './vat/vat.controller';
 import { VatService } from './vat/vat.service';
 
 @Module({
   imports: [DbModule, AuthModule],
-  controllers: [BusinessesController, LedgerController, InvoicesController, CustomsController, BankController, VatController, OpeningController, CashController],
-  providers: [LedgerService, InvoicesService, CustomsService, BankService, VatService, OpeningService, CashService, BusinessGuard],
+  controllers: [BusinessesController, LedgerController, InvoicesController, CustomsController, BankController, VatController, OpeningController, CashController, ReportsController],
+  providers: [LedgerService, InvoicesService, CustomsService, BankService, VatService, OpeningService, CashService, ReportsService, BusinessGuard],
 })
 export class AppModule {}

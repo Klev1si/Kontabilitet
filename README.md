@@ -13,7 +13,8 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Rolet dhe lejet: pronari/administratori i zyrës, kontabilisti kryesor, kontabilisti, pronari i biznesit, auditori etj.
 - Plani kontabël që krijohet automatikisht sipas kategorisë
 - Libri kryesor: regjistrime draft dhe të postuara, numërim rendor, storno, mbyllja e periudhës
-- Bilanci provues
+- Raportet: bilanci i gjendjes, pasqyra e të ardhurave, bilanci provues, kartela e llogarisë dhe e partnerit,
+  mosha e borxheve
 - Regjistri i auditimit për çdo veprim
 - Partnerët (klientët dhe furnitorët) me NUI, adresë dhe kontakt
 - Faturat e shitjes dhe blerjes: rreshta me sasi, çmim, zbritje dhe TVSH 18% / 8% / 0%,
@@ -127,6 +128,22 @@ Kur një biznes fillon në Kontabilist (në fillim të vitit ose gjatë vitit, n
 - E poston kontabilisti kryesor (leja `opening.manage`); të tjerët e shohin.
 - Kontrolli i TVSH-së me librin kryesor nuk numëron saldot fillestare të 2200/1400 dhe pagesat e TVSH-së nga banka.
 
+### Raportet
+
+Faqja **Raportet** mbledh raportet financiare. Të gjitha lexojnë vetëm regjistrimet e postuara, kanë filtrat në URL
+(lidhja hap të njëjtin raport) dhe printohen ose ruhen si PDF me emrin dhe NUI-n e biznesit.
+
+- **Bilanci i gjendjes** në një datë: asetet afatgjata (16xx–19xx) dhe afatshkurtra, detyrimet, kapitali. Vitet ende nuk
+  mbyllen me regjistrim, ndaj rezultati i vitit dhe i viteve të kaluara shfaqen si rreshta të kapitalit. Paralajmëron
+  nëse asetet nuk barazohen me detyrimet dhe kapitalin.
+- **Pasqyra e të ardhurave** për një periudhë: të hyrat, kosto e mallrave (51xx) dhe fitimi bruto, shpenzimet,
+  fitimi para tatimit; me krahasim me të njëjtën periudhë një vit më parë.
+- **Kartela e llogarisë**: saldo fillestare, çdo lëvizje me numrin e regjistrimit dhe burimin, saldo pas çdo rreshti.
+  Hapet edhe duke klikuar një llogari te bilanci, pasqyra ose bilanci provues.
+- **Kartela e partnerit** (si klient ose si furnitor): faturat, anulimet dhe pagesat nga banka e arka, me saldo.
+- **Mosha e borxheve**: faturat e papaguara në një datë sipas ditëve pas afatit (pa skaduar, 1–30, 31–60, 61–90,
+  mbi 90), për klientët ose furnitorët. Shuma krahasohet me saldon e 1200/2100 që çdo diferencë të duket.
+
 Rregullat kryesore zbatohen edhe nga baza, jo vetëm nga kodi:
 debi = kredi, regjistrimi i postuar nuk ndryshohet, periudha e mbyllur nuk pranon postime,
 dhe një biznes nuk sheh asnjëherë të dhënat e një tjetri.
@@ -167,8 +184,9 @@ balancimin, llogaritë e grupit, storno, mbylljen e periudhës, ndarjen mes zyra
 si dhe faturat (totalet me TVSH, numërimin, regjistrimet kontabël, anulimin, pandryshueshmërinë)
 TVSH-në (librat mujorë, anulimet në muaj tjetër, kontrolli me librin kryesor, CSV), importin
 bankën (importi CSV/CAMT pa dyfishime, sugjerimet, pagesat e pjesshme dhe për disa fatura, storno, lejet)
-gjendjen fillestare (balancimi, faturat fillestare dhe numërimi, rihapja, pagesat, data) dhe arkën
-(numërimi i mandateve, pagesat e faturave, saldo jo negative, anulimi, libri i arkës, rolet).
+gjendjen fillestare (balancimi, faturat fillestare dhe numërimi, rihapja, pagesat, data) arkën
+(numërimi i mandateve, pagesat e faturave, saldo jo negative, anulimi, libri i arkës, rolet) dhe raportet
+(bilanci dhe rezultati i viteve, krahasimi me vitin e kaluar, kartelat, mosha e borxheve e barazuar me librin).
 
 ## Shënime
 

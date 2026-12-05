@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api, type Partner } from '@/lib/api';
@@ -10,6 +11,7 @@ export default function PartnersPage() {
   const { businessId } = useParams<{ businessId: string }>();
   const business = useBusiness();
   const canManage = business?.access?.permissions.includes('partners.manage') ?? false;
+  const canReports = business?.access?.permissions.includes('reports.read') ?? false;
 
   const [rows, setRows] = useState<Partner[]>();
   const [role, setRole] = useState<'' | 'customer' | 'supplier'>('');
@@ -66,7 +68,7 @@ export default function PartnersPage() {
       <div className="card overflow-x-auto p-0">
         <table className="table">
           <thead>
-            <tr><th>Emri</th><th className="w-32">NUI</th><th>Adresa</th><th>Kontakti</th><th className="w-40">Roli</th></tr>
+            <tr><th>Emri</th><th className="w-32">NUI</th><th>Adresa</th><th>Kontakti</th><th className="w-40">Roli</th>{canReports && <th className="w-20" />}</tr>
           </thead>
           <tbody>
             {rows?.map((p) => (
@@ -79,9 +81,15 @@ export default function PartnersPage() {
                   {p.isCustomer && <span className="rounded bg-blue-50 px-2 py-0.5 text-xs text-blue-800">Klient</span>}
                   {p.isSupplier && <span className="rounded bg-violet-50 px-2 py-0.5 text-xs text-violet-800">Furnitor</span>}
                 </td>
+                {canReports && (
+                  <td>
+                    <Link className="text-sm text-blue-700 hover:underline" onClick={(e) => e.stopPropagation()}
+                      href={`/b/${businessId}/reports/partner?partner=${p.id}&kind=${!p.isCustomer && p.isSupplier ? 'purchase' : 'sales'}`}>Kartela</Link>
+                  </td>
+                )}
               </tr>
             ))}
-            {rows?.length === 0 && <tr><td colSpan={5} className="text-center text-slate-500">Nuk ka partnerë.</td></tr>}
+            {rows?.length === 0 && <tr><td colSpan={canReports ? 6 : 5} className="text-center text-slate-500">Nuk ka partnerë.</td></tr>}
           </tbody>
         </table>
       </div>
