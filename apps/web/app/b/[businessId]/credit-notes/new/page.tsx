@@ -20,6 +20,7 @@ function NewCreditNote() {
   const [returnGoods, setReturnGoods] = useState(true);
   const [issueDate, setIssueDate] = useState(today());
   const [reason, setReason] = useState('');
+  const [number, setNumber] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const [rows, setRows] = useState<Record<string, Row>>({});
   const [error, setError] = useState<string>();
@@ -79,7 +80,9 @@ function NewCreditNote() {
     setError(undefined);
     try {
       const n = await api<CreditNote>(`/businesses/${businessId}/credit-notes`, {
-        method: 'POST', json: { invoiceId: inv.id, issueDate, reason, returnGoods, warehouseId: returnGoods && warehouseId ? warehouseId : null, lines },
+        method: 'POST', json: {
+          invoiceId: inv.id, number: purchase ? number : null, issueDate, reason, returnGoods, warehouseId: returnGoods && warehouseId ? warehouseId : null, lines,
+        },
       });
       router.push(`/b/${businessId}/credit-notes/${n.id}`);
     } catch (err) {
@@ -89,6 +92,7 @@ function NewCreditNote() {
   }
 
   const hasItems = inv.lines.some((l) => l.itemId);
+  const purchase = inv.kind === 'purchase';
 
   return (
     <form className="space-y-6" onSubmit={submit}>
@@ -96,7 +100,7 @@ function NewCreditNote() {
         <Link className="text-sm text-slate-600 hover:underline" href={`/b/${businessId}/invoices/${inv.id}`}>← Fatura {inv.number}</Link>
       </div>
       <div>
-        <h1 className="text-2xl font-semibold">Notë krediti për faturën nr. {inv.number}</h1>
+        <h1 className="text-2xl font-semibold">{purchase ? 'Notë krediti nga furnitori për faturën' : 'Notë krediti për faturën'} nr. {inv.number}</h1>
         <p className="mt-1 text-sm text-slate-600">
           {inv.partner.name} · fatura e {inv.issueDate} · totali {eur(inv.total)} € · mbetet pa paguar {eur(inv.remaining)} €
           {Number(inv.creditedTotal) > 0 && <> · kredituar më parë {eur(inv.creditedTotal)} €</>}
@@ -107,14 +111,20 @@ function NewCreditNote() {
         <div className="flex flex-wrap gap-6 text-sm">
           <label className="flex items-center gap-2">
             <input type="radio" name="kind" checked={returnGoods} onChange={() => setReturnGoods(true)} />
-            <span><span className="font-medium">Kthim malli</span> — blerësi e ktheu mallin (sasia)</span>
+            <span><span className="font-medium">Kthim malli</span> — {purchase ? 'ia kthyem mallin furnitorit' : 'blerësi e ktheu mallin'} (sasia)</span>
           </label>
           <label className="flex items-center gap-2">
             <input type="radio" name="kind" checked={!returnGoods} onChange={() => setReturnGoods(false)} />
-            <span><span className="font-medium">Zbritje / korrigjim çmimi</span> — malli mbetet te blerësi</span>
+            <span><span className="font-medium">Zbritje / korrigjim çmimi</span> — {purchase ? 'malli mbetet te ne' : 'malli mbetet te blerësi'}</span>
           </label>
         </div>
         <div className="flex flex-wrap gap-4">
+          {purchase && (
+            <div className="w-48">
+              <label className="label" htmlFor="number">Nr. i notës së furnitorit</label>
+              <input id="number" className="input" value={number} onChange={(e) => setNumber(e.target.value)} required maxLength={50} />
+            </div>
+          )}
           <div className="w-44">
             <label className="label" htmlFor="date">Data e notës</label>
             <input id="date" className="input" type="date" min={inv.issueDate} value={issueDate} onChange={(e) => setIssueDate(e.target.value)} required />
@@ -122,13 +132,13 @@ function NewCreditNote() {
           <div className="min-w-72 flex-1">
             <label className="label" htmlFor="reason">Arsyeja</label>
             <input id="reason" className="input" value={reason} onChange={(e) => setReason(e.target.value)} required minLength={3} maxLength={500}
-              placeholder={returnGoods ? 'p.sh. Kthim malli: paketim i dëmtuar' : 'p.sh. Zbritje 10% për vonesë në dorëzim'} />
+              placeholder={returnGoods ? (purchase ? 'p.sh. Kthim te furnitori: mall me defekt' : 'p.sh. Kthim malli: paketim i dëmtuar') : 'p.sh. Zbritje 10% për vonesë në dorëzim'} />
           </div>
           {returnGoods && hasItems && warehouses.length > 1 && (
             <div className="w-56">
-              <label className="label" htmlFor="wh">Magazina ku kthehet malli</label>
+              <label className="label" htmlFor="wh">{purchase ? 'Magazina nga del malli' : 'Magazina ku kthehet malli'}</label>
               <select id="wh" className="input" value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
-                <option value="">Ajo e shitjes</option>
+                <option value="">{purchase ? 'Ajo e blerjes' : 'Ajo e shitjes'}</option>
                 {warehouses.filter((w) => w.active).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
               </select>
             </div>
@@ -186,11 +196,20 @@ function NewCreditNote() {
 
       <div className="card flex flex-wrap items-start justify-between gap-6">
         <div className="max-w-xl space-y-1 text-sm text-slate-600">
-          <p>Nota ul të hyrat dhe TVSH-në e daljes në muajin e datës së notës (libri i shitjeve me minus); muaji i faturës nuk ndryshon.</p>
-          {returnGoods && hasItems && <p>Malli i kthyer hyn në magazinë me koston me të cilën doli me faturën.</p>}
+          {purchase ? (
+            <p>Nota ul koston dhe TVSH-në e zbritshme në muajin e datës së notës (libri i blerjeve me minus); muaji i faturës nuk ndryshon.</p>
+          ) : (
+            <p>Nota ul të hyrat dhe TVSH-në e daljes në muajin e datës së notës (libri i shitjeve me minus); muaji i faturës nuk ndryshon.</p>
+          )}
+          {returnGoods && hasItems && (purchase
+            ? <p>Malli del nga magazina me koston mesatare; diferenca me shumën e notës shkon në 5100.</p>
+            : <p>Malli i kthyer hyn në magazinë me koston me të cilën doli me faturën.</p>)}
+          {!returnGoods && hasItems && purchase && <p>Zbritja për artikujt e stokut ul koston e mallrave të shitura (5100).</p>}
           {preview.refund > 0 && (
             <p className="text-amber-800">
-              Fatura është paguar: {eur(preview.refund)} € regjistrohen si detyrim për kthim te klienti (2120). Paguaji nga Arka ose Banka në llogarinë 2120.
+              {purchase
+                ? <>Fatura është paguar: {eur(preview.refund)} € regjistrohen si të arkëtueshme nga furnitori (1210). Kur t’i kthejë, regjistroji te Arka ose Banka në llogarinë 1210.</>
+                : <>Fatura është paguar: {eur(preview.refund)} € regjistrohen si detyrim për kthim te klienti (2120). Paguaji nga Arka ose Banka në llogarinë 2120.</>}
             </p>
           )}
         </div>
@@ -199,14 +218,14 @@ function NewCreditNote() {
           <dt className="text-slate-500">TVSH</dt><dd className="num">−{eur(preview.vat)}</dd>
           <dt className="border-t border-slate-300 pt-1 font-semibold">Totali i notës</dt><dd className="num border-t border-slate-300 pt-1 font-semibold">{eur(preview.total)} €</dd>
           <dt className="text-slate-500">Ul borxhin e faturës</dt><dd className="num">{eur(preview.applied)}</dd>
-          <dt className="text-slate-500">Për t’u kthyer</dt><dd className="num">{eur(preview.refund)}</dd>
+          <dt className="text-slate-500">{purchase ? 'Na kthen furnitori' : 'Për t’u kthyer'}</dt><dd className="num">{eur(preview.refund)}</dd>
         </dl>
       </div>
 
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       <div className="flex justify-end gap-2">
         <Link className="btn-secondary" href={`/b/${businessId}/invoices/${inv.id}`}>Anulo</Link>
-        <button className="btn" disabled={busy || preview.total <= 0}>Lësho notën e kreditit</button>
+        <button className="btn" disabled={busy || preview.total <= 0}>{purchase ? 'Regjistro notën e furnitorit' : 'Lësho notën e kreditit'}</button>
       </div>
     </form>
   );

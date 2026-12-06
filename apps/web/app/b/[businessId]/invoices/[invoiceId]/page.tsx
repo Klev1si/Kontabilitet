@@ -77,8 +77,10 @@ export default function InvoicePage() {
         {inv.status === 'issued' && can('invoices.issue') && inv.payments.length === 0 && !inv.opening && !inv.creditNotes.some((n) => n.status === 'issued') && (
           <button className="btn-secondary" onClick={() => setCancelling((c) => !c)}>Anulo faturën</button>
         )}
-        {inv.kind === 'sales' && inv.status === 'issued' && !inv.opening && can('invoices.issue') && Number(inv.creditedTotal) < Number(inv.total) && (
-          <Link className="btn-secondary" href={`/b/${businessId}/credit-notes/new?invoice=${inv.id}`}>Kthim / notë krediti</Link>
+        {inv.status === 'issued' && !inv.opening && can('invoices.issue') && Number(inv.creditedTotal) < Number(inv.total) && (
+          <Link className="btn-secondary" href={`/b/${businessId}/credit-notes/new?invoice=${inv.id}`}>
+            {inv.kind === 'sales' ? 'Kthim / notë krediti' : 'Notë krediti nga furnitori'}
+          </Link>
         )}
         {inv.kind === 'purchase' && inv.status === 'issued' && can('invoices.issue') && !inv.opening && (
           <Link className="btn-secondary" href={`/b/${businessId}/imports?invoice=${inv.id}`}>Shto deklaratën doganore</Link>
@@ -228,7 +230,7 @@ export default function InvoicePage() {
             {inv.payments.length > 0 && can('invoices.issue') && (
               <p className="mt-2 text-xs text-slate-500">
                 Fatura me pagesa nuk anulohet. Për ta anuluar, hiq më parë pagesën (përputhjen te Banka ose mandatin te Arka).
-                {inv.kind === 'sales' && ' Për kthim malli ose zbritje pas lëshimit, lësho notë krediti.'}
+                {inv.kind === 'sales' ? ' Për kthim malli ose zbritje pas lëshimit, lësho notë krediti.' : ' Për kthim malli te furnitori ose zbritje, regjistro notën e tij të kreditit.'}
               </p>
             )}
           </section>
@@ -245,7 +247,9 @@ export default function InvoicePage() {
                 <li key={n.id} className={`tabular-nums ${n.status === 'cancelled' ? 'text-slate-400 line-through' : ''}`}>
                   <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/credit-notes/${n.id}`}>{n.number}</Link>
                   {' '}· {n.issueDate} · {n.returnGoods ? 'kthim malli' : 'zbritje'} · {n.reason} · <span className="font-medium">−{eur(n.total)} €</span>
-                  {Number(n.refund) > 0 && n.status === 'issued' && <span className="text-amber-800"> (për t’i kthyer klientit {eur(n.refund)} €)</span>}
+                  {Number(n.refund) > 0 && n.status === 'issued' && (
+                    <span className="text-amber-800"> ({inv.kind === 'sales' ? 'për t’i kthyer klientit' : 'furnitori na kthen'} {eur(n.refund)} €)</span>
+                  )}
                 </li>
               ))}
             </ul>

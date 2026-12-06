@@ -8,10 +8,10 @@ export type Item = {
   quantity: string;
 };
 
-export type StockKind = 'receipt' | 'issue' | 'transfer' | 'count' | 'sale' | 'purchase' | 'pos' | 'sale_return';
+export type StockKind = 'receipt' | 'issue' | 'transfer' | 'count' | 'sale' | 'purchase' | 'pos' | 'sale_return' | 'purchase_return';
 export const KIND_LABEL: Record<StockKind, string> = {
   receipt: 'Hyrje në magazinë', issue: 'Dalje nga magazina', transfer: 'Transferim', count: 'Inventarizim',
-  sale: 'Shitje me faturë', purchase: 'Blerje me faturë', pos: 'Shitje me kupon fiskal', sale_return: 'Kthim nga blerësi',
+  sale: 'Shitje me faturë', purchase: 'Blerje me faturë', pos: 'Shitje me kupon fiskal', sale_return: 'Kthim nga blerësi', purchase_return: 'Kthim te furnitori',
 };
 /** Llojet që krijohen me dorë te Inventari */
 export const MANUAL_KINDS = ['receipt', 'issue', 'transfer', 'count'] as const;

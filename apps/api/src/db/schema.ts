@@ -397,9 +397,11 @@ export const creditNotes = pgTable('credit_notes', {
   id: uuid('id').primaryKey().defaultRandom(),
   businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
   status: creditNoteStatus('status').notNull().default('issued'),
-  /** NK-2026-0001: seri e veçantë, pa boshllëqe brenda vitit */
+  /** Shitje: nota jonë për blerësin. Blerje: nota e furnitorit për ne. Njëlloj si fatura origjinale. */
+  kind: invoiceKind('kind').notNull().default('sales'),
+  /** Shitje: NK-2026-0001 (seri e veçantë, pa boshllëqe brenda vitit). Blerje: numri i dokumentit të furnitorit. */
   number: text('number').notNull(),
-  sequence: integer('sequence').notNull(),
+  sequence: integer('sequence'),
   invoiceId: uuid('invoice_id').notNull().references(() => invoices.id),
   partnerId: uuid('partner_id').notNull().references(() => partners.id),
   issueDate: date('issue_date').notNull(),
@@ -418,7 +420,8 @@ export const creditNotes = pgTable('credit_notes', {
   cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
   createdAt: createdAt(),
 }, (t) => [
-  uniqueIndex('credit_notes_number_uq').on(t.businessId, t.number),
+  uniqueIndex('credit_notes_number_uq').on(t.businessId, t.number).where(sql`${t.kind} = 'sales'`),
+  uniqueIndex('credit_notes_purchase_number_uq').on(t.businessId, t.partnerId, t.number).where(sql`${t.kind} = 'purchase' and ${t.status} <> 'cancelled'`),
   index('credit_notes_invoice_idx').on(t.invoiceId),
   index('credit_notes_list_idx').on(t.businessId, t.issueDate),
   check('credit_notes_totals_ck', sql`${t.total} = ${t.subtotal} + ${t.vatTotal} and ${t.total} > 0`),
@@ -730,7 +733,7 @@ export const items = pgTable('items', {
   check('items_price_ck', sql`${t.salePrice} >= 0`),
 ]);
 
-export const stockDocKind = pgEnum('stock_doc_kind', ['receipt', 'issue', 'transfer', 'count', 'sale', 'purchase', 'pos', 'sale_return']);
+export const stockDocKind = pgEnum('stock_doc_kind', ['receipt', 'issue', 'transfer', 'count', 'sale', 'purchase', 'pos', 'sale_return', 'purchase_return']);
 export const stockDocStatus = pgEnum('stock_doc_status', ['posted', 'cancelled']);
 
 /**
@@ -751,7 +754,7 @@ export const stockDocuments = pgTable('stock_documents', {
   counterpartAccountId: uuid('counterpart_account_id').references(() => accounts.id),
   invoiceId: uuid('invoice_id').references(() => invoices.id),
   couponId: uuid('coupon_id').references(() => fiscalCoupons.id),
-  /** Kthimi i mallit me notë krediti */
+  /** Kthimi i mallit me notë krediti (nga blerësi ose te furnitori) */
   creditNoteId: uuid('credit_note_id').references(() => creditNotes.id),
   journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
   reversalEntryId: uuid('reversal_entry_id').references(() => journalEntries.id),

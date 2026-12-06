@@ -473,6 +473,20 @@ async function market(api: Api, firmId: string) {
     await b.cash({ kind: 'payment', date: TODAY, partnerId: full.partnerId, description: `Kthim parash për notën e kreditit ${disc.number}`, lines: [{ accountId: b.acc['2120'], amount: disc.refund }] });
   }
 
+  // Kthim te furnitori: mall me defekt nga një blerje e paguar; furnitori na detyrohet (1210) dhe e kthen në arkë.
+  const paidBuys = (await api.get(b.p('/invoices?kind=purchase&status=issued'))).filter((i: J) => Number(i.paid) === Number(i.total) && i.issueDate < TODAY);
+  for (const pb of paidBuys) {
+    const full = await api.get(b.p(`/invoices/${pb.id}`));
+    const line = full.lines.find((l: J) => l.itemId && (qty as Record<string, number>)[l.itemCode] >= 5 && Number(l.quantity) >= 2);
+    if (!line) continue;
+    const sn = await api.post(b.p('/credit-notes'), {
+      invoiceId: full.id, number: `KN-${full.number}`, issueDate: TODAY, reason: 'Kthim te furnitori: dy njësi me defekt', returnGoods: true,
+      lines: [{ invoiceLineId: line.id, quantity: 2 }],
+    });
+    await b.cash({ kind: 'receipt', date: TODAY, partnerId: full.partnerId, description: `Kthim parash nga furnitori për notën ${sn.number}`, lines: [{ accountId: b.acc['1210'], amount: sn.refund }] });
+    break;
+  }
+
   // Drafte që presin
   await b.invoice({ kind: 'sales', partnerId: cust[2].id, issueDate: TODAY, dueDate: addDays(TODAY, 15), warehouseId: main, lines: [{ description: item.K001.name, accountId: b.acc['4100'], itemId: item.K001.id, quantity: 2, unitPrice: 11.5, vatRate: 18 }] }, false);
   await b.invoice({ kind: 'purchase', partnerId: sup.clean, number: `HP-${Y}-DRAFT`, issueDate: TODAY, lines: [{ description: 'Qese plastike', accountId: b.acc['5900'], quantity: 500, unitPrice: 0.04, vatRate: 18 }] }, false);

@@ -10,7 +10,7 @@ export type BookKind = 'sales' | 'purchase';
 
 /** Një rresht në librin e shitjeve ose blerjeve. Shumat janë me shenjë: anulimi del negativ. */
 export type BookRow = {
-  /** Fatura, deklarata doganore (vetëm blerje), kuponët fiskalë të një dite ose nota e kreditit (vetëm shitje) */
+  /** Fatura, deklarata doganore (vetëm blerje), kuponët fiskalë të një dite (vetëm shitje) ose nota e kreditit */
   documentType: 'invoice' | 'customs' | 'fiscal' | 'credit_note';
   documentId: string;
   event: 'issued' | 'cancelled';
@@ -173,16 +173,17 @@ export class VatService {
           join invoice_lines l on l.invoice_id = d.id
          group by d.id, d.event, d.book_date, d.issue_date, d.number, d.sign, p.name, p.nui, p.vat_number
       ),
-      -- Notat e kreditit: ulin shitjen dhe TVSH-në në muajin e lëshimit (minus); anulimi i tyre e kthen (plus).
+      -- Notat e kreditit (tonat te shitjet, të furnitorëve te blerjet): ulin bazën dhe TVSH-në në muajin e notës (minus);
+      -- anulimi i tyre e kthen (plus).
       credit_docs as (
         select n.id, n.number, n.issue_date, n.partner_id, n.issue_date as book_date, -1 as sign, 'issued' as event
           from credit_notes n
-         where ${kind} = 'sales' and n.issue_date between ${from}::date and ${to}::date
+         where n.kind = ${kind} and n.issue_date between ${from}::date and ${to}::date
         union all
         select n.id, n.number, n.issue_date, n.partner_id, je.date as book_date, 1 as sign, 'cancelled' as event
           from credit_notes n
           join journal_entries je on je.id = n.reversal_entry_id
-         where ${kind} = 'sales' and n.status = 'cancelled' and je.date between ${from}::date and ${to}::date
+         where n.kind = ${kind} and n.status = 'cancelled' and je.date between ${from}::date and ${to}::date
       ),
       credit_rows as (
         select 'credit_note' as "documentType", d.id::text as "documentId", d.event, d.book_date as book_date, d.issue_date as doc_date, d.number,

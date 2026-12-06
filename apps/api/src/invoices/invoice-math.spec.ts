@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { creditNoteJournalLines, invoiceJournalLines, invoiceTotals, lineAmounts, vatBreakdown } from './invoice-math';
+import { creditNoteJournalLines, invoiceJournalLines, invoiceTotals, lineAmounts, purchaseCreditNoteJournalLines, vatBreakdown } from './invoice-math';
 
 const control = { receivables: 'AR', payables: 'AP', vatPayable: 'VATP', vatDeductible: 'VATD' };
 
@@ -125,5 +125,25 @@ describe('creditNoteJournalLines', () => {
   it('pa TVSH dhe pa kthim: vetëm të hyrat dhe klienti', () => {
     const lines = creditNoteJournalLines({ lines: [{ accountId: 'R1', net: '5.00', vat: '0.00', total: '5.00' }], applied: '5.00', refund: '0', accounts, memo: 'X' });
     expect(lines.map((l) => l.accountId)).toEqual(['R1', 'AR']);
+  });
+});
+
+describe('purchaseCreditNoteJournalLines', () => {
+  const accounts = { payables: 'AP', vatDeductible: 'VATD', refunds: 'REF', cogs: 'COGS' };
+  it('kthim malli: Kr stoku me koston mesatare, diferenca në kosto; Dt furnitori dhe 1210', () => {
+    const lines = purchaseCreditNoteJournalLines({
+      vatRegistered: true, applied: '20.00', refund: '3.60', accounts, memo: 'X',
+      lines: [{ accountId: 'STK', net: '20.00', vat: '3.60', total: '23.60', item: true, stock: { accountId: 'STK', value: '22.00' } }],
+    });
+    expect(lines.map((l) => [l.accountId, l.debit, l.credit])).toEqual([
+      ['AP', '20.00', '0'], ['REF', '3.60', '0'], ['STK', '0', '22.00'], ['COGS', '2.00', '0'], ['VATD', '0', '3.60'],
+    ]);
+  });
+  it('biznesi pa TVSH: rreshti kreditohet me TVSH, pa 1400; zbritja për artikull shkon në kosto', () => {
+    const lines = purchaseCreditNoteJournalLines({
+      vatRegistered: false, applied: '11.80', refund: '0', accounts, memo: 'X',
+      lines: [{ accountId: 'STK', net: '10.00', vat: '1.80', total: '11.80', item: true, stock: null }],
+    });
+    expect(lines.map((l) => [l.accountId, l.debit, l.credit])).toEqual([['AP', '11.80', '0'], ['COGS', '0', '11.80']]);
   });
 });

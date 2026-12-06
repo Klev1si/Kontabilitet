@@ -49,11 +49,11 @@ export const DocumentSchema = z.discriminatedUnion('kind', [
 ]);
 export type DocumentInput = z.infer<typeof DocumentSchema>;
 
-export const DocumentQuery = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional(), kind: z.enum(['receipt', 'issue', 'transfer', 'count', 'sale', 'purchase', 'pos', 'sale_return']).optional() });
+export const DocumentQuery = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional(), kind: z.enum(['receipt', 'issue', 'transfer', 'count', 'sale', 'purchase', 'pos', 'sale_return', 'purchase_return']).optional() });
 
 export const KIND_LABEL = {
   receipt: 'Hyrje në magazinë', issue: 'Dalje nga magazina', transfer: 'Transferim', count: 'Inventarizim',
-  sale: 'Shitje me faturë', purchase: 'Blerje me faturë', pos: 'Shitje me kupon fiskal', sale_return: 'Kthim nga blerësi',
+  sale: 'Shitje me faturë', purchase: 'Blerje me faturë', pos: 'Shitje me kupon fiskal', sale_return: 'Kthim nga blerësi', purchase_return: 'Kthim te furnitori',
 } as const;
 type Kind = keyof typeof KIND_LABEL;
 
@@ -267,6 +267,60 @@ export class InventoryService {
   }
 
   /**
+   * Vlera me të cilën dalin artikujt sot me koston mesatare (pa postuar), me të njëjtën llogaritje si `post`.
+   * Mban bllokimin e stokut deri në fund të transaksionit, kështu postimi pasues jep të njëjtat vlera.
+   */
+  async outflowValues(tx: Tx, ctx: BusinessContext, moves: { itemId: string; quantity: Decimal }[]) {
+    await this.lock(tx, ctx);
+    const ids = [...new Set(moves.map((m) => m.itemId))];
+    const state = new Map<string, { q: Decimal; v: Decimal }>();
+    const names = new Map<string, string>();
+    if (ids.length) {
+      const rows = await tx.select({ itemId: stockMovements.itemId, q: sql<string>`sum(${stockMovements.quantity})`, v: sql<string>`sum(${stockMovements.value})` })
+        .from(stockMovements).where(inArray(stockMovements.itemId, ids)).groupBy(stockMovements.itemId);
+      for (const r of rows) state.set(r.itemId, { q: new Decimal(r.q), v: new Decimal(r.v) });
+      for (const i of await tx.select({ id: items.id, name: items.name }).from(items).where(inArray(items.id, ids))) names.set(i.id, i.name);
+    }
+    return moves.map((m) => {
+      const s = state.get(m.itemId) ?? { q: new Decimal(0), v: new Decimal(0) };
+      if (s.q.lt(m.quantity)) {
+        throw new BadRequestException(`Stoku i pamjaftueshëm për "${names.get(m.itemId)}": gjithsej ${s.q.toFixed(3)}, kthehen ${m.quantity.toFixed(3)}`);
+      }
+      const v = m.quantity.eq(s.q) ? s.v : s.v.mul(m.quantity).div(s.q).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+      state.set(m.itemId, { q: s.q.minus(m.quantity), v: s.v.minus(v) });
+      return v;
+    });
+  }
+
+  /**
+   * Kthimi i mallit te furnitori me notën e tij të kreditit: artikujt dalin me vlerat e llogaritura më parë
+   * (`outflowValues`), pa regjistrim të veçantë: nota e kreditit e kreditoi tashmë llogarinë e stokut sa këto vlera.
+   */
+  async fromPurchaseCreditNote(tx: Tx, ctx: BusinessContext, creditNoteId: string, values: Map<string, Decimal>) {
+    const [n] = await tx.select().from(creditNotes).where(eq(creditNotes.id, creditNoteId));
+    const lines = await tx.select().from(creditNoteLines)
+      .where(and(eq(creditNoteLines.creditNoteId, creditNoteId), sql`${creditNoteLines.itemId} is not null`)).orderBy(asc(creditNoteLines.lineNo));
+    if (!n.returnGoods || !lines.length) return null;
+    await this.lock(tx, ctx);
+    const wh = await this.warehouse(tx, await this.purchaseReturnWarehouse(tx, ctx, n.invoiceId, n.warehouseId));
+    const [inv] = await tx.select({ number: invoices.number }).from(invoices).where(eq(invoices.id, n.invoiceId));
+    const [p] = await tx.select({ name: partners.name }).from(partners).where(eq(partners.id, n.partnerId));
+    return this.post(tx, ctx, {
+      kind: 'purchase_return', date: n.issueDate, warehouseId: wh.id, creditNoteId,
+      description: `Nota e kreditit e furnitorit nr. ${n.number} (fatura ${inv.number}) · ${p.name}`,
+      moves: lines.map((l) => ({ itemId: l.itemId!, warehouseId: wh.id, quantity: new Decimal(l.quantity).neg(), value: values.get(l.invoiceLineId)!.neg() })),
+    });
+  }
+
+  /** Magazina nga del malli që i kthehet furnitorit: e zgjedhura, ajo ku hyri me faturën, ose kryesorja. */
+  async purchaseReturnWarehouse(tx: Tx, ctx: BusinessContext, invoiceId: string, chosen: string | null) {
+    if (chosen) return chosen;
+    const [orig] = await tx.select({ warehouseId: stockDocuments.warehouseId }).from(stockDocuments)
+      .where(and(eq(stockDocuments.invoiceId, invoiceId), eq(stockDocuments.kind, 'purchase')));
+    return orig?.warehouseId ?? (await this.defaultWarehouse(tx, ctx)).id;
+  }
+
+  /**
    * Kthimi i mallit me notë krediti: malli hyn me koston me të cilën doli me faturën origjinale
    * (jo me koston mesatare të sotme), kështu kosto e mallrave të shitura ulet saktësisht sa u rrit.
    */
@@ -344,7 +398,7 @@ export class InventoryService {
         if (s.q.lt(q)) {
           throw new BadRequestException(`Stoku i pamjaftueshëm për "${byId.get(m.itemId)!.name}": gjithsej ${s.q.toFixed(3)}, kërkohen ${q.toFixed(3)}`);
         }
-        value = (q.eq(s.q) ? s.v : s.v.mul(q).div(s.q).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)).neg();
+        value = m.value !== undefined ? m.value : (q.eq(s.q) ? s.v : s.v.mul(q).div(s.q).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)).neg();
         lastOut = value;
       } else if (m.value !== undefined) {
         value = m.value;
@@ -361,7 +415,8 @@ export class InventoryService {
 
     // Regjistrimi kontabël sipas llogarisë së stokut
     let entryId: string | null = null;
-    if (d.kind !== 'purchase' && d.kind !== 'transfer') {
+    // Blerja dhe kthimi te furnitori regjistrohen te fatura/nota; transferimi nuk lëviz llogaritë.
+    if (d.kind !== 'purchase' && d.kind !== 'purchase_return' && d.kind !== 'transfer') {
       const byStock = new Map<string, Decimal>();
       for (const m of moves) {
         const acc = byId.get(m.itemId)!.stockAccountId;

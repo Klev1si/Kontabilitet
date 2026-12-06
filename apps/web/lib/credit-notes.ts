@@ -4,6 +4,9 @@ export type CreditNoteStatus = 'issued' | 'cancelled';
 
 export type CreditNoteSummary = {
   id: string;
+  /** Shitje: nota jonë për blerësin. Blerje: nota e furnitorit. */
+  kind: 'sales' | 'purchase';
+  /** Shitje: NK-2026-0001. Blerje: numri i dokumentit të furnitorit. */
   number: string;
   status: CreditNoteStatus;
   issueDate: string;

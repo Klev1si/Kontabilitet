@@ -42,12 +42,14 @@ export default function CreditNotePage() {
   }
 
   const st = CREDIT_NOTE_STATUS[n.status];
+  const purchase = n.kind === 'purchase';
+  const us = business ? { name: business.name, nui: business.nui, vatNumber: business.vatNumber, address: business.address, city: business.municipality } : undefined;
   const hasDiscount = n.lines.some((l) => Number(l.discountPercent) > 0);
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3 print:hidden">
-        <Link className="text-sm text-slate-600 hover:underline" href={`/b/${businessId}/credit-notes`}>← Kthimet</Link>
+        <Link className="text-sm text-slate-600 hover:underline" href={`/b/${businessId}/${purchase ? 'purchase-credit-notes' : 'credit-notes'}`}>← Kthimet</Link>
         <span className="flex-1" />
         {n.status === 'issued' && can('invoices.issue') && (
           <button className="btn-secondary" onClick={() => setCancelling((c) => !c)}>Anulo notën</button>
@@ -60,7 +62,7 @@ export default function CreditNotePage() {
       {cancelling && (
         <div className="card flex flex-wrap items-end gap-3 border-amber-300 bg-amber-50 print:hidden">
           <p className="w-full text-sm text-amber-900">
-            Anulimi bën storno të regjistrimit, heq uljen e borxhit të faturës dhe (nëse malli u kthye) e nxjerr sërish nga magazina.
+            Anulimi bën storno të regjistrimit, heq uljen e borxhit të faturës dhe (nëse malli u kthye) {purchase ? 'e rikthen në magazinë' : 'e nxjerr sërish nga magazina'}.
             TVSH rikthehet në muajin e datës së anulimit. Numri i notës nuk ripërdoret.
           </p>
           <div className="w-44">
@@ -74,7 +76,7 @@ export default function CreditNotePage() {
       <article className="card space-y-8 print:border-0 print:p-0 print:shadow-none">
         <header className="flex flex-wrap justify-between gap-6">
           <div>
-            <h1 className="text-2xl font-semibold">Notë krediti nr. {n.number}</h1>
+            <h1 className="text-2xl font-semibold">{purchase ? 'Notë krediti e furnitorit' : 'Notë krediti'} nr. {n.number}</h1>
             <span className={`mt-2 inline-block rounded px-2 py-0.5 text-xs ${st.cls} ${n.status === 'issued' ? 'print:hidden' : ''}`}>{st.label}</span>
           </div>
           <dl className="grid grid-cols-[auto_auto] gap-x-4 gap-y-1 text-sm">
@@ -86,8 +88,8 @@ export default function CreditNotePage() {
         </header>
 
         <section className="grid gap-6 sm:grid-cols-2">
-          <Party title="Shitësi" p={business ? { name: business.name, nui: business.nui, vatNumber: business.vatNumber, address: business.address, city: business.municipality } : undefined} />
-          <Party title="Blerësi" p={n.partner} />
+          <Party title={purchase ? 'Furnitori' : 'Shitësi'} p={purchase ? n.partner : us} />
+          <Party title="Blerësi" p={purchase ? us : n.partner} />
         </section>
 
         <p className="text-sm"><span className="text-slate-500">Arsyeja:</span> {n.returnGoods ? 'Kthim malli' : 'Zbritje / korrigjim çmimi'} — {n.reason}</p>
@@ -112,7 +114,7 @@ export default function CreditNotePage() {
                 <td className="tabular-nums text-slate-500">{l.lineNo}</td>
                 <td>
                   {l.description}
-                  <div className="text-xs text-slate-500 print:hidden">{l.accountCode} · {l.accountName}</div>
+                  <div className="text-xs text-slate-500 print:hidden">{l.accountCode} · {l.accountName}{purchase && l.itemCode ? ` · ${l.itemCode}` : ''}</div>
                 </td>
                 <td className="num">{qty(l.quantity)} {l.unit}</td>
                 <td className="num">{eur(l.unitPrice)}</td>
@@ -150,16 +152,16 @@ export default function CreditNotePage() {
             <li>Ul borxhin e faturës {n.invoice.number}: <span className="tabular-nums">{eur(n.applied)} €</span></li>
             {Number(n.refund) > 0 && (
               <li className="text-amber-800">
-                Për t’i kthyer klientit (llogaria 2120): <span className="tabular-nums">{eur(n.refund)} €</span> —{' '}
-                {can('cash.manage') && <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/cash`}>paguaj me mandat arke</Link>}
+                {purchase ? 'Furnitori na kthen (llogaria 1210)' : 'Për t’i kthyer klientit (llogaria 2120)'}: <span className="tabular-nums">{eur(n.refund)} €</span> —{' '}
+                {can('cash.manage') && <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/cash`}>{purchase ? 'arkëto me mandat arke' : 'paguaj me mandat arke'}</Link>}
                 {can('cash.manage') && can('bank.manage') && ' ose '}
-                {can('bank.manage') && <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/bank`}>përputh daljen te Banka</Link>}
-                {' '}në llogarinë 2120.
+                {can('bank.manage') && <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/bank`}>{purchase ? 'përputh hyrjen te Banka' : 'përputh daljen te Banka'}</Link>}
+                {' '}në llogarinë {purchase ? '1210' : '2120'}.
               </li>
             )}
             {n.stockDocument && (
               <li>
-                Malli u kthye në magazinën “{n.stockDocument.warehouseName}”:{' '}
+                {purchase ? `Malli doli nga magazina “${n.stockDocument.warehouseName}”` : `Malli u kthye në magazinën “${n.stockDocument.warehouseName}”`}:{' '}
                 <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/inventory/${n.stockDocument.id}`}>{n.stockDocument.number}</Link>
                 {n.stockDocument.status === 'cancelled' && ' (anuluar)'}
               </li>

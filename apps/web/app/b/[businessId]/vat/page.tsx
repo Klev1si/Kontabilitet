@@ -228,8 +228,8 @@ export default function VatPage() {
 
           <p className="text-xs text-slate-500">
             Fatura hyn në muajin e lëshimit. Fatura e anuluar në një muaj të mëvonshëm del me minus në muajin e anulimit,
-            kështu muajt e deklaruar nuk ndryshojnë. Nota e kreditit (NK: kthim malli ose zbritje pas faturës) ul shitjen dhe TVSH-në
-            në muajin e lëshimit të saj. CSV-ja ka kolonat e zakonshme të librave; para ngarkimit në EDI
+            kështu muajt e deklaruar nuk ndryshojnë. Nota e kreditit (NK: kthim malli ose zbritje pas faturës) ul shitjen dhe TVSH-në dalëse,
+            ndërsa ajo e furnitorit blerjen dhe TVSH-në e zbritshme, në muajin e datës së notës. CSV-ja ka kolonat e zakonshme të librave; para ngarkimit në EDI
             krahasoje me shabllonin aktual të ATK-së.
           </p>
         </>

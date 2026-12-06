@@ -18,13 +18,19 @@ export const CUSTOMS_PAYABLE = '2150';
 /** Detyrimi për t'ia kthyer klientit paratë kur nota e kreditit kalon borxhin e mbetur të faturës. */
 export const CUSTOMER_REFUNDS = '2120';
 
+/** Furnitori na detyrohet kur nota e tij e kreditit kalon borxhin e mbetur të faturës së blerjes. */
+export const SUPPLIER_REFUNDS = '1210';
+
+/** Kosto e mallrave të shitura: diferenca e kostos kur malli i kthehet furnitorit, ose zbritja për mallin e blerë. */
+export const COGS = '5100';
+
 /**
  * Llogaritë që lejohen në rreshtat e faturës.
  * Shitje: të hyrat. Blerje: shpenzimet, ose asetet që blihen (stoqe 13xx, parapagime 15xx, pajisje 16xx).
  * Paraja (11xx), klientët, TVSH dhe amortizimi i akumuluar nuk zgjidhen kurrë në rresht.
  */
 export function lineAccountAllowed(kind: 'sales' | 'purchase', a: { code: string; type: string }) {
-  if ((Object.values(CONTROL_ACCOUNTS) as string[]).includes(a.code) || a.code === CUSTOMS_PAYABLE || a.code === CUSTOMER_REFUNDS) return false;
+  if ((Object.values(CONTROL_ACCOUNTS) as string[]).includes(a.code) || a.code === CUSTOMS_PAYABLE || a.code === CUSTOMER_REFUNDS || a.code === SUPPLIER_REFUNDS) return false;
   if (kind === 'sales') return a.type === 'revenue';
   if (a.type === 'expense') return true;
   return a.type === 'asset' && /^1[356]/.test(a.code) && a.code !== '1690';
@@ -167,5 +173,47 @@ export function creditNoteJournalLines(args: {
   if (!vat.isZero()) out.push({ accountId: accounts.vatPayable, debit: vat.toFixed(2), credit: '0', memo: `TVSH · ${memo}` });
   if (new Decimal(applied).gt(0)) out.push({ accountId: accounts.receivables, debit: '0', credit: new Decimal(applied).toFixed(2), memo });
   if (new Decimal(refund).gt(0)) out.push({ accountId: accounts.refunds, debit: '0', credit: new Decimal(refund).toFixed(2), memo: `Për t'u kthyer · ${memo}` });
+  return out;
+}
+
+/**
+ * Regjistrimi i notës së kreditit të furnitorit (e kundërta e faturës së blerjes):
+ *  Dt 2100 Furnitorët (sa ul borxhin) / Dt 1210 (pjesa që furnitori na kthen) /
+ *  Kr llogaria e rreshtit (neto; me TVSH kur biznesi s'e zbret) / Kr 1400 TVSH e zbritshme.
+ * Rreshtat me artikull: Kr stoku sa vlera me të cilën malli del nga magazina (kosto mesatare);
+ * diferenca deri te shuma e notës shkon në 5100 (edhe e gjithë shuma kur malli nuk kthehet, p.sh. zbritje).
+ */
+export function purchaseCreditNoteJournalLines(args: {
+  lines: (LineAmounts & { accountId: string; stock?: { accountId: string; value: string } | null; item?: boolean })[];
+  vatRegistered: boolean;
+  applied: string;
+  refund: string;
+  accounts: { payables: string; vatDeductible: string; refunds: string; cogs: string };
+  memo: string;
+}): JournalLine[] {
+  const { lines, vatRegistered, applied, refund, accounts, memo } = args;
+  // shuma me shenjë: pozitive = kredi
+  const credit = new Map<string, Decimal>();
+  const add = (acc: string, v: Decimal) => credit.set(acc, (credit.get(acc) ?? new Decimal(0)).plus(v));
+  let vat = new Decimal(0);
+  for (const l of lines) {
+    const amount = new Decimal(vatRegistered ? l.net : l.total);
+    if (vatRegistered) vat = vat.plus(l.vat);
+    if (!l.item) {
+      add(l.accountId, amount);
+      continue;
+    }
+    const sv = new Decimal(l.stock?.value ?? 0);
+    if (l.stock && !sv.isZero()) add(l.stock.accountId, sv);
+    if (!amount.minus(sv).isZero()) add(accounts.cogs, amount.minus(sv));
+  }
+  const out: JournalLine[] = [];
+  if (new Decimal(applied).gt(0)) out.push({ accountId: accounts.payables, debit: new Decimal(applied).toFixed(2), credit: '0', memo });
+  if (new Decimal(refund).gt(0)) out.push({ accountId: accounts.refunds, debit: new Decimal(refund).toFixed(2), credit: '0', memo: `Për t'u kthyer nga furnitori · ${memo}` });
+  for (const [accountId, v] of credit) {
+    if (v.isZero()) continue;
+    out.push({ accountId, debit: v.lt(0) ? v.neg().toFixed(2) : '0', credit: v.gt(0) ? v.toFixed(2) : '0', memo });
+  }
+  if (!vat.isZero()) out.push({ accountId: accounts.vatDeductible, debit: '0', credit: vat.toFixed(2), memo: `TVSH · ${memo}` });
   return out;
 }
