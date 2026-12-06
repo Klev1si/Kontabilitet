@@ -4,7 +4,7 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import {
-  annualProfitTax, annualReturnDue, GROSS_REGIME_LIMIT, grossQuarterTax, INCOME_TAX_PAYABLE, INCOME_TAX_REGIME_KEYS, INCOME_TAX_REGIMES,
+  annualProfitTax, annualReturnDue, INCOME_TAX_EXPENSE, GROSS_REGIME_LIMIT, grossQuarterTax, INCOME_TAX_PAYABLE, INCOME_TAX_REGIME_KEYS, INCOME_TAX_REGIMES,
   type IncomeTaxRegime, PREPAYMENT_ACCOUNT, prepaymentDue, type PrepaymentMethod, PRIOR_YEAR_FACTOR, quarterRange, regimeInfo,
 } from '../common/income-tax';
 import { DbService, type Tx } from '../db/db.service';
@@ -194,7 +194,7 @@ export class PrepaymentsService {
     if (s.method === 'prior_year') {
       const prior = await this.priorYear(tx, year, s);
       const amount = round(new Decimal(prior.tax).mul(PRIOR_YEAR_FACTOR).div(4));
-      return { base: prior.tax, amount: amount.toFixed(2), explanation: `1/4 e 110% të tatimit të vitit ${year - 1} (${prior.source === 'manual' ? 'sipas deklaratës' : 'vlerësuar nga libri'})` };
+      return { base: prior.tax, amount: amount.toFixed(2), explanation: `1/4 e 110% të tatimit të vitit ${year - 1} (${prior.source === 'ledger' ? 'vlerësuar nga libri' : 'sipas deklaratës vjetore'})` };
     }
     // Sipas fitimit të vërtetë: tatimi mbi fitimin e vitit deri në fund të tremujorit (i shtrirë në vit për shkallët), minus këstet e mëparshme
     const profit = await this.profit(tx, `${year}-01-01`, to);
@@ -210,7 +210,7 @@ export class PrepaymentsService {
     };
   }
 
-  private async settings(tx: Tx, year: number): Promise<Settings> {
+  async settings(tx: Tx, year: number): Promise<Settings> {
     const [s] = await tx.select().from(incomeTaxYears).where(eq(incomeTaxYears.year, year));
     if (s) return { regime: s.regime as IncomeTaxRegime, method: s.method as PrepaymentMethod, priorYearTax: s.priorYearTax, saved: true };
     // Pa cilësime: regjimi i vitit të kaluar, ose sipas kategorisë; mënyra "viti i kaluar" kur ai kishte fitim
@@ -225,6 +225,9 @@ export class PrepaymentsService {
   private async priorYear(tx: Tx, year: number, s: Settings) {
     const profit = await this.profit(tx, `${year - 1}-01-01`, `${year - 1}-12-31`);
     if (s.priorYearTax !== null) return { year: year - 1, profit: profit.toFixed(2), tax: new Decimal(s.priorYearTax).toFixed(2), source: 'manual' as const };
+    const [filed] = (await tx.execute<{ tax: string }>(sql`
+      select tax::text from income_tax_returns where year = ${year - 1} and status = 'filed'`)).rows;
+    if (filed) return { year: year - 1, profit: profit.toFixed(2), tax: new Decimal(filed.tax).toFixed(2), source: 'return' as const };
     const [prev] = await tx.select({ regime: incomeTaxYears.regime }).from(incomeTaxYears).where(eq(incomeTaxYears.year, year - 1));
     const regime = (prev?.regime as IncomeTaxRegime | undefined) ?? s.regime;
     const tax = regimeInfo(regime)?.basis === 'profit' ? annualProfitTax(regime, profit, year - 1) : new Decimal(0);
@@ -232,7 +235,7 @@ export class PrepaymentsService {
   }
 
   /** Të hyrat neto (kredi − debi në llogaritë e të hyrave) për periudhën. */
-  private async revenue(tx: Tx, from: string, to: string) {
+  async revenue(tx: Tx, from: string, to: string) {
     const [r] = (await tx.execute<{ v: string }>(sql`
       select coalesce(sum(l.credit - l.debit), 0)::text as v
         from journal_lines l join journal_entries e on e.id = l.entry_id and e.status = 'posted'
@@ -242,11 +245,11 @@ export class PrepaymentsService {
   }
 
   /** Fitimi (të hyrat − shpenzimet) para tatimit për periudhën. */
-  private async profit(tx: Tx, from: string, to: string) {
+  async profit(tx: Tx, from: string, to: string) {
     const [r] = (await tx.execute<{ v: string }>(sql`
       select coalesce(sum(l.credit - l.debit), 0)::text as v
         from journal_lines l join journal_entries e on e.id = l.entry_id and e.status = 'posted'
-        join accounts a on a.id = l.account_id and a.type in ('revenue', 'expense')
+        join accounts a on a.id = l.account_id and a.type in ('revenue', 'expense') and a.code <> ${INCOME_TAX_EXPENSE}
        where e.date between ${from} and ${to} and ${NOT_CLOSING}`)).rows;
     return new Decimal(r.v);
   }
@@ -267,14 +270,13 @@ export class PrepaymentsService {
     return { at, prepaid: { code: PREPAYMENT_ACCOUNT, balance: bal(PREPAYMENT_ACCOUNT, 1) }, payable: { code: INCOME_TAX_PAYABLE, balance: bal(INCOME_TAX_PAYABLE, -1) } };
   }
 
-  private async monthClosed(tx: Tx, year: number, month: number) {
+  async monthClosed(tx: Tx, year: number, month: number) {
     const [r] = (await tx.execute<{ c: number }>(sql`
       select count(*)::int as c from fiscal_periods where year = ${year} and month = ${month} and status = 'closed'`)).rows;
     return r.c > 0;
   }
 
-  private async accountIds(tx: Tx) {
-    const codes = [PREPAYMENT_ACCOUNT, INCOME_TAX_PAYABLE];
+  async accountIds(tx: Tx, codes: string[] = [PREPAYMENT_ACCOUNT, INCOME_TAX_PAYABLE]) {
     const rows = await tx.select({ id: accounts.id, code: accounts.code, isPostable: accounts.isPostable, isActive: accounts.isActive })
       .from(accounts).where(inArray(accounts.code, codes));
     const by = Object.fromEntries(rows.filter((r) => r.isPostable && r.isActive).map((r) => [r.code, r.id]));

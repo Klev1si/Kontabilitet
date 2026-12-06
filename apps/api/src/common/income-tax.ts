@@ -94,3 +94,23 @@ export function grossQuarterTax(regime: IncomeTaxRegime, gross: Decimal.Value) {
   if (info?.basis !== 'gross' || g.lte(0)) return new Decimal(0);
   return Decimal.max(round(g.mul(info.rate!).div(100)), info.minimum!);
 }
+
+// ---------- Deklarata vjetore ----------
+
+/** Shpenzimi i tatimit në fitim (regjistrohet me deklaratën vjetore). */
+export const INCOME_TAX_EXPENSE = '5800';
+/** Humbjet barten deri në 4 vjet (jo pas ndryshimit të pronësisë mbi 50%). */
+export const LOSS_CARRY_YEARS = 4;
+/** Shpenzimet e përfaqësimit zbriten deri në 1% të të hyrave bruto. */
+export const REPRESENTATION_LIMIT_PCT = 1;
+
+export type AdjustmentKind = 'fines' | 'representation' | 'nondeductible' | 'exempt_income' | 'deduction';
+export const ADJUSTMENT_KINDS: { key: AdjustmentKind; label: string; sign: 1 | -1; hint: string }[] = [
+  { key: 'fines', label: 'Gjobat, ndëshkimet dhe kamatat', sign: 1, hint: 'Gjobat, ndëshkimet tatimore dhe pagesat e paligjshme nuk zbriten.' },
+  { key: 'representation', label: 'Shpenzimet e përfaqësimit', sign: 1, hint: 'Shëno gjithë shumën; shtohet vetëm pjesa mbi 1% të të hyrave bruto.' },
+  { key: 'nondeductible', label: 'Shpenzime të tjera të pazbritshme', sign: 1, hint: 'P.sh. shpenzime pa dokument, shpenzime personale të pronarit.' },
+  { key: 'exempt_income', label: 'Të hyra të liruara ose të tatuara përfundimisht', sign: -1, hint: 'Të hyra që nuk tatohen sërish (p.sh. tatuar në burim si përfundimtare).' },
+  { key: 'deduction', label: 'Zbritje të tjera të lejuara', sign: -1, hint: 'Zbritje që nuk janë në libër.' },
+];
+export const ADJUSTMENT_KEYS = ADJUSTMENT_KINDS.map((k) => k.key) as [AdjustmentKind, ...AdjustmentKind[]];
+export const adjustmentKind = (key: string) => ADJUSTMENT_KINDS.find((k) => k.key === key);

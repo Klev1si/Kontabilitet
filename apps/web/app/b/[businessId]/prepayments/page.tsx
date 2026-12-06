@@ -21,7 +21,7 @@ type Overview = {
   year: number; today: string; annualDue: string; grossLimit: string; grossLimitExceeded: boolean;
   settings: { regime: string; method: 'prior_year' | 'actual'; priorYearTax: string | null; saved: boolean };
   regime: Regime; regimes: Regime[];
-  priorYear: { year: number; profit: string; tax: string; source: 'manual' | 'ledger' };
+  priorYear: { year: number; profit: string; tax: string; source: 'manual' | 'ledger' | 'return' };
   quarters: Quarter[];
   totals: { revenue: string; profit: string; declared: string; estimatedTax: string; remaining: string };
   accounts: { at: string; prepaid: { code: string; balance: string }; payable: { code: string; balance: string } };
@@ -149,7 +149,7 @@ function PrepaymentsPage() {
                     </div>
                   )}
                   <p className="mt-1 text-slate-500">
-                    Viti {data.priorYear.year} në libër: fitimi {eur(data.priorYear.profit)} €, tatimi {data.priorYear.source === 'manual' ? 'sipas deklaratës' : 'i vlerësuar'} {eur(data.priorYear.tax)} €.
+                    Viti {data.priorYear.year} në libër: fitimi {eur(data.priorYear.profit)} €, tatimi {data.priorYear.source === 'ledger' ? 'i vlerësuar' : 'sipas deklaratës vjetore'} {eur(data.priorYear.tax)} €.
                   </p>
                 </fieldset>
               )}

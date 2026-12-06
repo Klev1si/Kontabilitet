@@ -1070,3 +1070,49 @@ export const taxPrepayments = pgTable('tax_prepayments', {
   check('tax_prepayments_amount_ck', sql`${t.amount} >= 0 and ${t.computed} >= 0`),
   check('tax_prepayments_entry_ck', sql`(${t.amount} = 0) = (${t.journalEntryId} is null)`),
 ]);
+
+export const incomeTaxReturnStatus = pgEnum('income_tax_return_status', ['draft', 'filed', 'cancelled']);
+
+/**
+ * Deklarata vjetore e tatimit në të ardhura. Drafti ruan rregullimet; me dorëzimin shifrat ngrijnë dhe
+ * regjistrohet Dt 5800 / Kr 1510 (këstet) / Kr 2400 (pjesa e mbetur) më 31.12.
+ */
+export const incomeTaxReturns = pgTable('income_tax_returns', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  year: integer('year').notNull(),
+  status: incomeTaxReturnStatus('status').notNull().default('draft'),
+  /** Rregullimet e kontabilistit: [{ kind, description, amount }] */
+  adjustments: jsonb('adjustments').notNull().default([]),
+  /** Humbjet e viteve para aplikacionit: [{ year, amount }] */
+  priorLosses: jsonb('prior_losses').notNull().default([]),
+  regime: text('regime'),
+  revenue: numeric('revenue', { precision: 18, scale: 2 }),
+  expenses: numeric('expenses', { precision: 18, scale: 2 }),
+  profit: numeric('profit', { precision: 18, scale: 2 }),
+  adjustmentsTotal: numeric('adjustments_total', { precision: 18, scale: 2 }),
+  taxableBeforeLosses: numeric('taxable_before_losses', { precision: 18, scale: 2 }),
+  lossesUsed: numeric('losses_used', { precision: 18, scale: 2 }),
+  taxable: numeric('taxable', { precision: 18, scale: 2 }),
+  tax: numeric('tax', { precision: 18, scale: 2 }),
+  prepayments: numeric('prepayments', { precision: 18, scale: 2 }),
+  /** tax − prepayments: pozitiv = për pagesë, negativ = tepricë */
+  payable: numeric('payable', { precision: 18, scale: 2 }),
+  /** Llogaritja e plotë në kohën e dorëzimit (rreshtat e deklaratës) */
+  snapshot: jsonb('snapshot'),
+  journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
+  reversalEntryId: uuid('reversal_entry_id').references(() => journalEntries.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  filedBy: uuid('filed_by').references(() => users.id),
+  filedAt: timestamp('filed_at', { withTimezone: true }),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('income_tax_returns_year_uq').on(t.businessId, t.year).where(sql`${t.status} <> 'cancelled'`),
+  check('income_tax_returns_filed_ck', sql`${t.status} = 'draft' or (${t.regime} is not null and ${t.revenue} is not null and ${t.expenses} is not null
+    and ${t.profit} is not null and ${t.adjustmentsTotal} is not null and ${t.taxableBeforeLosses} is not null and ${t.lossesUsed} is not null
+    and ${t.taxable} is not null and ${t.tax} is not null and ${t.prepayments} is not null and ${t.payable} is not null and ${t.filedAt} is not null)`),
+  check('income_tax_returns_amounts_ck', sql`${t.tax} is null or (${t.tax} >= 0 and ${t.lossesUsed} >= 0 and ${t.prepayments} >= 0 and ${t.payable} = ${t.tax} - ${t.prepayments})`),
+  check('income_tax_returns_entry_ck', sql`${t.status} = 'draft' or (${t.tax} = 0) = (${t.journalEntryId} is null)`),
+]);

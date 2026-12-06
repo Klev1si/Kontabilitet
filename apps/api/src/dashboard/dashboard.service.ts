@@ -6,6 +6,7 @@ import type { Permission } from '../common/permissions';
 import { DbService, type Tx } from '../db/db.service';
 import { businesses } from '../db/schema';
 import { kosovoDate } from '../fiscal/fiscal.service';
+import { AnnualReturnService } from '../annual-return/annual-return.service';
 import { PrepaymentsService } from '../prepayments/prepayments.service';
 import { periodBounds, VatService } from '../vat/vat.service';
 import { WithholdingService } from '../withholding/withholding.service';
@@ -31,6 +32,7 @@ export class DashboardService {
     private readonly vat: VatService,
     private readonly withholding: WithholdingService,
     private readonly prepayments: PrepaymentsService,
+    private readonly annualReturn: AnnualReturnService,
   ) {}
 
   /** Paneli i biznesit: shifrat kryesore, afatet dhe detyrat; çdo pjesë vetëm me lejen përkatëse. */
@@ -86,6 +88,19 @@ export class DashboardService {
           key: 'prepayment', label: `Kësti i tatimit në të ardhura · ${q.label}`, due: q.due, daysLeft: daysBetween(date, q.due),
           done: !!q.declared, amount: q.declared?.amount ?? q.suggestion?.amount,
           note: q.declared ? 'Kësti është deklaruar' : 'Kësti nuk është deklaruar', href: `prepayments?year=${pq.year}`,
+        });
+      }
+    }
+    if (can('reports.read') && m <= 3) {
+      // Deklarata vjetore e vitit të kaluar: afati 31 mars
+      const r = await this.annualReturn.get(ctx, y - 1, date);
+      if (r.computed.basis !== 'none') {
+        const payable = new Decimal(r.computed.payable);
+        deadlines.push({
+          key: 'annual-return', label: `Deklarata vjetore e tatimit në të ardhura · ${y - 1}`, due: r.due, daysLeft: daysBetween(date, r.due),
+          done: r.status === 'filed', amount: payable.gt(0) ? money(payable) : undefined,
+          note: r.status === 'filed' ? 'Deklarata është dorëzuar' : payable.lt(0) ? `Tepricë ${money(payable.neg())} €` : 'Deklarata nuk është dorëzuar',
+          href: `annual-return?year=${y - 1}`,
         });
       }
     }

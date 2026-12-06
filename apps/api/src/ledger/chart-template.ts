@@ -54,6 +54,7 @@ export const BASE_CHART: TemplateAccount[] = [
   { code: '5400', name: 'Shërbimet komunale', type: 'expense', parentCode: '5' },
   { code: '5500', name: 'Amortizimi', type: 'expense', parentCode: '5' },
   { code: '5600', name: 'Shpenzimet bankare', type: 'expense', parentCode: '5' },
+  { code: '5800', name: 'Shpenzimi i tatimit në fitim', type: 'expense', parentCode: '5' },
   { code: '5900', name: 'Shpenzime të tjera', type: 'expense', parentCode: '5' },
 ];
 

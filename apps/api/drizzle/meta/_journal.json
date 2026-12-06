@@ -281,6 +281,20 @@
       "when": 1796597369330,
       "tag": "0039_prepayments_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796598253421,
+      "tag": "0040_income_tax_returns",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796598254044,
+      "tag": "0041_income_tax_returns_rules",
+      "breakpoints": true
     }
   ]
 }

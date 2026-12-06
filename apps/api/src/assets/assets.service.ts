@@ -264,7 +264,11 @@ export class AssetsService {
   // ---------- Raporti tatimor ----------
 
   taxReport(ctx: BusinessContext, year: number) {
-    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => this.taxReportTx(tx, year));
+  }
+
+  async taxReportTx(tx: Tx, year: number) {
+    {
       const rows = await tx.select().from(fixedAssets).where(and(
         sql`${fixedAssets.acquisitionDate} <= ${`${year}-12-31`}::date`,
         sql`(${fixedAssets.disposedAt} is null or ${fixedAssets.disposedAt} >= ${`${year}-01-01`}::date)`,
@@ -287,7 +291,7 @@ export class AssetsService {
       }).filter((c) => c.count > 0);
       const total = (k: 'tax' | 'book') => categories.reduce((t, c) => t.plus(c[k]), new Decimal(0)).toFixed(2);
       return { year, assets, categories, totals: { tax: total('tax'), book: total('book'), difference: new Decimal(total('tax')).minus(total('book')).toFixed(2) } };
-    });
+    }
   }
 
   // ---------- Ndihmëse ----------

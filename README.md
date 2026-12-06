@@ -37,6 +37,8 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
   deklarata mujore (WR) dhe lista vjetore e marrësve, me CSV dhe afat në panel
 - Parapagimet tremujore të tatimit në të ardhura: regjimi i vitit (TAK 10%, TAP, 3% / 9% e qarkullimit, i liruar),
   kësti sipas vitit të kaluar (110% / 4) ose sipas fitimit të vërtetë, deklarimi Dt 1510 / Kr 2400, afati në panel
+- Deklarata vjetore e tatimit në të ardhura: fitimi në libër, rregullimet (gjobat, përfaqësimi mbi 1%, amortizimi tatimor),
+  humbjet e bartura deri në 4 vjet, tatimi, këstet, për pagesë ose tepricë; dorëzimi Dt 5800 / Kr 1510 / Kr 2400, printim
 - Kthimet: nota krediti për faturën e shitjes (te blerësi), nota e furnitorit për faturën e blerjes dhe kuponi i kthimit në arkën fiskale, me TVSH, magazinë dhe kthim parash
 
 ### Faturat dhe libri kryesor
@@ -286,6 +288,27 @@ Faqja **Tatimet → Parapagimet tremujore** llogarit dhe regjistron këstet e ta
 Normat dhe afatet janë në `apps/api/src/common/income-tax.ts`. Burimet janë përmbledhje (PwC, Deloitte, broshura e ATK-së),
 jo teksti i ligjit; kontrolloji me ATK-në ose kontabilistin. Fitimi në libër nuk përfshin rregullimet tatimore
 (shpenzimet e panjohura, humbjet e bartura), prandaj kësti është një vlerësim që kontabilisti e korrigjon.
+
+### Deklarata vjetore e tatimit
+
+Faqja **Tatimet → Deklarata vjetore** përgatit deklaratën e vitit (afati 31 mars) me rreshta të numëruar:
+
+1–3. Të hyrat, shpenzimet dhe fitimi nga libri kryesor (pa tatimin në fitim 5800 dhe pa mbylljen e vitit).
+4. Rregullimet: gjobat dhe ndëshkimet (+), shpenzimet e përfaqësimit mbi 1% të të hyrave (+), shpenzime të tjera të pazbritshme (+),
+   të hyra të liruara (−), zbritje të tjera (−). Diferenca e amortizimit kontabël me atë tatimor merret vetë nga Asetet fikse.
+5–7. Humbjet e bartura: nga deklaratat e dorëzuara me humbje dhe nga humbjet e viteve para aplikacionit (të shënuara me dorë),
+   jo më të vjetra se 4 vjet, më e vjetra e para.
+8. Tatimi: 10% për shoqëritë, shkallët 0 / 8 / 10% për biznesin individual; për regjimin sipas qarkullimit, shuma e tremujorëve.
+9–10. Minus këstet tremujore të deklaruara = për pagesë ose tepricë.
+
+Drafti ruhet dhe rillogaritet sa herë ndryshon libri. **Dorëzo dhe regjistro** (pas 31 dhjetorit, me dhjetorin dhe vitin të hapur)
+ngrin shifrat dhe regjistron më 31.12: Dt 5800 tatimi / Kr 1510 këstet (deri te tatimi) / Kr 2400 pjesa e mbetur; teprica mbetet në 1510.
+Pas dorëzimit këstet e atij viti nuk ndryshojnë, dhe këstet e vitit pasues sipas metodës "viti i kaluar" llogariten nga tatimi i deklaratës.
+Anulimi bën storno dhe një draft të ri me të njëjtat rregullime. Faqja printohet (Printo / PDF); deklarata plotësohet në EDI me dorë.
+Paneli tregon afatin nga janari deri në mars.
+
+Rregullat (4 vjet humbje, 1% përfaqësimi) janë në `apps/api/src/common/income-tax.ts`, nga përmbledhjet e PwC dhe Deloitte; kontrolloji
+me kontabilistin. Rregullimet e tjera (p.sh. donacionet, shpenzimet pa dokument) shënohen me dorë.
 
 ## Struktura
 
@@ -537,7 +560,9 @@ dhe verifikimin me dy hapa (shembujt e RFC 6238, kodi i përdorur dy herë, kode
 që s'është sesion, kërkesa e zyrës dhe sesioni i kufizuar) dhe kufirin 2.000 € (data e hyrjes në fuqi, e njëjta ditë, ndarja e faturës, kuponi fiskal) dhe tatimin në burim (llogaritja
 nga baza pa TVSH, 2100/2330, pagesa e mbetur, pandryshueshmëria në bazë, anulimi, deklarata mujore dhe lista vjetore, CSV, afati në panel) dhe parapagimet tremujore
 (afatet, TAK dhe TAP, 3% / 9% me minimum, 110% e vitit të kaluar, fitimi i vërtetë minus këstet, radha, Dt 1510 / Kr 2400,
-kësti 0, anulimi me storno edhe në muaj të mbyllur, rregullat e bazës, paneli).
+kësti 0, anulimi me storno edhe në muaj të mbyllur, rregullat e bazës, paneli) dhe deklaratën vjetore (humbja
+që bartet, rregullimet dhe kufiri 1%, humbjet deri në 4 vjet, Dt 5800 / Kr 1510 / Kr 2400, teprica, këstet që ngrijnë, anulimi
+dhe ridorëzimi, TAP me shkallët, regjimi sipas qarkullimit, rregullat e bazës, paneli).
 
 ## Shënime
 

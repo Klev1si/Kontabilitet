@@ -622,6 +622,11 @@ async function studio(api: Api, firmId: string) {
   b.bankFees();
   // Shoqëri me fitim edhe vitin e kaluar: këstet sipas tatimit të deklaruar për vitin e kaluar (110% / 4)
   await b.prepayments({ regime: 'corporate', method: 'prior_year', priorYearTax: '1450' }, 'bank');
+  // Drafti i deklaratës vjetore: rregullimet që kontabilisti i di para fundit të vitit
+  await api.put(b.p(`/annual-return/${Y}`), { adjustments: [
+    { kind: 'representation', description: 'Dreka me klientët', amount: '950' },
+    { kind: 'fines', description: 'Gjobë për vonesë në deklarim', amount: '125' },
+  ] });
   await b.importBank();
   await b.depreciate(CUR_MONTH - 1);
   await api.put(b.p('/reminders/settings'), { enabled: true, steps: [5, 20, 45], replyTo: 'financa@studio-bardhi.test', message: '' });
