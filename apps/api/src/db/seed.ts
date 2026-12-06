@@ -568,7 +568,15 @@ async function people(api: Api, base: string, biz: { market: Biz; studio: Biz })
   for (const p of PEOPLE) {
     const inv = await api.post(biz[p.biz].p('/invitations'), { email: p.email, roleKey: p.roleKey });
     const token = String(inv.link).split('/invite/')[1];
-    await new Api(base).post(`/invitations/${token}/register`, { fullName: p.fullName, password: PASSWORD });
+    const user = new Api(base);
+    const preview = await user.get(`/invitations/${token}`);
+    if (preview.userExists) {
+      // Nga një ekzekutim i mëparshëm (DEMO_EMAIL tjetër): kyçet dhe pranon.
+      await user.post('/auth/login', { email: p.email, password: PASSWORD });
+      await user.post(`/invitations/${token}/accept`);
+    } else {
+      await user.post(`/invitations/${token}/register`, { fullName: p.fullName, password: PASSWORD });
+    }
   }
   // Një ftesë që pret ende përgjigje
   await api.post(biz.studio.p('/invitations'), { email: 'auditori@revizioni-demo.test', roleKey: 'auditor' });
