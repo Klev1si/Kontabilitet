@@ -1,0 +1,84 @@
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { z } from 'zod';
+import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
+import { ZodPipe } from '../common/zod.pipe';
+import { CouponQuery, CouponSchema, DeviceSchema, DeviceUpdateSchema, FiscalService, ReturnSchema, SettingsSchema, type CouponInput, type ReturnInput } from './fiscal.service';
+
+@Controller('businesses/:businessId/fiscal')
+@UseGuards(BusinessGuard)
+export class FiscalController {
+  constructor(private readonly fiscal: FiscalService) {}
+
+  @Get('settings')
+  @RequirePermission('fiscal.read')
+  settings(@Ctx() ctx: BusinessContext) {
+    return this.fiscal.getSettings(ctx);
+  }
+
+  @Put('settings')
+  @RequirePermission('fiscal.manage')
+  saveSettings(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(SettingsSchema)) body: z.infer<typeof SettingsSchema>) {
+    return this.fiscal.saveSettings(ctx, body);
+  }
+
+  @Get('devices')
+  @RequirePermission('fiscal.read')
+  devices(@Ctx() ctx: BusinessContext) {
+    return this.fiscal.listDevices(ctx);
+  }
+
+  @Post('devices')
+  @RequirePermission('fiscal.manage')
+  createDevice(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(DeviceSchema)) body: z.infer<typeof DeviceSchema>) {
+    return this.fiscal.createDevice(ctx, body);
+  }
+
+  @Patch('devices/:id')
+  @RequirePermission('fiscal.manage')
+  updateDevice(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(DeviceUpdateSchema)) body: z.infer<typeof DeviceUpdateSchema>) {
+    return this.fiscal.updateDevice(ctx, id, body);
+  }
+
+  @Get('coupons')
+  @RequirePermission('fiscal.read')
+  list(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(CouponQuery)) q: z.infer<typeof CouponQuery>) {
+    return this.fiscal.list(ctx, q);
+  }
+
+  @Post('coupons')
+  @RequirePermission('fiscal.issue')
+  issue(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(CouponSchema)) body: CouponInput) {
+    return this.fiscal.issue(ctx, body);
+  }
+
+  @Get('coupons/:id')
+  @RequirePermission('fiscal.read')
+  get(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.fiscal.get(ctx, id);
+  }
+
+  @Post('coupons/:id/cancel')
+  @RequirePermission('fiscal.issue')
+  cancel(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.fiscal.cancel(ctx, id);
+  }
+
+  @Post('coupons/:id/return')
+  @RequirePermission('fiscal.issue')
+  returnItems(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(ReturnSchema)) body: ReturnInput) {
+    return this.fiscal.returnItems(ctx, id, body);
+  }
+
+  @Post('send-pending')
+  @HttpCode(200)
+  @RequirePermission('fiscal.issue')
+  sendPending(@Ctx() ctx: BusinessContext) {
+    return this.fiscal.sendPending(ctx);
+  }
+
+  @Get('daily')
+  @RequirePermission('fiscal.read')
+  daily(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(z.object({ date: z.iso.date() }))) q: { date: string }) {
+    return this.fiscal.daily(ctx, q.date);
+  }
+}

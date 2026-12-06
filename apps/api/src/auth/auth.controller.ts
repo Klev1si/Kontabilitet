@@ -9,6 +9,7 @@ import { ZodPipe } from '../common/zod.pipe';
 import { DbService } from '../db/db.service';
 import { firmMembers, firms, users } from '../db/schema';
 import { Public, SESSION_COOKIE, type AuthedRequest } from './auth.guard';
+import { setSession } from './session';
 
 const RegisterSchema = z.object({
   firmName: z.string().trim().min(2).max(200),
@@ -17,8 +18,6 @@ const RegisterSchema = z.object({
   password: z.string().min(10, 'Fjalëkalimi duhet të ketë të paktën 10 karaktere').max(200),
 });
 const LoginSchema = z.object({ email: z.email(), password: z.string().min(1) });
-
-const SESSION_HOURS = 12;
 
 @Controller('auth')
 export class AuthController {
@@ -81,15 +80,8 @@ export class AuthController {
     return { ...u, firms: myFirms };
   }
 
-  private async setSession(res: Response, userId: string) {
-    const token = await this.jwt.signAsync({ sub: userId }, { expiresIn: `${SESSION_HOURS}h` });
-    res.cookie(SESSION_COOKIE, token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: SESSION_HOURS * 3600 * 1000,
-      path: '/',
-    });
+  private setSession(res: Response, userId: string) {
+    return setSession(this.jwt, res, userId);
   }
 }
 

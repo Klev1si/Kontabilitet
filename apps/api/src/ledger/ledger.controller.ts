@@ -81,4 +81,11 @@ export class LedgerController {
   close(@Ctx() ctx: BusinessContext, @Param('year', ParseIntPipe) year: number, @Param('month', ParseIntPipe) month: number) {
     return this.ledger.closePeriod(ctx, year, month);
   }
+
+  @Post('periods/:year/:month/reopen')
+  @HttpCode(200)
+  @RequirePermission('period.close')
+  reopen(@Ctx() ctx: BusinessContext, @Param('year', ParseIntPipe) year: number, @Param('month', ParseIntPipe) month: number) {
+    return this.ledger.reopenPeriod(ctx, year, month);
+  }
 }

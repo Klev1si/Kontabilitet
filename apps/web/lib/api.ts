@@ -30,14 +30,31 @@ export async function api<T = unknown>(path: string, init?: RequestInit & { json
   return body as T;
 }
 
-export const eur = (v: string | number) =>
-  new Intl.NumberFormat('sq-XK', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v));
+/**
+ * Formati i numrave në Kosovë: 1.234,50. Nuk përdor Intl me 'sq-XK', sepse disa shfletues
+ * nuk e kanë këtë locale dhe shfaqin 1,234.50 (dhe serveri e klienti do jepnin tekst të ndryshëm).
+ */
+function formatNumber(v: string | number, minDecimals: number, maxDecimals: number) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return String(v);
+  let [int, dec = ''] = Math.abs(n).toFixed(maxDecimals).split('.');
+  dec = dec.replace(/0+$/, '').padEnd(minDecimals, '0');
+  int = int.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const sign = n < 0 && Number(`${int.replaceAll('.', '')}.${dec || 0}`) !== 0 ? '-' : '';
+  return `${sign}${int}${dec ? `,${dec}` : ''}`;
+}
+
+export const eur = (v: string | number) => formatNumber(v, 2, 2);
 
 export type Account = { id: string; code: string; name: string; type: string; isPostable: boolean; isActive: boolean };
 export type Business = {
   id: string;
   name: string;
   nui: string | null;
+  fiscalNumber?: string | null;
+  vatNumber?: string | null;
+  address?: string | null;
+  municipality?: string | null;
   categoryKey: string;
   vatRegistered: boolean;
   access?: { role: string; permissions: string[] };
@@ -54,3 +71,187 @@ export type EntrySummary = {
   total: string;
 };
 export type Me = { id: string; email: string; fullName: string; firms: { id: string; name: string; role: string }[] };
+
+export type Partner = {
+  id: string;
+  name: string;
+  nui: string | null;
+  vatNumber: string | null;
+  address: string | null;
+  city: string | null;
+  email: string | null;
+  phone: string | null;
+  isCustomer: boolean;
+  isSupplier: boolean;
+};
+
+export type InvoiceKind = 'sales' | 'purchase';
+export type InvoiceStatus = 'draft' | 'issued' | 'cancelled';
+
+export type InvoiceSummary = {
+  id: string;
+  kind: InvoiceKind;
+  status: InvoiceStatus;
+  number: string | null;
+  issueDate: string;
+  dueDate: string | null;
+  partnerId: string;
+  partnerName: string;
+  subtotal: string;
+  vatTotal: string;
+  total: string;
+  /** Faturë e papaguar nga para fillimit (gjendja fillestare) */
+  opening: boolean;
+  /** Sa është paguar përmes bankës */
+  paid: string;
+};
+
+export type InvoiceLine = {
+  id: string;
+  lineNo: number;
+  itemId: string | null;
+  itemCode: string | null;
+  description: string;
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  quantity: string;
+  unit: string | null;
+  unitPrice: string;
+  discountPercent: string;
+  vatRate: string;
+  net: string;
+  vat: string;
+  total: string;
+};
+
+export type Invoice = Omit<InvoiceSummary, 'partnerName'> & {
+  notes: string | null;
+  warehouseId: string | null;
+  journalEntryId: string | null;
+  reversalEntryId: string | null;
+  issuedAt: string | null;
+  cancelledAt: string | null;
+  partner: Partner;
+  vatBreakdown: { rate: string; net: string; vat: string }[];
+  payments: {
+    id: string; amount: string; date: string; bankTransactionId: string | null; cashDocumentId: string | null; cashNumber: string | null;
+    creditNoteId: string | null; creditNoteNumber: string | null;
+  }[];
+  remaining: string;
+  lines: (InvoiceLine & { creditedNet: string; returnedQuantity: string })[];
+  creditNotes: { id: string; number: string; status: 'issued' | 'cancelled'; issueDate: string; reason: string; returnGoods: boolean; total: string; applied: string; refund: string }[];
+  /** Totali i notave të kreditit të lëshuara */
+  creditedTotal: string;
+};
+
+export const INVOICE_STATUS: Record<InvoiceStatus, { label: string; cls: string }> = {
+  draft: { label: 'Draft', cls: 'bg-amber-100 text-amber-800' },
+  issued: { label: 'Lëshuar', cls: 'bg-green-100 text-green-800' },
+  cancelled: { label: 'Anuluar', cls: 'bg-slate-200 text-slate-600' },
+};
+
+/** Fatura e blerjes nuk "lëshohet" nga ne: regjistrohet. */
+export const statusLabel = (kind: InvoiceKind, status: InvoiceStatus) =>
+  kind === 'purchase' && status === 'issued' ? 'Regjistruar' : INVOICE_STATUS[status].label;
+
+/** Numër me deri në `max` decimale, pa zero të panevojshme (3.000 -> 3). */
+export const qty = (v: string | number, max = 3) => formatNumber(v, 0, max);
+
+export type BankAccount = {
+  id: string;
+  name: string;
+  iban: string | null;
+  currency: string;
+  ledgerAccountId: string;
+  ledgerCode: string;
+  balance: string;
+  unmatched: number;
+  lastDate: string | null;
+};
+
+export type BankTxStatus = 'unmatched' | 'matched' | 'ignored';
+
+export type BankTransaction = {
+  id: string;
+  bankAccountId: string;
+  date: string;
+  /** Pozitive = hyrje, negative = dalje */
+  amount: string;
+  description: string;
+  counterparty: string | null;
+  reference: string | null;
+  status: BankTxStatus;
+  journalEntryId: string | null;
+  note: string | null;
+  payments: { invoiceId: string; amount: string; number: string; kind: InvoiceKind }[];
+  /** `group`: pagesë e vetme për disa fatura të të njëjtit partner */
+  suggestions: { invoiceId: string; number: string; partnerName: string; remaining: string; score: number; reasons: string[]; group: boolean }[];
+};
+
+export type OpenInvoice = {
+  id: string;
+  kind: InvoiceKind;
+  number: string;
+  issueDate: string;
+  total: string;
+  paid: string;
+  remaining: string;
+  partnerName: string;
+};
+
+export type OpeningLine = { accountId: string; debit: string; credit: string };
+export type OpeningInvoice = { kind: InvoiceKind; partnerId: string; number: string; issueDate: string; dueDate: string | null; amount: string };
+export type OpeningBalance = {
+  status: 'none' | 'draft' | 'posted';
+  date: string | null;
+  lines: OpeningLine[];
+  invoices: OpeningInvoice[];
+  journalEntryId: string | null;
+  /** Data e regjistrimit më të hershëm (jo fillestar); gjendja nuk mund të jetë pas saj */
+  firstEntryDate: string | null;
+  paid: { invoiceId: string; number: string | null; paid: string }[];
+};
+
+export type CashRegister = { id: string; name: string; ledgerAccountId: string; ledgerCode: string; balance: string; lastDate: string | null };
+export type CashKind = 'receipt' | 'payment';
+export type CashDocSummary = {
+  id: string;
+  cashRegisterId: string;
+  kind: CashKind;
+  status: 'posted' | 'cancelled';
+  number: string;
+  date: string;
+  partnerId: string | null;
+  partnerName: string | null;
+  person: string | null;
+  description: string;
+  amount: string;
+  /** Numrat e faturave të paguara, të ndarë me presje */
+  invoices: string | null;
+};
+export type CashDoc = Omit<CashDocSummary, 'partnerName' | 'invoices'> & {
+  register: { id: string; name: string };
+  partner: Partner | null;
+  payments: { invoiceId: string; amount: string; number: string; kind: InvoiceKind }[];
+  lines: { accountCode: string; accountName: string; debit: string; credit: string; memo: string | null }[];
+  entryNumber: number;
+  journalEntryId: string;
+  reversalEntryId: string | null;
+  cancelledAt: string | null;
+  createdAt: string;
+};
+export type CashBook = {
+  register: { id: string; name: string };
+  from: string;
+  to: string;
+  opening: string;
+  rows: {
+    entryId: string; entryNumber: number; date: string; source: string; description: string; inflow: string; outflow: string;
+    documentId: string | null; documentNumber: string | null; cancels: boolean; partnerName: string | null; person: string | null; balance: string;
+  }[];
+  inflow: string;
+  outflow: string;
+  closing: string;
+};
+export const CASH_KIND: Record<CashKind, string> = { receipt: 'Mandat arkëtimi', payment: 'Mandat pagese' };

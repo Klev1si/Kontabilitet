@@ -16,6 +16,7 @@ export const BASE_CHART: TemplateAccount[] = [
   { code: '1100', name: 'Paraja në arkë', type: 'asset', parentCode: '1' },
   { code: '1110', name: 'Paraja në bankë', type: 'asset', parentCode: '1' },
   { code: '1200', name: 'Llogaritë e arkëtueshme - klientët', type: 'asset', parentCode: '1' },
+  { code: '1210', name: 'Të arkëtueshme nga furnitorët për kthime', type: 'asset', parentCode: '1' },
   { code: '1300', name: 'Stoqet', type: 'asset', parentCode: '1' },
   { code: '1400', name: 'TVSH e zbritshme', type: 'asset', parentCode: '1' },
   { code: '1500', name: 'Parapagimet', type: 'asset', parentCode: '1' },
@@ -24,6 +25,8 @@ export const BASE_CHART: TemplateAccount[] = [
 
   { code: '2', name: 'Detyrimet', type: 'liability', isPostable: false },
   { code: '2100', name: 'Llogaritë e pagueshme - furnitorët', type: 'liability', parentCode: '2' },
+  { code: '2120', name: 'Detyrimet për kthime klientëve', type: 'liability', parentCode: '2' },
+  { code: '2150', name: 'Detyrimet ndaj doganës', type: 'liability', parentCode: '2' },
   { code: '2200', name: 'TVSH e pagueshme', type: 'liability', parentCode: '2' },
   { code: '2300', name: 'Pagat e pagueshme', type: 'liability', parentCode: '2' },
   { code: '2310', name: 'Tatimi në paga i pagueshëm', type: 'liability', parentCode: '2' },

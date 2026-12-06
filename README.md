@@ -13,12 +13,206 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Rolet dhe lejet: pronari/administratori i zyrës, kontabilisti kryesor, kontabilisti, pronari i biznesit, auditori etj.
 - Plani kontabël që krijohet automatikisht sipas kategorisë
 - Libri kryesor: regjistrime draft dhe të postuara, numërim rendor, storno, mbyllja e periudhës
-- Bilanci provues
+- Periudhat: mbyllja dhe rihapja e muajve, mbyllja e vitit (rezultati në 3200)
+- Raportet: bilanci i gjendjes, pasqyra e të ardhurave, bilanci provues, kartela e llogarisë dhe e partnerit,
+  mosha e borxheve
 - Regjistri i auditimit për çdo veprim
+- Partnerët (klientët dhe furnitorët) me NUI, adresë dhe kontakt
+- Faturat e shitjes dhe blerjes: rreshta me sasi, çmim, zbritje dhe TVSH 18% / 8% / 0%,
+  draft → lëshuar → anuluar, pamje për printim/PDF nga shfletuesi
+- Librat e TVSH-së dhe përmbledhja mujore, TVSH e importit nga deklaratat doganore
+- Banka: importi i ekstrakteve (CSV, CAMT.053), përputhja me faturat dhe statusi i pagesës
+- Gjendja fillestare: saldot e llogarive dhe faturat e papaguara nga para fillimit
+- Arka: mandatet e arkëtimit dhe të pagesës, pagesa e faturave me para në dorë, libri i arkës
+- Fiskalizimi (ATK): pajisjet POS, kuponët fiskalë me QR, dërgimi te ATK, anulimi, kthimet (kupon kthimi), raporti ditor
+- Pagat: punonjësit, listëpagesa mujore me pension dhe tatim në paga, fletëpagesat, deklarata mujore (CSV)
+- Paneli: afatet (TVSH, pagat), detyrat në pritje, shifrat e muajit dhe vitit, grafiku 12-mujor, borxhet; paneli i zyrës për të gjitha bizneset
+- Kujtesat me email: klientëve për faturat e papaguara (automatike sipas hapave ose me dorë) dhe njoftimet për afatet
+- Inventari: artikujt, magazinat, kosto mesatare, hyrje/dalje/transferim/inventarizim, lidhja me faturat dhe kuponët
+- Asetet fikse: regjistri, amortizimi linear mujor, nxjerrja nga përdorimi, amortizimi tatimor sipas kategorive
+- Eksporti i raporteve në Excel (.xlsx) dhe PDF
+- Kthimet: nota krediti për faturën e shitjes (te blerësi), nota e furnitorit për faturën e blerjes dhe kuponi i kthimit në arkën fiskale, me TVSH, magazinë dhe kthim parash
+
+### Faturat dhe libri kryesor
+
+Kur fatura lëshohet, krijohet dhe postohet automatikisht regjistrimi kontabël:
+
+| Fatura | Debi | Kredi |
+|---|---|---|
+| Shitje | 1200 Klientët (totali) | të hyrat sipas rreshtave (neto), 2200 TVSH e pagueshme |
+| Blerje | shpenzimi/stoqet/pajisjet (neto), 1400 TVSH e zbritshme | 2100 Furnitorët (totali) |
+
+- Shitjet marrin numër rendor pa boshllëqe brenda vitit (`2026-0001`) vetëm kur lëshohen; draftet nuk kanë numër.
+- Blerjet ruajnë numrin e faturës së furnitorit; i njëjti numër nga i njëjti furnitor refuzohet.
+- Biznesi pa TVSH lëshon shitje vetëm me 0%, dhe TVSH-ja e blerjeve i shtohet kostos (nuk zbritet).
+- TVSH llogaritet për çdo rresht dhe rrumbullakohet në cent (gjysma lart); totali është shuma e rreshtave.
+- Fatura e lëshuar nuk ndryshohet as fshihet. Anulimi bën storno në librin kryesor dhe fatura mbetet në arkiv.
+  Regjistrimi i një fature nuk stornohet veçmas nga faqja e regjistrimeve.
+- Këto rregulla zbatohen edhe nga baza (`drizzle/0003_invoice_rules.sql`).
+
+### TVSH
+
+Faqja **TVSH** jep për çdo muaj librin e shitjeve, librin e blerjeve dhe përmbledhjen e deklaratës:
+
+- Baza dhe TVSH sipas normës (18% / 8% / 0%), TVSH dalëse − TVSH hyrëse = për pagesë ose tepricë që bartet,
+  me afatin (data 20 e muajit pasues).
+- Fatura hyn në muajin e lëshimit. Fatura e anuluar del me minus në muajin e anulimit (data e stornos),
+  kështu muajt e deklaruar nuk ndryshojnë.
+- Kontrolli me librin kryesor: lëvizja e 2200 dhe 1400 krahasohet me librat. Diferenca tregon TVSH të regjistruar
+  me dorë pa dokument që duhet kontrolluar para deklarimit.
+- TVSH e importit: hyn nga deklaratat doganore (shih më poshtë) në librin e blerjeve, me rresht të veçantë në përmbledhje.
+- Eksport CSV për Excel (`;`, presje dhjetore, UTF-8). Kolonat janë ato të zakonshme të librave dhe duhen krahasuar
+  me shabllonin aktual të ATK-së para ngarkimit në EDI.
+
+### Importi (deklaratat doganore)
+
+Fatura e furnitorit të huaj regjistrohet si blerje me TVSH 0%. TVSH paguhet në doganë dhe zbritet në muajin e
+deklaratës, prandaj deklarata doganore (DUD) regjistrohet veçmas te faqja **Importi**:
+
+| Debi | Kredi |
+|---|---|
+| 1400 TVSH e zbritshme (TVSH e importit), stoqet/kosto (dogana + akciza) | 2150 Detyrimet ndaj doganës, ose banka/arka |
+
+- TVSH kontrollohet ndaj bazës × normës; lejohet diferencë deri në 1 € (dogana rrumbullakon për artikull).
+- Numri i deklaratës nuk regjistrohet dy herë. Deklarata nuk ndryshohet; anulimi bën storno dhe del me minus
+  në muajin e anulimit.
+- Biznesi pa TVSH: TVSH e importit hyn në kosto.
+- Migrimi `0005` shton llogarinë 2150 edhe te bizneset ekzistuese.
+
+### Banka
+
+Faqja **Banka** mban llogaritë bankare, importon ekstraktet dhe lidh çdo lëvizje me faturat ose me një llogari.
+
+- Llogaria e parë bankare lidhet me 1110; të tjerat marrin 1111, 1112, … që saldot të ndahen për çdo bankë.
+- Importi: CSV nga çdo e-banking (ndarësi, formati i datës, presja dhjetore dhe kolonat gjenden vetë nga koka e skedarit
+  dhe mund të ndryshohen në parapamje; shuma me shenjë ose kolona debi/kredi) ose XML CAMT.053 (ISO 20022, vetëm hyrjet BOOK).
+  Skedarët në Windows-1250 lexohen saktë.
+- Çdo rresht ka gjurmë, kështu që i njëjti ekstrakt ose ekstraktet që mbivendosen nuk importohen dy herë,
+  ndërsa dy tarifa identike në të njëjtën ditë mbeten dy. CAMT.053 me IBAN tjetër nga llogaria refuzohet.
+- Sugjerimet: shuma e mbetur, numri i faturës në përshkrim, NUI ose emri i partnerit. Një pagesë që mbyll disa fatura
+  të të njëjtit partner sugjerohet si grup.
+
+| Lëvizja | Debi | Kredi |
+|---|---|---|
+| Hyrje | banka (11xx) | 1200 Klientët për faturat e shitjes, ose llogaria e zgjedhur |
+| Dalje | 2100 Furnitorët për faturat e blerjes, ose llogaria e zgjedhur (5600 tarifat, 2150 dogana, 2200 TVSH, pagat…) | banka (11xx) |
+
+- Pagesat e pjesshme dhe një pagesë për disa fatura lejohen; fatura nuk paguhet më shumë se totali.
+  Lista dhe fatura tregojnë **Paguar / Pjesërisht / E papaguar** dhe sa mbetet.
+- Heqja e përputhjes bën storno dhe e kthen transaksionin për t'u përputhur sërish. Regjistrimi bankar nuk stornohet
+  nga faqja e regjistrimeve, dhe fatura me pagesa nuk anulohet pa hequr më parë pagesën.
+- Transaksioni që nuk regjistrohet (p.sh. transfer mes dy llogarive tona, i regjistruar te tjetra) shpërfillet me arsye.
+- Të dhënat nga banka (data, shuma, përshkrimi) nuk ndryshohen as nga baza (`drizzle/0007_bank_rules.sql`).
+
+### Arka
+
+Faqja **Arka** mban arkat dhe mandatet:
+
+- Arka e parë lidhet me 1100 Paraja në arkë; të tjerat me 1101–1109 ("Arka · emri"). Bankat nuk mund të përdorin 110x.
+- **Mandat arkëtimi** (`MA-2026-0001`) dhe **mandat pagese** (`MP-2026-0001`), me numër rendor për çdo arkë dhe vit nga baza.
+  Postohen menjëherë dhe printohen me nënshkrimet (dorëzoi/mori, arkëtari).
+- Mandati paguan fatura (edhe pjesërisht ose disa njëherësh; partneri merret nga fatura) dhe/ose shkon në një llogari,
+  me butona për kapitalin e pronarit, huatë, shpenzimet, qiranë, pagat. Nga fatura: **Arkëto me arkë / Paguaj me arkë**.
+- Nuk lejohen: transferet arkë ↔ bankë (regjistrohen te Banka nga ekstrakti, që të mos dyfishohen), 1200/2100 pa faturë, 1400/2200.
+- **Arka nuk del në minus** në asnjë ditë nga data e mandatit e tutje; kontrollohet edhe kur anulohet një arkëtim.
+- Anulimi bën storno dhe i kthen faturat të papaguara. Mandati nuk ndryshon dhe nuk fshihet (`drizzle/0011_cash_rules.sql`).
+- **Libri i arkës** për periudhë: saldo fillestare, çdo lëvizje (edhe ato nga banka ose gjendja fillestare) me saldo, saldo përfundimtare; printohet.
+- Arkëtari (roli `cashier`) bën mandate dhe sheh faturat, por nuk lëshon e nuk anulon fatura.
+
+### Gjendja fillestare
+
+Kur një biznes fillon në Kontabilist (në fillim të vitit ose gjatë vitit, nga një program tjetër), faqja
+**Gjendja fillestare** merr saldot e llogarive në atë datë dhe faturat që ishin ende të papaguara.
+
+- Saldot shkruhen për çdo llogari (debi ose kredi); shumat pranohen edhe si `1.000,00`. Diferenca mund të çohet
+  me një klik në 3200 Fitimi i mbajtur. Postohet vetëm kur debi = kredi.
+- 1200 Klientët dhe 2100 Furnitorët nuk shkruhen me dorë: dalin nga faturat e papaguara (klienti/furnitori, numri, data,
+  afati, shuma e papaguar). Këto bëhen fatura "Fillestare": dalin te Shitjet/Blerjet, pagesat e tyre përputhen te Banka,
+  por nuk kanë rreshta dhe nuk hyjnë në librat e TVSH-së (janë deklaruar më parë).
+- Numri i vjetër i shitjes në të njëjtin vit (p.sh. `2026-0050`) e vazhdon numërimin: fatura e parë e re merr `2026-0051`.
+- Data nuk mund të jetë pas regjistrimit të parë të postuar. Drafti ruhet edhe i paplotë; postimi bën një regjistrim
+  `opening` në librin kryesor.
+- Ndryshimi: **Rihap për ndryshim** bën storno, anulon faturat fillestare dhe kthen draftin. Nuk lejohet kur një faturë
+  fillestare ka pagesë nga banka (hiqet më parë përputhja).
+- E poston kontabilisti kryesor (leja `opening.manage`); të tjerët e shohin.
+- Kontrolli i TVSH-së me librin kryesor nuk numëron saldot fillestare të 2200/1400 dhe pagesat e TVSH-së nga banka.
+
+### Periudhat dhe mbyllja e vitit
+
+Faqja **Periudhat** tregon çdo vit nga regjistrimi i parë: rezultatin, muajt (regjistrime, drafte, i mbyllur apo jo).
+
+- **Muajt** mbyllen dhe rihapen me një klik. Muaji i mbyllur nuk pranon asnjë postim: as manual, as faturë, bankë, arkë
+  apo doganë me datë në të. Mbyllet vetëm pa drafte.
+- **Mbyllja e vitit** tregon më parë regjistrimin: çdo llogari të hyrash e shpenzimesh kthehet në zero dhe rezultati
+  kalon në 3200 Fitimi i mbajtur, me regjistrimin `closing` më 31.12; pastaj mbyllen të 12 muajt.
+  Kërkon që viti të ketë mbaruar, të mos ketë drafte dhe vitet e mëparshme me regjistrime të jenë mbyllur.
+- **Rihapja** (vetëm viti i fundit i mbyllur): storno e mbylljes më 31.12 dhe hapen të 12 muajt.
+- Pasqyra e të ardhurave nuk i numëron regjistrimet e mbylljes, ndaj tregon rezultatin edhe për vitet e mbyllura.
+- E bën kontabilisti kryesor (leja `period.close`); të tjerët e shohin.
+- Baza (`0013_fiscal_years_rules.sql`): viti i mbyllur ka të 12 muajt të mbyllur dhe të hyrat/shpenzimet zero, rezultati
+  përputhet me regjistrimin; regjistrimi `closing` ekziston vetëm me vitin e mbyllur dhe stornohet vetëm kur rihapet;
+  muajt e një viti të mbyllur nuk rihapen.
+
+### Raportet
+
+Faqja **Raportet** mbledh raportet financiare. Të gjitha lexojnë vetëm regjistrimet e postuara, kanë filtrat në URL
+(lidhja hap të njëjtin raport) dhe printohen ose ruhen si PDF me emrin dhe NUI-n e biznesit.
+
+- **Bilanci i gjendjes** në një datë: asetet afatgjata (16xx–19xx) dhe afatshkurtra, detyrimet, kapitali. Rezultati i vitit
+  dhe i viteve të kaluara të pambyllura shfaqen si rreshta të kapitalit; vitet e mbyllura janë në 3200. Paralajmëron
+  nëse asetet nuk barazohen me detyrimet dhe kapitalin.
+- **Pasqyra e të ardhurave** për një periudhë: të hyrat, kosto e mallrave (51xx) dhe fitimi bruto, shpenzimet,
+  fitimi para tatimit; me krahasim me të njëjtën periudhë një vit më parë.
+- **Kartela e llogarisë**: saldo fillestare, çdo lëvizje me numrin e regjistrimit dhe burimin, saldo pas çdo rreshti.
+  Hapet edhe duke klikuar një llogari te bilanci, pasqyra ose bilanci provues.
+- **Kartela e partnerit** (si klient ose si furnitor): faturat, anulimet dhe pagesat nga banka e arka, me saldo.
+- **Mosha e borxheve**: faturat e papaguara në një datë sipas ditëve pas afatit (pa skaduar, 1–30, 31–60, 61–90,
+  mbi 90), për klientët ose furnitorët. Shuma krahasohet me saldon e 1200/2100 që çdo diferencë të duket.
 
 Rregullat kryesore zbatohen edhe nga baza, jo vetëm nga kodi:
 debi = kredi, regjistrimi i postuar nuk ndryshohet, periudha e mbyllur nuk pranon postime,
 dhe një biznes nuk sheh asnjëherë të dhënat e një tjetri.
+
+### Paneli
+
+**Paneli** është faqja e parë e biznesit; në faqen kryesore çdo biznes ka afatin e radhës, borxhet e vonuara dhe detyrat.
+Secili përdorues sheh vetëm pjesët që i lejon roli (p.sh. llogaritësi i pagave vetëm afatin e pagave).
+
+- **Afatet** e muajit të kaluar: deklarata e TVSH-së më 20 (me shumën për pagesë ose tepricën nga librat), pagat dhe
+  kontributet më 15 (kryer kur listëpagesa është postuar; shfaqet vetëm kur ka punonjës në atë muaj).
+- **Për t'u kryer**: kuponë fiskalë në pritje ose të refuzuar, lëvizje bankare pa përputhje, fatura dhe regjistrime në draft,
+  muaji i kaluar i pambyllur (pas datës 20) dhe viti i kaluar i pambyllur.
+- **Shifrat**: të hyrat dhe shpenzimet e muajit (me muajin e kaluar) dhe rezultati i vitit nga libri kryesor, pa mbylljen
+  e vitit; paraja në bankë dhe arkë; shitjet me kupon sot (kur ka pajisje fiskale).
+- **Grafiku** i 12 muajve të fundit (me tabelë si alternativë) dhe **borxhet**: të hapura, me afat të kaluar, me afat
+  brenda 7 ditëve, dhe 5 faturat më të vonuara.
+
+Ende jo: afatet e tatimit në fitim dhe të tatimit në burim, shënimi i deklaratës si e dorëzuar.
+
+### Kujtesat me email
+
+- **Kujtesat për pagesë** (Shitjet → *Kujtesat për pagesë*): hapat në ditë pas afatit (p.sh. 3, 15, 30). Çdo mëngjes del
+  një email për klient me të gjitha faturat që kanë arritur hapin e radhës: numri, data, afati, ditët e vonesës, shuma e
+  mbetur, totali, IBAN-et e biznesit (nga Banka) dhe nënshkrimi me NUI. Çdo hap dërgohet një herë për faturë; pas një
+  kujtese, edhe me dorë, pritet 3 ditë; fatura e paguar nuk kujtohet. Klientët pa email shfaqen në listë për t'u plotësuar.
+- **Me dorë**: te fatura, *Dërgo kujtesë me email* (marrës dhe tekst sipas dëshirës), dhe *Dërgo tani* për listën e ditës.
+- **Email-et e dërguara** ruhen me përmbajtjen dhe statusin (dërguar, dështoi, vetëm regjistruar); kur dërgimi dështon,
+  hapi lirohet dhe provohet sërish. Baza nuk lejon ndryshimin e përmbajtjes së email-it (`drizzle/0021_reminders_rules.sql`).
+- **Njoftimet për afatet** (për kontabilistët): një email në ditë kur afati më i afërt i një biznesi është pas 5 ose 2 ditësh,
+  ose sot, me detyrat urgjente. Ndalen te *Cilësimet* (lart djathtas).
+- Konfigurimi në `apps/api/.env`: `SMTP_URL` (p.sh. `smtps://user:pass@smtp.example.com:465`), `MAIL_FROM`, dhe
+  `REMINDERS_ENABLED=true` për dërgimin automatik çdo ditë pas orës `REMINDERS_HOUR` (8, koha e Kosovës).
+  Pa `SMTP_URL` email-et vetëm regjistrohen dhe shihen te *Email-et e dërguara*.
+
+### Përdoruesit e biznesit
+
+Te **Përdoruesit** (menyja e biznesit, vetëm për pronarin/administratorin e zyrës) ftohet dikush me email dhe rol: pronari i biznesit (vetëm lexim), arkëtari, kontabilisti, kontabilisti kryesor, llogaritësi i pagave ose auditori.
+
+- I ftuari merr një lidhje që vlen 7 ditë dhe përdoret një herë. Pa llogari, krijon fjalëkalimin; me llogari, kyçet. Ftesën e pranon vetëm llogaria me email-in e ftesës.
+- Pa `SMTP_URL` email-i nuk dërgohet, por lidhja shfaqet te zyra për ta dërguar vetë (butoni "Kopjo").
+- Ftesat ridërgohen (lidhja e vjetër nuk vlen më) ose anulohen; rolet ndryshohen dhe qasja hiqet nga e njëjta faqe.
+- Menyja, paneli dhe butonat e veprimeve shfaqin vetëm atë që lejon roli; një faqe pa leje (edhe me lidhje direkte) tregon "Nuk keni qasje në këtë faqe". Lejet i zbaton edhe API-ja (me mesazh si "Roli juaj nuk lejon krijimin dhe ndryshimin e faturave") dhe baza (RLS).
+- Në bazë ruhet vetëm hash-i i tokenit. Ftesat i sheh vetëm zyra; pranimi bëhet me funksionin `app_accept_invitation`, që kontrollon afatin, statusin dhe email-in (`drizzle/0023_invitations_rules.sql`).
 
 ## Struktura
 
@@ -26,10 +220,137 @@ dhe një biznes nuk sheh asnjëherë të dhënat e një tjetri.
 apps/
   api/   NestJS + Drizzle ORM + PostgreSQL (port 4000)
     drizzle/   migrimet SQL (0001 = RLS dhe rregullat e librit kryesor)
-    src/       auth, businesses, ledger, db
+    src/       auth, businesses, ledger, invoices, customs, vat, db
     test/      teste end-to-end kundër PostgreSQL
   web/   Next.js + Tailwind (port 3000); /api/* përcillet te API
 ```
+
+### Fiskalizimi
+
+Faqja **Fiskalizimi** lëshon kuponë fiskalë sipas protokollit të ATK-së (UA MF 01/2026), të ndërtuar nga shembulli zyrtar
+[fiskalizimi/pos-golang](https://github.com/fiskalizimi/pos-golang):
+
+- **Mjediset**: *Simulim* (i parazgjedhur: kuponët nënshkruhen dhe postohen në libra, por nuk dërgohen te ATK),
+  *Test* (`fiskalizimi-test.atk-ks.org`) dhe *Prodhim* (`fiskalizimi.atk-ks.org`). Kuponët e simulimit janë shitje të vërteta në libra;
+  përdore në biznes prove.
+- **Pajisjet (POS)**: degë + ID e POS-it, vendi, arka dhe llogaria e të hyrave. Në test/prodhim regjistrimi ndjek ATK-në:
+  `POST /ca/verify/{nui}` me numrin e fiskalizimit dhe ID e aplikacionit, pastaj çelës i ri ECDSA P-256 dhe CSR
+  (`C=RKS, O=NUI, OU=POS, L=Dega, CN=emri i biznesit`) që ATK e nënshkruan me `POST /ca/signcsr`.
+- **Kuponi**: artikujt me çmim me TVSH dhe normë (A përjashtuar, C 0%, D 8%, E 18%), pagesat me para/kartelë dhe kusuri.
+  Serializohet në Protobuf, nënshkruhet (SHA-256 + ECDSA, ASN.1) dhe dërgohet në `POST /pos/coupon`.
+  Kodi QR = kuponi i qytetarit (Base64) `|` nënshkrimi; kuponi printohet në 80 mm me numrin e verifikimit dhe numrin e ATK-së.
+- **Kontabilizimi** në të njëjtin transaksion: Dr arka (para) / 1260 (kartelë e të tjera, krijohet vetë),
+  Cr të hyrat (baza) dhe 2200 (TVSH). Kuponët hyjnë në librin e shitjeve si një rresht ditor "Konsumatorë finalë".
+- **Pa lidhje**: kuponi ruhet "në pritje" dhe ridërgohet me radhë në çdo kupon të ri, me **Dërgo tani** dhe automatikisht
+  nga puna në sfond çdo `FISCAL_RESEND_SECONDS` (300; `FISCAL_RESEND_ENABLED=false` e çaktivizon). Një dërgim për biznes
+  njëkohësisht, sipas numrit të kuponit; 4xx nga ATK e bën "të refuzuar" (nuk ridërgohet).
+- **Zbritjet**: përqindje për rresht (nën 100%) te arka. Te ATK: `Price` = çmimi për njësi para zbritjes, `Total` = vlera e
+  rreshtit pas zbritjes, `TotalDiscount` = zbritja gjithsej (cent); grupet e TVSH-së dhe të hyrat llogariten pas zbritjes.
+  Kuponi printon zbritjen për rresht dhe gjithsej; kthimi rimburson çmimin pas zbritjes; anulimi e kopjon zbritjen.
+  (Shembulli zyrtar e ka `TotalDiscount: 0`; mënyra e plotësimit duhet konfirmuar në mjedisin test të ATK-së.)
+- **Çelësi i pajisjes** (`FISCAL_KEY_STORE`): `local` = krijohet në server dhe ruhet i enkriptuar (AES-256-GCM me
+  `FISCAL_KEY_SECRET`), për zhvillim; `aws-kms` = krijohet në AWS KMS (ECC_NIST_P256, SIGN_VERIFY) dhe nuk del kurrë prej andej:
+  serveri ruan vetëm referencën dhe i kërkon KMS-it nënshkrimin e kuponit, të kodit QR dhe të CSR-së. Pajisjet ekzistuese
+  vazhdojnë me çelësin e tyre; faqja e pajisjeve tregon ku ruhet secili. Nëse ATK refuzon regjistrimin, çelësi i KMS
+  planifikohet për fshirje.
+- **Anulimi**: kupon i llojit Cancel që i referohet shitjes dhe storno e regjistrimit. Kuponi nuk ndryshohet, nuk fshihet
+  dhe artikujt nuk shtohen më vonë (`drizzle/0015_fiscal_rules.sql`).
+- **Kthimi** (blerësi kthen mallin në arkë): nga kuponi i shitjes, butoni **Kthim artikujsh** (ose **Kthim** te lista)
+  lëshon kupon të llojit Return (`CouponType = 3`) me numrin e shitjes si `ReferenceNo`. Zgjidhen rreshtat dhe sasia
+  (jo më shumë se sa u shit dhe s'është kthyer ende), me të njëjtin çmim dhe TVSH; kthimi i fundit i rreshtit merr vlerën e
+  mbetur, pa mbetje centësh. Regjistrimi: Dt të hyrat (neto) dhe 2200 (TVSH) / Kr arka (para në dorë) ose 1260 (kartelë).
+  Malli hyn në magazinën nga doli, me koston me të cilën doli (Dt 13xx / Kr 5100). TVSH ulet në ditën e kthimit
+  (libri i shitjeve dhe raporti ditor e tregojnë me minus). Shitja me kthime nuk anulohet më; kuponi i anuluar ose i
+  refuzuar nuk ka kthime. Rregullat edhe në bazë (`drizzle/0031_fiscal_returns_rules.sql`).
+- **Raporti ditor** për çdo pajisje: kuponët nga–deri, shitjet, anulimet, kthimet, grupet e TVSH-së dhe mënyrat e pagesës.
+- Lejet: arkëtari lëshon, anulon dhe kthen kuponë; vetëm kontabilisti ndryshon mjedisin dhe pajisjet.
+
+Kufizime të njohura: provuar vetëm me një ATK të rreme (në teste), jo ende me mjedisin test të ATK-së; softueri duhet
+certifikuar nga ATK para përdorimit me kuponë të vërtetë. Në prodhim përdor `FISCAL_KEY_STORE=aws-kms`. Puna në sfond
+supozon një instancë të API-së (me disa instanca, vetëm njëra duhet ta ketë `FISCAL_RESEND_ENABLED=true`).
+
+### Pagat
+
+Faqja **Pagat** mban punonjësit dhe listëpagesat mujore:
+
+- **Punonjësit**: emri, numri personal (10 shifra, unik në biznes), pozita, paga bruto, IBAN, fillimi dhe largimi,
+  punëdhënës primar ose sekondar. Punonjësi me paga nuk fshihet dhe numri i tij personal nuk ndryshon; largohet me datë.
+- **Llogaritja** (`apps/api/src/payroll/payroll-rules.ts`, rregulla me datë fillimi, zbatohet ai në fuqi në datën e pagesës):
+  kontributi pensional 5% i punëtorit dhe 5% i punëdhënësit nga paga bruto; tatimi mbi pagën bruto pa kontributin e punëtorit,
+  me shkallët mujore 0% deri 250 €, 8% deri 450 €, 10% mbi to (nga 23.08.2024; më parë 0 / 4 / 8 / 10%),
+  ose 10% e sheshtë te punëdhënësi sekondar.
+- **Listëpagesa**: zgjidh muajin, punonjësit që kanë qenë në punë atë muaj dalin me pagën e tyre (ndryshohet për muajin),
+  llogaritja shfaqet menjëherë; postohet në ditën e fundit të muajit: Dr 5200 bruto, Dr 5210 pensioni i punëdhënësit,
+  Cr 2300 neto, Cr 2310 tatimi, Cr 2320 kontributet. Një listëpagesë për muaj; anulimi bën storno dhe lejon rillogaritjen.
+- Afati i deklarimit dhe pagesës: 15 i muajit pasues. **Deklarata CSV** ka për çdo punonjës numrin personal, bruton,
+  kontributet, pagën e tatueshme, tatimin dhe neton, për t'u plotësuar në EDI. Listëpagesa dhe **fletëpagesat** printohen.
+- Pagesa e neto-s, tatimit dhe kontributeve bëhet nga Banka ose Arka në 2300 / 2310 / 2320.
+- Baza nuk lejon ndryshimin ose fshirjen e listëpagesës dhe të rreshtave; totalet dhe regjistrimi kontrollohen me rreshtat
+  (`drizzle/0017_payroll_rules.sql`). Roli "Llogaritësi i pagave" sheh dhe bën vetëm pagat.
+
+Ende jo: orët shtesë, pushimet dhe sëmundjet si zëra të veçantë, kontributet vullnetare mbi 5%, pagesa me skedar bankar.
+
+### Inventari
+
+Faqja **Inventari** mban artikujt dhe magazinat, dhe çdo lëvizje malli me sasi dhe vlerë:
+
+- **Artikujt**: kodi, barkodi, emri, njësia, TVSH, çmimi i shitjes me TVSH, llogaria e stokut (13xx) dhe e të hyrave.
+  Magazina kryesore krijohet vetë me artikullin e parë; magazina të tjera shtohen te **Magazinat**.
+- **Kosto mesatare e ponderuar** për artikull (në të gjitha magazinat), sipas radhës së postimit. Dalja merr
+  `vlera × sasia / sasia gjithsej`; kur del e gjithë sasia, del e gjithë vlera, kështu nuk mbeten cent.
+- **Faturat**: në rreshtin e faturës zgjidhet artikulli (plotëson përshkrimin, njësinë, llogarinë dhe te shitja çmimin pa TVSH)
+  dhe, nëse ka disa, magazina. Blerja fut mallin me vlerën neto të rreshtit (ose me totalin kur biznesi nuk ka TVSH) dhe
+  nuk bën regjistrim të veçantë: fatura e debiton tashmë 1300. Shitja nxjerr mallin me koston: Dr 5100, Cr 1300.
+  Anulimi i faturës anulon edhe dokumentin e magazinës.
+- **Kuponët fiskalë**: në POS artikulli gjendet me barkod, kod ose emër; shitja nxjerr mallin nga magazina kryesore (Dr 5100).
+- **Dokumentet me dorë** (`MG-VVVV-NNNN`): hyrje kundrejt një llogarie (p.sh. 4900, kapitali), dalje (p.sh. 5900),
+  transferim mes magazinave (pa regjistrim kontabël), inventarizim: diferencat dalin si mungesë (Dr 5900) ose tepricë (Cr 4900).
+- **Gjendja** në një datë, me koston mesatare dhe vlerën, krahasohet me saldot e llogarive 13xx në librin kryesor.
+  **Kartela e artikullit** tregon çdo lëvizje me gjendjen pas saj.
+- Baza nuk lejon stok negativ në asnjë ditë dhe magazinë (edhe për lëvizje me datë të vjetër), ndryshimin e lëvizjeve,
+  ose një regjistrim që nuk përputhet me vlerën e lëvizjeve (`drizzle/0019_inventory_rules.sql`). Anulimi kthen saktë
+  lëvizjet; një dokument që shtoi mall nuk anulohet nëse artikulli ka dalje pas tij.
+
+Kufizime: dogana dhe transporti që postohen në 1300 pa artikull nuk shpërndahen në koston e artikujve, dhe gjendja fillestare
+në 1300 nuk ka lëvizje magazine. Për këto, kontrolli me librin kryesor tregon diferencën. Stokun fillestar fute me
+një hyrje në magazinë sipas artikujve (kundrejt një llogarie kapitali 3xxx), jo si saldo të 1300 te Gjendja fillestare. Kosto mesatare llogaritet sipas radhës së postimit, jo sipas datës.
+POS-i përdor vetëm magazinën kryesore. Ende jo: FIFO, çmime blerjeje sipas furnitorit, njësi të shumëfishta, seritë/skadenca.
+
+### Asetet fikse
+
+Faqja **Kontabiliteti → Asetet fikse** ka tre skeda:
+
+- **Regjistri** (`AF-0001`, …): emri, llogaria (16xx), data e blerjes, kosto, vlera e mbetur, jeta në muaj, muaji i parë
+  i amortizimit (i paracaktuar: muaji pas blerjes) dhe kategoria tatimore me normën. Kosto hyn në llogari nga fatura e
+  blerjes, importi ose gjendja fillestare; regjistri nuk e poston blerjen sërish. Për asetet e viteve të kaluara shënohet
+  amortizimi i akumuluar në gjendjen fillestare dhe muajt që kanë mbetur. Regjistri krahasohet me saldot e 16xx dhe 1690.
+- **Amortizimi mujor**: linear, një regjistrim në ditën e fundit të muajit (Dr 5500 / Cr 1690). Shuma llogaritet mbi
+  amortizimin kumulativ të rrumbullakosur, kështu muaji i fundit mbyll saktë vlerën. Muajt e papostuar kapen automatikisht.
+  Anulohet vetëm amortizimi i fundit, me storno.
+- **Nxjerrja nga përdorimi**: postohet amortizimi deri në muajin e nxjerrjes, pastaj Dr 1690 i akumuluari, Dr 5900 vlera neto
+  e mbetur, Cr 16xx kosto. Të hyrat nga shitja faturohen veç (4900). Nuk kthehet.
+- **Amortizimi tatimor** për vitin: kosto × norma × muajt e mbajtjes / 12, nga muaji i blerjes, deri te kosto; krahasohet
+  me amortizimin në libër. Normat e paracaktuara (ndërtesat 5%, makineritë 10%, automjetet, kompjuterët, mobiljet 20%)
+  ndryshohen për çdo aset dhe duhen verifikuar me ligjin në fuqi.
+
+Baza (`drizzle/0025_fixed_assets_rules.sql`) nuk lejon: ndryshimin e kostos, jetës ose fillimit pasi aseti ka amortizim,
+ndryshimin e asetit të nxjerrë, fshirjen e asetit me amortizim, ndryshimin ose fshirjen e amortizimit (vetëm anulim me storno),
+rreshta të shtuar më vonë, amortizim mbi vlerën e amortizueshme ose dy herë për të njëjtin muaj, dhe një regjistrim
+që nuk përputhet me rreshtat.
+
+Ende jo: metoda degresive, rivlerësimi, amortizimi tatimor me grupe (pool), lidhja automatike me rreshtin e faturës.
+
+### Eksporti në Excel dhe PDF
+
+Butonat **Excel** dhe **PDF** janë te bilanci provues, pasqyra e të ardhurave, bilanci i gjendjes, kartela e llogarisë
+dhe e partnerit, mosha e borxheve, TVSH-ja e muajit (përmbledhja dhe të dy librat), regjistri i aseteve dhe amortizimi tatimor.
+Shkarkohet raporti me filtrat që janë në ekran: `GET /businesses/:id/exports/<raporti>?format=xlsx|pdf&…`.
+
+- **Excel**: shumat janë numra të vërtetë (me format `#,##0.00`) dhe datat janë data, që të mblidhen dhe filtrohen;
+  koka e tabelës mbetet e ngrirë; TVSH-ja ka një fletë për përmbledhjen dhe secilin libër.
+- **PDF**: A4 (i shtrirë për tabelat e gjera), me biznesin, NUI-n dhe periudhën lart, kokën e tabelës në çdo faqe,
+  dhe datën e gjenerimit e "Faqja x nga y" poshtë.
+- Lejet janë të njëjta me raportin në ekran (`reports.read`, për asetet `assets.read`).
 
 ## Si ta nisësh lokalisht
 
@@ -45,6 +366,59 @@ pnpm dev                        # API në :4000, web në :3000
 
 Hap http://localhost:3000/register, krijo zyrën, pastaj shto biznesin e parë.
 
+### Kthimet nga blerësit (nota krediti)
+
+Kur blerësi kthen mallin ose merr zbritje pas faturës, fatura e lëshuar nuk ndryshohet: lëshohet një **notë krediti**
+(`NK-2026-0001`, seri e veçantë pa boshllëqe) për faturën origjinale, nga butoni **Kthim / notë krediti** te fatura.
+Lista është te Shitjet → Kthimet (nota krediti).
+
+- Nota merr rreshtat e faturës: llogarinë e të hyrave, normën e TVSH-së, artikullin dhe zbritjen e rreshtit. Për **kthim malli**
+  zgjidhet sasia që kthehet (jo më shumë se ç'është shitur dhe kthyer më parë); për **zbritje** zgjidhet sasia dhe shuma për njësi
+  (jo më e lartë se çmimi i faturës). Gjithsej notat nuk kalojnë vlerën e asnjë rreshti.
+- Regjistrimi: Dt të hyrat (neto) dhe Dt 2200 TVSH / Kr 1200 Klientët sa borxhi i mbetur i faturës, dhe Kr **2120 Detyrimet
+  për kthime klientëve** për pjesën që e kalon (fatura ishte paguar). Pjesa në 1200 regjistrohet si pagesë e faturës
+  ("me notë krediti"), kështu borxhet, mosha e borxheve, kujtesat dhe kartela e klientit përditësohen. Kthimi i parave paguhet
+  me mandat arke ose dalje bankare në llogarinë 2120.
+- **TVSH**: nota hyn në librin e shitjeve me minus në muajin e datës së saj (ul bazën dhe TVSH-në dalëse të atij muaji);
+  muaji i faturës origjinale nuk ndryshon. Anulimi i notës e kthen me plus në muajin e anulimit.
+- **Magazina**: malli i kthyer hyn me koston me të cilën doli me faturën (Dt 13xx / Kr 5100), në magazinën e shitjes ose në
+  një tjetër të zgjedhur.
+- Nota nuk ndryshon dhe nuk fshihet; anulimi bën storno, heq uljen e borxhit dhe anulon kthimin në magazinë. Fatura me
+  nota krediti të lëshuara nuk anulohet. Leja: `invoices.issue` për lëshim/anulim, `invoices.read` për shikim.
+- Rregullat zbatohen edhe nga baza (`drizzle/0027_credit_notes_rules.sql`).
+- Kthimet e blerësve që paguan me kupon fiskal bëhen me kupon kthimi te Fiskalizimi (shih më lart), jo me notë krediti.
+
+### Kthimet te furnitorët (nota krediti e furnitorit)
+
+Kur i kthen mallin furnitorit ose ai jep zbritje pas faturës, ai lëshon notën e kreditit; ajo regjistrohet te fatura
+e blerjes (butoni **Notë krediti nga furnitori**) me **numrin e dokumentit të furnitorit** (i njëjti numër nga i njëjti
+furnitor refuzohet). Lista është te Blerjet → Kthimet te furnitorët.
+
+- Rreshtat, kufijtë e sasisë/vlerës dhe anulimi si te notat e shitjes.
+- Regjistrimi: Dt **2100** Furnitorët sa borxhi i mbetur i faturës (pagesë "me notë krediti") dhe Dt **1210 Të arkëtueshme
+  nga furnitorët për kthime** për pjesën që e kalon (fatura ishte paguar; kur furnitori i kthen paratë, regjistrohen te
+  Arka ose Banka në 1210) / Kr llogaria e rreshtit (neto; me TVSH kur biznesi nuk e zbret) dhe Kr **1400** TVSH e zbritshme.
+- **TVSH**: nota hyn në librin e blerjeve me minus në muajin e datës së saj (ul TVSH-në e zbritshme të atij muaji).
+- **Magazina**: malli i kthyer del nga magazina e blerjes (ose e zgjedhura) me **koston mesatare**; llogaria e stokut kreditohet
+  sa kjo vlerë dhe diferenca me shumën e notës shkon në 5100. Zbritja pa kthim malli për artikujt e stokut shkon në 5100,
+  që stoku të mbetet i barabartë me 13xx.
+
+### Të dhëna demo
+
+```bash
+pnpm db:seed
+```
+
+Krijon zyrën "Zyra e Kontabilitetit Demo" me tre biznese dhe veprimtari nga 1 janari i vitit aktual deri sot. Hyrja: `demo@kontabilist.test` / `demo-kontabilist`.
+
+- **Market Dardania Sh.p.k.** (pakicë, TVSH): 10 artikuj në dy magazina, blerje dhe shitje me faturë çdo muaj, transferime, mall i skaduar, inventarizim, import nga Italia me deklaratë doganore (makina e kafesë në regjistrin e aseteve, e amortizuar çdo muaj), 3 punonjës, ekstrakti bankar i vitit i përputhur me faturat, pagat, TVSH-në dhe tarifat, mandate arke, derdhje në bankë, kuponë fiskalë të sotëm dhe një kupon kthimi, një kthim malli dhe një zbritje pas faturës me nota krediti (kthimi i parave nga arka), një kthim te furnitori (paratë kthehen në arkë), dy lëvizje pa përputhje dhe dy drafte.
+- **Studio Arkitekture Bardhi** (shërbime, TVSH): fatura shërbimesh, qira, licenca, 3 punonjës, banka, tre asete fikse (dy nga gjendja fillestare, një laptop i blerë në mars) me amortizimin mujor.
+- **Berberi Ardi** (individual, pa TVSH): vetëm arkë, me tërheqje të pronarit.
+
+Krijohen edhe përdoruesit e bizneseve (fjalëkalimi `demo-kontabilist`): `pronari@market-dardania.test` (pronari, vetëm lexim), `arka@market-dardania.test` (arkëtarja) dhe `blerta@studio-bardhi.test` (pronarja e studios), plus një ftesë në pritje.
+
+Disa klientë paguajnë me vonesë, ndaj ka borxhe të vonuara dhe kujtesa (vetëm të regjistruara, pa u dërguar). Muajt deri dy muaj më parë mbyllen. Gjithçka kalon përmes API-së, me të njëjtat rregulla si në përdorim. Nëse përdoruesi demo ekziston, skripti ndalon; për një kopje tjetër: `DEMO_EMAIL=demo2@kontabilist.test pnpm db:seed`.
+
 ## Testet
 
 ```bash
@@ -52,7 +426,29 @@ pnpm --filter @kontabilist/api test
 ```
 
 Testet krijojnë bazën `kontabilist_test` nga e para dhe kontrollojnë: kyçjen, krijimin e biznesit,
-balancimin, llogaritë e grupit, storno, mbylljen e periudhës, ndarjen mes zyrave (RLS) dhe lejet e roleve.
+balancimin, llogaritë e grupit, storno, mbylljen e periudhës, ndarjen mes zyrave (RLS) dhe lejet e roleve,
+si dhe faturat (totalet me TVSH, numërimin, regjistrimet kontabël, anulimin, pandryshueshmërinë)
+TVSH-në (librat mujorë, anulimet në muaj tjetër, kontrolli me librin kryesor, CSV), importin
+bankën (importi CSV/CAMT pa dyfishime, sugjerimet, pagesat e pjesshme dhe për disa fatura, storno, lejet)
+gjendjen fillestare (balancimi, faturat fillestare dhe numërimi, rihapja, pagesat, data) arkën
+(numërimi i mandateve, pagesat e faturave, saldo jo negative, anulimi, libri i arkës, rolet) raportet
+(bilanci dhe rezultati i viteve, krahasimi me vitin e kaluar, kartelat, mosha e borxheve e barazuar me librin) dhe mbylljen e vitit
+(radha e viteve, draftet, regjistrimi në 3200, bllokimi i postimeve, rihapja, rregullat e bazës, lejet) dhe fiskalizimin
+(TVSH nga çmimet, Protobuf dhe nënshkrimi, CSR, regjistrimi dhe dërgimi te një ATK e rreme, kuponët në pritje dhe të refuzuar,
+anulimi, libri i shitjeve, raporti ditor, rregullat e bazës, lejet) dhe pagat (shkallët e tatimit, punëdhënësi sekondar,
+regjistrimi kontabël, një listëpagesë për muaj, anulimi në muaj të mbyllur, deklarata CSV, rregullat e bazës, rolet) dhe inventarin
+(kosto mesatare, blerja dhe shitja me faturë e kupon, stoku jo negativ edhe për data të vjetra, transferimi, inventarizimi,
+anulimet, gjendja e barazuar me 13xx, rregullat e bazës, lejet) dhe panelin (shifrat mujore dhe vjetore, borxhet e vonuara,
+afatet e TVSH-së dhe pagave, detyrat, paneli i zyrës, pjesët sipas rolit) dhe kujtesat me email (hapat, grupimi sipas klientit,
+ditët e qetësisë, kujtesa me dorë, SMTP i vërtetë dhe dështimi, rregullat e bazës, njoftimet për afatet) dhe asetet fikse
+(plani linear dhe rrumbullakimi, kapja e muajve, një amortizim për muaj, anulimi i të fundit, nxjerrja nga përdorimi,
+amortizimi tatimor, barazimi me 16xx/1690, rregullat e bazës, lejet) dhe eksportin (Excel me numra dhe data të vërteta,
+disa fletë, PDF për çdo raport, emrat e skedarëve, lejet) dhe notat e kreditit (TVSH me minus në muajin e notës, kompensimi me
+faturën dhe kthimi në 2120, kthimi në magazinë me koston e shitjes, kufijtë e sasisë dhe vlerës, anulimi, rregullat e bazës, lejet) dhe notat e furnitorëve
+(numri i furnitorit, 2100/1400/1210, dalja me koston mesatare dhe diferenca në 5100, libri i blerjeve, anulimi, stoku = 13xx)
+dhe kthimet në arkën fiskale (CouponType Return me referencë, sasia e mbetur, kthimi në kartelë te 1260, malli me koston e shitjes,
+raporti ditor dhe libri me minus, shitja me kthime nuk anulohet) dhe zbritjet në kupon (TotalDiscount te ATK, kthimi pas zbritjes),
+ridërgimin në sfond dhe çelësat në AWS KMS (një KMS e rreme me ECDSA P-256: nënshkrimi i digest-it, CSR, fshirja e çelësit të papërdorur).
 
 ## Shënime
 

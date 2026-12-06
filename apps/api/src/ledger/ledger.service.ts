@@ -102,19 +102,33 @@ export class LedgerService {
   createEntry(ctx: BusinessContext, input: CreateEntryInput) {
     assertBalanced(input.lines);
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
-      const id = randomUUID();
-      await tx.insert(journalEntries).values({
-        id, businessId: ctx.businessId, date: input.date, description: input.description, createdBy: ctx.userId,
-      });
-      await tx.insert(journalLines).values(
-        input.lines.map((l, i) => ({
-          businessId: ctx.businessId, entryId: id, accountId: l.accountId, debit: l.debit, credit: l.credit, memo: l.memo, lineNo: i + 1,
-        })),
-      );
-      if (input.post) await tx.update(journalEntries).set({ status: 'posted' }).where(eq(journalEntries.id, id));
+      const id = await this.insertEntry(tx, ctx, { ...input, source: 'manual' });
       await this.audit(tx, ctx, input.post ? 'create_posted' : 'create_draft', 'journal_entry', id, input);
       return this.loadEntry(tx, id);
     });
+  }
+
+  /**
+   * Shton një regjistrim brenda një transaksioni ekzistues (p.sh. nga faturat).
+   * Baza kontrollon sërish balancimin, periudhën dhe llogaritë.
+   */
+  async insertEntry(
+    tx: Tx,
+    ctx: BusinessContext,
+    input: { date: string; description: string; source: string; post: boolean; lines: { accountId: string; debit: string; credit: string; memo?: string }[] },
+  ) {
+    assertBalanced(input.lines);
+    const id = randomUUID();
+    await tx.insert(journalEntries).values({
+      id, businessId: ctx.businessId, date: input.date, description: input.description, source: input.source, createdBy: ctx.userId,
+    });
+    await tx.insert(journalLines).values(
+      input.lines.map((l, i) => ({
+        businessId: ctx.businessId, entryId: id, accountId: l.accountId, debit: l.debit, credit: l.credit, memo: l.memo, lineNo: i + 1,
+      })),
+    );
+    if (input.post) await tx.update(journalEntries).set({ status: 'posted' }).where(eq(journalEntries.id, id));
+    return id;
   }
 
   postEntry(ctx: BusinessContext, id: string) {
@@ -132,23 +146,64 @@ export class LedgerService {
   reverseEntry(ctx: BusinessContext, id: string, date?: string) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const entry = await this.loadEntry(tx, id);
-      if (entry.status !== 'posted') throw new BadRequestException('Vetëm regjistrimet e postuara stornohen; draftin fshije');
-      const [already] = await tx.select({ id: journalEntries.id }).from(journalEntries).where(eq(journalEntries.reversalOf, id));
-      if (already) throw new BadRequestException('Ky regjistrim është stornuar tashmë');
-      const newId = randomUUID();
-      await tx.insert(journalEntries).values({
-        id: newId, businessId: ctx.businessId, date: date ?? entry.date, description: `Storno e regjistrimit nr. ${entry.number}: ${entry.description}`,
-        source: 'reversal', reversalOf: id, createdBy: ctx.userId,
-      });
-      await tx.insert(journalLines).values(
-        entry.lines.map((l, i) => ({
-          businessId: ctx.businessId, entryId: newId, accountId: l.accountId, debit: l.credit, credit: l.debit, memo: l.memo, lineNo: i + 1,
-        })),
-      );
-      await tx.update(journalEntries).set({ status: 'posted' }).where(eq(journalEntries.id, newId));
-      await this.audit(tx, ctx, 'reverse', 'journal_entry', id, { reversalId: newId });
+      if (entry.source === 'invoice') {
+        throw new BadRequestException('Regjistrimi i një fature stornohet duke anuluar faturën');
+      }
+      if (entry.source === 'credit_note') {
+        throw new BadRequestException('Regjistrimi i një note krediti stornohet duke anuluar notën');
+      }
+      if (entry.source === 'bank') {
+        throw new BadRequestException('Regjistrimi bankar stornohet duke hequr përputhjen te faqja e bankës');
+      }
+      if (entry.source === 'cash') {
+        throw new BadRequestException('Regjistrimi i një mandati stornohet duke anuluar mandatin te Arka');
+      }
+      if (entry.source === 'opening') {
+        throw new BadRequestException('Gjendja fillestare korrigjohet duke e rihapur te faqja Gjendja fillestare');
+      }
+      if (entry.source === 'fiscal') {
+        throw new BadRequestException('Regjistrimi i një kuponi fiskal stornohet duke anuluar kuponin te Fiskalizimi');
+      }
+      if (entry.source === 'inventory') {
+        throw new BadRequestException('Regjistrimi i magazinës stornohet duke anuluar dokumentin te Inventari');
+      }
+      if (entry.source === 'payroll') {
+        throw new BadRequestException('Regjistrimi i pagave stornohet duke anuluar listëpagesën te Pagat');
+      }
+      if (entry.source === 'assets') {
+        throw new BadRequestException('Amortizimi stornohet duke e anuluar te Asetet fikse; nxjerrja nga përdorimi nuk stornohet');
+      }
+      if (entry.source === 'closing') {
+        throw new BadRequestException('Mbyllja e vitit stornohet duke rihapur vitin te faqja Periudhat');
+      }
+      if (entry.source === 'customs') {
+        throw new BadRequestException('Regjistrimi i një deklarate doganore stornohet duke anuluar deklaratën');
+      }
+      const newId = await this.reverseInTx(tx, ctx, id, date);
       return this.loadEntry(tx, newId);
     });
+  }
+
+  /** Storno brenda një transaksioni ekzistues; kthen id-në e regjistrimit storno. */
+  async reverseInTx(tx: Tx, ctx: BusinessContext, id: string, date?: string, description?: string) {
+    const entry = await this.loadEntry(tx, id);
+    if (entry.status !== 'posted') throw new BadRequestException('Vetëm regjistrimet e postuara stornohen; draftin fshije');
+    const [already] = await tx.select({ id: journalEntries.id }).from(journalEntries).where(eq(journalEntries.reversalOf, id));
+    if (already) throw new BadRequestException('Ky regjistrim është stornuar tashmë');
+    const newId = randomUUID();
+    await tx.insert(journalEntries).values({
+      id: newId, businessId: ctx.businessId, date: date ?? entry.date,
+      description: description ?? `Storno e regjistrimit nr. ${entry.number}: ${entry.description}`,
+      source: 'reversal', reversalOf: id, createdBy: ctx.userId,
+    });
+    await tx.insert(journalLines).values(
+      entry.lines.map((l, i) => ({
+        businessId: ctx.businessId, entryId: newId, accountId: l.accountId, debit: l.credit, credit: l.debit, memo: l.memo, lineNo: i + 1,
+      })),
+    );
+    await tx.update(journalEntries).set({ status: 'posted' }).where(eq(journalEntries.id, newId));
+    await this.audit(tx, ctx, 'reverse', 'journal_entry', id, { reversalId: newId });
+    return newId;
   }
 
   deleteDraft(ctx: BusinessContext, id: string) {
@@ -212,13 +267,27 @@ export class LedgerService {
     });
   }
 
+  /** Rihap një muaj; baza e refuzon kur viti është mbyllur. */
+  reopenPeriod(ctx: BusinessContext, year: number, month: number) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const r = await tx
+        .update(fiscalPeriods)
+        .set({ status: 'open', closedAt: null, closedBy: null })
+        .where(and(eq(fiscalPeriods.year, year), eq(fiscalPeriods.month, month), eq(fiscalPeriods.status, 'closed')))
+        .returning({ id: fiscalPeriods.id });
+      if (!r.length) throw new BadRequestException(`Periudha ${month}/${year} nuk është e mbyllur`);
+      await this.audit(tx, ctx, 'reopen', 'fiscal_period', undefined, { year, month });
+      return { year, month, status: 'open' };
+    });
+  }
+
   listPeriods(ctx: BusinessContext) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) =>
       tx.select().from(fiscalPeriods).orderBy(desc(fiscalPeriods.year), desc(fiscalPeriods.month)),
     );
   }
 
-  private async loadEntry(tx: Tx, id: string) {
+  async loadEntry(tx: Tx, id: string) {
     const [e] = await tx.select().from(journalEntries).where(eq(journalEntries.id, id));
     if (!e) throw new NotFoundException('Regjistrimi nuk u gjet');
     const lines = await tx
@@ -234,7 +303,7 @@ export class LedgerService {
     return { ...e, lines };
   }
 
-  private async audit(tx: Tx, ctx: BusinessContext, action: string, entity: string, entityId?: string, data?: unknown) {
+  async audit(tx: Tx, ctx: BusinessContext, action: string, entity: string, entityId?: string, data?: unknown) {
     await tx.insert(auditLog).values({ businessId: ctx.businessId, userId: ctx.userId, action, entity, entityId, data: data ?? null });
   }
 }

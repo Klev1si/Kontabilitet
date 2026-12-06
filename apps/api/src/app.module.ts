@@ -1,14 +1,53 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from './auth/auth.module';
+import { BankController } from './bank/bank.controller';
+import { BankService } from './bank/bank.service';
+import { CashController } from './cash/cash.controller';
+import { CashService } from './cash/cash.service';
 import { BusinessGuard } from './businesses/business-access';
+import { DashboardController } from './dashboard/dashboard.controller';
+import { DashboardService } from './dashboard/dashboard.service';
+import { Mailer } from './reminders/mailer';
+import { InvitationsController, MembersController } from './members/members.controller';
+import { MembersService } from './members/members.service';
+import { NotificationsController, RemindersController } from './reminders/reminders.controller';
+import { RemindersScheduler } from './reminders/reminders.scheduler';
+import { RemindersService } from './reminders/reminders.service';
 import { BusinessesController } from './businesses/businesses.controller';
+import { CustomsController } from './customs/customs.controller';
+import { CustomsService } from './customs/customs.service';
 import { DbModule } from './db/db.module';
+import { InvoicesController } from './invoices/invoices.controller';
+import { InvoicesService } from './invoices/invoices.service';
+import { CreditNotesController } from './invoices/credit-notes.controller';
+import { CreditNotesService } from './invoices/credit-notes.service';
 import { LedgerController } from './ledger/ledger.controller';
 import { LedgerService } from './ledger/ledger.service';
+import { OpeningController } from './opening/opening.controller';
+import { OpeningService } from './opening/opening.service';
+import { ReportsController } from './reports/reports.controller';
+import { ReportsService } from './reports/reports.service';
+import { YearsController } from './years/years.controller';
+import { YearsService } from './years/years.service';
+import { AtkClient } from './fiscal/atk-client';
+import { FiscalController } from './fiscal/fiscal.controller';
+import { FiscalScheduler } from './fiscal/fiscal.scheduler';
+import { FiscalKeyStore } from './fiscal/key-store';
+import { FiscalService } from './fiscal/fiscal.service';
+import { InventoryController } from './inventory/inventory.controller';
+import { InventoryService } from './inventory/inventory.service';
+import { AssetsController } from './assets/assets.controller';
+import { ExportsController } from './exports/exports.controller';
+import { ExportsService } from './exports/exports.service';
+import { AssetsService } from './assets/assets.service';
+import { PayrollController } from './payroll/payroll.controller';
+import { PayrollService } from './payroll/payroll.service';
+import { VatController } from './vat/vat.controller';
+import { VatService } from './vat/vat.service';
 
 @Module({
   imports: [DbModule, AuthModule],
-  controllers: [BusinessesController, LedgerController],
-  providers: [LedgerService, BusinessGuard],
+  controllers: [BusinessesController, LedgerController, InvoicesController, CreditNotesController, CustomsController, BankController, VatController, OpeningController, CashController, ReportsController, YearsController, FiscalController, PayrollController, InventoryController, DashboardController, RemindersController, NotificationsController, MembersController, InvitationsController, AssetsController, ExportsController],
+  providers: [LedgerService, InvoicesService, CreditNotesService, CustomsService, BankService, VatService, OpeningService, CashService, ReportsService, YearsService, FiscalService, FiscalScheduler, { provide: FiscalKeyStore, useFactory: () => new FiscalKeyStore() }, AtkClient, PayrollService, InventoryService, DashboardService, Mailer, RemindersService, RemindersScheduler, MembersService, AssetsService, ExportsService, BusinessGuard],
 })
 export class AppModule {}

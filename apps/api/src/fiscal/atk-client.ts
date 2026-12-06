@@ -1,0 +1,69 @@
+import { Injectable } from '@nestjs/common';
+
+export type FiscalEnv = 'simulation' | 'test' | 'production';
+
+/** Adresat zyrtare; në teste mbivendosen me FISCAL_ATK_TEST_URL / FISCAL_ATK_PROD_URL. */
+export function atkBaseUrl(env: Exclude<FiscalEnv, 'simulation'>) {
+  return env === 'test'
+    ? (process.env.FISCAL_ATK_TEST_URL ?? 'https://fiskalizimi-test.atk-ks.org')
+    : (process.env.FISCAL_ATK_PROD_URL ?? 'https://fiskalizimi.atk-ks.org');
+}
+
+/**
+ * Gabim nga ATK. `permanent`: ATK e refuzoi kërkesën (4xx) dhe ritentimi nuk ndihmon;
+ * përndryshe (pa lidhje, kohë e tejkaluar, 5xx) kuponi mbetet në pritje dhe ridërgohet.
+ */
+export class AtkError extends Error {
+  constructor(message: string, public readonly permanent: boolean, public readonly status?: number) {
+    super(message);
+  }
+}
+
+/** Klienti HTTP për shërbimin e fiskalizimit të ATK-së (JSON mbi HTTPS). */
+@Injectable()
+export class AtkClient {
+  private async post<T>(env: Exclude<FiscalEnv, 'simulation'>, path: string, body: unknown): Promise<T> {
+    let res: Response;
+    try {
+      res = await fetch(`${atkBaseUrl(env)}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(Number(process.env.FISCAL_ATK_TIMEOUT_MS ?? 10_000)),
+      });
+    } catch (e) {
+      throw new AtkError(`ATK nuk u arrit: ${(e as Error).message}`, false);
+    }
+    const text = await res.text();
+    let json: Record<string, unknown> = {};
+    try {
+      json = text ? JSON.parse(text) : {};
+    } catch {
+      json = { error: text.slice(0, 300) };
+    }
+    if (!res.ok) {
+      const msg = String(json.error ?? json.message ?? `HTTP ${res.status}`);
+      throw new AtkError(`ATK: ${msg}`, res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429, res.status);
+    }
+    return json as T;
+  }
+
+  /** Hapi 1 i regjistrimit të POS-it: emri i biznesit dhe kodi i verifikimit për CSR. */
+  verify(env: Exclude<FiscalEnv, 'simulation'>, nui: string, body: { fiscalization_no: string; pos_id: number; branch_id: number; application_id: number }) {
+    return this.post<{ business_name: string; verification_code: string }>(env, `/ca/verify/${encodeURIComponent(nui)}`, body);
+  }
+
+  /** Hapi 2: ATK nënshkruan CSR-në dhe kthen certifikatën e POS-it. */
+  signCsr(env: Exclude<FiscalEnv, 'simulation'>, body: {
+    business_name: string; business_id: number; branch_id: number; verification_code: string; pos_id: number; application_id: number; csr: string;
+  }) {
+    return this.post<{ signed_certificate: string }>(env, '/ca/signcsr', body);
+  }
+
+  /** Dërgimi i kuponit: kthen numrin e transaksionit në ATK. */
+  async sendCoupon(env: Exclude<FiscalEnv, 'simulation'>, details: string, signature: string) {
+    const r = await this.post<{ message?: string; transaction_id?: number | string }>(env, '/pos/coupon', { details, signature });
+    if (r.transaction_id === undefined || r.transaction_id === null) throw new AtkError('ATK nuk ktheu numër transaksioni', false);
+    return { transactionNo: String(r.transaction_id), message: r.message };
+  }
+}

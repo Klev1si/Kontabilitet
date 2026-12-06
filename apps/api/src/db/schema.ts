@@ -1,5 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
+  bigint,
   boolean,
   check,
   date,
@@ -119,6 +121,21 @@ export const fiscalPeriods = pgTable('fiscal_periods', {
   check('fiscal_periods_month_ck', sql`${t.month} between 1 and 12`),
 ]);
 
+/**
+ * Viti i mbyllur: rezultati (të hyrat − shpenzimet) kalon në 3200 me regjistrimin `closing` më 31.12
+ * dhe të 12 muajt mbyllen. Rihapja bën storno dhe e fshin rreshtin.
+ */
+export const fiscalYears = pgTable('fiscal_years', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  year: integer('year').notNull(),
+  /** Mungon kur viti nuk kishte të hyra apo shpenzime */
+  closingEntryId: uuid('closing_entry_id').references((): AnyPgColumn => journalEntries.id),
+  result: numeric('result', { precision: 18, scale: 2 }).notNull(),
+  closedAt: timestamp('closed_at', { withTimezone: true }).notNull().defaultNow(),
+  closedBy: uuid('closed_by').notNull().references(() => users.id),
+}, (t) => [uniqueIndex('fiscal_years_uq').on(t.businessId, t.year)]);
+
 export const journalEntries = pgTable('journal_entries', {
   id: uuid('id').primaryKey().defaultRandom(),
   businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
@@ -163,3 +180,806 @@ export const auditLog = pgTable('audit_log', {
   data: jsonb('data'),
   at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('audit_log_business_idx').on(t.businessId, t.at)]);
+
+// ---------- Faturat (shitje dhe blerje) ----------
+
+export const invoiceKind = pgEnum('invoice_kind', ['sales', 'purchase']);
+export const invoiceStatus = pgEnum('invoice_status', ['draft', 'issued', 'cancelled']);
+
+/** Klientët dhe furnitorët e një biznesi. */
+export const partners = pgTable('partners', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  nui: text('nui'),
+  vatNumber: text('vat_number'),
+  address: text('address'),
+  city: text('city'),
+  email: text('email'),
+  phone: text('phone'),
+  isCustomer: boolean('is_customer').notNull().default(true),
+  isSupplier: boolean('is_supplier').notNull().default(false),
+  createdAt: createdAt(),
+}, (t) => [index('partners_business_idx').on(t.businessId, t.name)]);
+
+export const invoices = pgTable('invoices', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  kind: invoiceKind('kind').notNull(),
+  status: invoiceStatus('status').notNull().default('draft'),
+  /**
+   * Shitje: numri jepet nga baza kur fatura lëshohet (p.sh. 2026-0001).
+   * Blerje: numri i faturës së furnitorit, shkruhet nga përdoruesi.
+   */
+  number: text('number'),
+  /** Numri rendor brenda vitit, vetëm për shitjet */
+  sequence: integer('sequence'),
+  partnerId: uuid('partner_id').notNull().references(() => partners.id),
+  issueDate: date('issue_date').notNull(),
+  dueDate: date('due_date'),
+  currency: text('currency').notNull().default('EUR'),
+  notes: text('notes'),
+  subtotal: numeric('subtotal', { precision: 18, scale: 2 }).notNull().default('0'),
+  vatTotal: numeric('vat_total', { precision: 18, scale: 2 }).notNull().default('0'),
+  total: numeric('total', { precision: 18, scale: 2 }).notNull().default('0'),
+  journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
+  reversalEntryId: uuid('reversal_entry_id').references(() => journalEntries.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  issuedAt: timestamp('issued_at', { withTimezone: true }),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  /** Faturë e papaguar nga para fillimit, e hyrë me gjendjen fillestare: pa rreshta, nuk hyn në librat e TVSH-së */
+  opening: boolean('opening').notNull().default(false),
+  /** Magazina për rreshtat me artikuj */
+  warehouseId: uuid('warehouse_id').references((): AnyPgColumn => warehouses.id),
+  createdAt: createdAt(),
+}, (t) => [
+  index('invoices_list_idx').on(t.businessId, t.kind, t.issueDate),
+  // Faturat hapëse të anuluara (gjendja fillestare e rihapur) lirojnë numrin për postimin e ri.
+  uniqueIndex('invoices_sales_number_uq').on(t.businessId, t.number).where(sql`${t.kind} = 'sales' and not (${t.opening} and ${t.status} = 'cancelled')`),
+  uniqueIndex('invoices_purchase_number_uq').on(t.businessId, t.partnerId, t.number).where(sql`${t.kind} = 'purchase' and ${t.status} <> 'cancelled'`),
+  check('invoices_totals_ck', sql`${t.total} = ${t.subtotal} + ${t.vatTotal}`),
+  check('invoices_due_ck', sql`${t.dueDate} is null or ${t.dueDate} >= ${t.issueDate}`),
+]);
+
+export const invoiceLines = pgTable('invoice_lines', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  invoiceId: uuid('invoice_id').notNull().references(() => invoices.id, { onDelete: 'cascade' }),
+  lineNo: integer('line_no').notNull(),
+  description: text('description').notNull(),
+  /** Llogaria e të hyrave (shitje) ose e shpenzimit/asetit (blerje) */
+  accountId: uuid('account_id').notNull().references(() => accounts.id),
+  quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+  unit: text('unit'),
+  unitPrice: numeric('unit_price', { precision: 18, scale: 4 }).notNull(),
+  discountPercent: numeric('discount_percent', { precision: 5, scale: 2 }).notNull().default('0'),
+  vatRate: numeric('vat_rate', { precision: 5, scale: 2 }).notNull(),
+  net: numeric('net', { precision: 18, scale: 2 }).notNull(),
+  vat: numeric('vat', { precision: 18, scale: 2 }).notNull(),
+  total: numeric('total', { precision: 18, scale: 2 }).notNull(),
+  /** Artikulli i stokut (opsional): shitja nxjerr nga magazina, blerja fut në magazinë */
+  itemId: uuid('item_id').references((): AnyPgColumn => items.id),
+}, (t) => [
+  index('invoice_lines_invoice_idx').on(t.invoiceId),
+  check('invoice_lines_vat_rate_ck', sql`${t.vatRate} in (0, 8, 18)`),
+  check('invoice_lines_qty_ck', sql`${t.quantity} > 0 and ${t.unitPrice} >= 0`),
+  check('invoice_lines_discount_ck', sql`${t.discountPercent} between 0 and 100`),
+  check('invoice_lines_total_ck', sql`${t.total} = ${t.net} + ${t.vat}`),
+]);
+
+// ---------- Importi: deklaratat doganore ----------
+
+export const customsStatus = pgEnum('customs_status', ['posted', 'cancelled']);
+
+/**
+ * Deklarata doganore e importit. TVSH paguhet në doganë dhe zbritet në muajin e deklaratës.
+ * Mallin e faturon furnitori i huaj (faturë blerjeje me TVSH 0%); këtu hyjnë TVSH, dogana dhe akciza.
+ */
+export const customsDeclarations = pgTable('customs_declarations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  status: customsStatus('status').notNull().default('posted'),
+  /** Numri i deklaratës doganore (DUD) */
+  number: text('number').notNull(),
+  date: date('date').notNull(),
+  /** Fatura e furnitorit të huaj, nëse është regjistruar */
+  purchaseInvoiceId: uuid('purchase_invoice_id').references(() => invoices.id),
+  /** Vlera doganore e mallit: vetëm për informim, mallin e regjistron fatura e furnitorit */
+  customsValue: numeric('customs_value', { precision: 18, scale: 2 }).notNull().default('0'),
+  duty: numeric('duty', { precision: 18, scale: 2 }).notNull().default('0'),
+  excise: numeric('excise', { precision: 18, scale: 2 }).notNull().default('0'),
+  vatBase18: numeric('vat_base_18', { precision: 18, scale: 2 }).notNull().default('0'),
+  vat18: numeric('vat_18', { precision: 18, scale: 2 }).notNull().default('0'),
+  vatBase8: numeric('vat_base_8', { precision: 18, scale: 2 }).notNull().default('0'),
+  vat8: numeric('vat_8', { precision: 18, scale: 2 }).notNull().default('0'),
+  /** Gjithsej e paguar në doganë: dogana + akciza + TVSH */
+  total: numeric('total', { precision: 18, scale: 2 }).notNull(),
+  /** Llogaria ku hyn dogana dhe akciza (zakonisht 1300 Stoqet) */
+  costAccountId: uuid('cost_account_id').notNull().references(() => accounts.id),
+  /** Nga paguhet: banka/arka, ose 2150 Detyrimet ndaj doganës */
+  creditAccountId: uuid('credit_account_id').notNull().references(() => accounts.id),
+  notes: text('notes'),
+  journalEntryId: uuid('journal_entry_id').notNull().references(() => journalEntries.id),
+  reversalEntryId: uuid('reversal_entry_id').references(() => journalEntries.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [
+  index('customs_declarations_date_idx').on(t.businessId, t.date),
+  uniqueIndex('customs_declarations_number_uq').on(t.businessId, t.number).where(sql`${t.status} <> 'cancelled'`),
+  check('customs_declarations_amounts_ck', sql`${t.customsValue} >= 0 and ${t.duty} >= 0 and ${t.excise} >= 0 and ${t.vatBase18} >= 0 and ${t.vat18} >= 0 and ${t.vatBase8} >= 0 and ${t.vat8} >= 0`),
+  check('customs_declarations_total_ck', sql`${t.total} = ${t.duty} + ${t.excise} + ${t.vat18} + ${t.vat8} and ${t.total} > 0`),
+]);
+
+// ---------- Banka: llogaritë, ekstraktet, transaksionet, pagesat e faturave ----------
+
+export const bankTxStatus = pgEnum('bank_tx_status', ['unmatched', 'matched', 'ignored']);
+
+/** Llogari bankare e biznesit, e lidhur me një llogari analitike 11xx në planin kontabël. */
+export const bankAccounts = pgTable('bank_accounts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  iban: text('iban'),
+  currency: text('currency').notNull().default('EUR'),
+  ledgerAccountId: uuid('ledger_account_id').notNull().references(() => accounts.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('bank_accounts_ledger_uq').on(t.businessId, t.ledgerAccountId),
+  uniqueIndex('bank_accounts_iban_uq').on(t.businessId, t.iban),
+]);
+
+export const bankImports = pgTable('bank_imports', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  bankAccountId: uuid('bank_account_id').notNull().references(() => bankAccounts.id),
+  fileName: text('file_name'),
+  format: text('format').notNull(),
+  imported: integer('imported').notNull(),
+  skipped: integer('skipped').notNull(),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+});
+
+export const bankTransactions = pgTable('bank_transactions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  bankAccountId: uuid('bank_account_id').notNull().references(() => bankAccounts.id),
+  importId: uuid('import_id').notNull().references(() => bankImports.id),
+  date: date('date').notNull(),
+  /** Pozitiv: hyrje në llogari. Negativ: dalje. */
+  amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
+  description: text('description').notNull().default(''),
+  counterparty: text('counterparty'),
+  reference: text('reference'),
+  /** Gjurmë e rreshtit për të mos e importuar dy herë */
+  fingerprint: text('fingerprint').notNull(),
+  status: bankTxStatus('status').notNull().default('unmatched'),
+  journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
+  note: text('note'),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('bank_transactions_fingerprint_uq').on(t.bankAccountId, t.fingerprint),
+  index('bank_transactions_list_idx').on(t.businessId, t.bankAccountId, t.date),
+  check('bank_transactions_amount_ck', sql`${t.amount} <> 0`),
+]);
+
+/** Pjesa e një transaksioni bankar që paguan një faturë (pagesë e pjesshme ose disa fatura me një pagesë). */
+export const invoicePayments = pgTable('invoice_payments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  invoiceId: uuid('invoice_id').notNull().references(() => invoices.id),
+  /** Pagesa vjen ose nga banka, ose nga arka (saktësisht njëra) */
+  bankTransactionId: uuid('bank_transaction_id').references(() => bankTransactions.id, { onDelete: 'cascade' }),
+  cashDocumentId: uuid('cash_document_id').references((): AnyPgColumn => cashDocuments.id),
+  /** Ose nga nota e kreditit që ul borxhin e faturës origjinale (kompensim) */
+  creditNoteId: uuid('credit_note_id').references((): AnyPgColumn => creditNotes.id),
+  amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
+  date: date('date').notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  index('invoice_payments_invoice_idx').on(t.invoiceId),
+  index('invoice_payments_tx_idx').on(t.bankTransactionId),
+  index('invoice_payments_cash_idx').on(t.cashDocumentId),
+  check('invoice_payments_amount_ck', sql`${t.amount} > 0`),
+  check('invoice_payments_source_ck', sql`num_nonnulls(${t.bankTransactionId}, ${t.cashDocumentId}, ${t.creditNoteId}) = 1`),
+  uniqueIndex('invoice_payments_credit_note_uq').on(t.creditNoteId),
+]);
+
+export const creditNoteStatus = pgEnum('credit_note_status', ['issued', 'cancelled']);
+
+/**
+ * Nota e kreditit (kthim malli ose zbritje pas faturës) për një faturë shitjeje të lëshuar.
+ * Ul shitjen dhe TVSH-në e daljes në muajin e lëshimit të notës. Shuma ul borxhin e faturës (`applied`);
+ * pjesa që e kalon borxhin e mbetur (fatura ishte paguar) i kthehet klientit (`refund`, llogaria 2120).
+ */
+export const creditNotes = pgTable('credit_notes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  status: creditNoteStatus('status').notNull().default('issued'),
+  /** Shitje: nota jonë për blerësin. Blerje: nota e furnitorit për ne. Njëlloj si fatura origjinale. */
+  kind: invoiceKind('kind').notNull().default('sales'),
+  /** Shitje: NK-2026-0001 (seri e veçantë, pa boshllëqe brenda vitit). Blerje: numri i dokumentit të furnitorit. */
+  number: text('number').notNull(),
+  sequence: integer('sequence'),
+  invoiceId: uuid('invoice_id').notNull().references(() => invoices.id),
+  partnerId: uuid('partner_id').notNull().references(() => partners.id),
+  issueDate: date('issue_date').notNull(),
+  reason: text('reason').notNull(),
+  /** Malli kthehet në magazinë (përndryshe vetëm zbritje çmimi) */
+  returnGoods: boolean('return_goods').notNull().default(false),
+  warehouseId: uuid('warehouse_id').references((): AnyPgColumn => warehouses.id),
+  subtotal: numeric('subtotal', { precision: 18, scale: 2 }).notNull(),
+  vatTotal: numeric('vat_total', { precision: 18, scale: 2 }).notNull(),
+  total: numeric('total', { precision: 18, scale: 2 }).notNull(),
+  applied: numeric('applied', { precision: 18, scale: 2 }).notNull(),
+  refund: numeric('refund', { precision: 18, scale: 2 }).notNull(),
+  journalEntryId: uuid('journal_entry_id').notNull().references(() => journalEntries.id),
+  reversalEntryId: uuid('reversal_entry_id').references(() => journalEntries.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('credit_notes_number_uq').on(t.businessId, t.number).where(sql`${t.kind} = 'sales'`),
+  uniqueIndex('credit_notes_purchase_number_uq').on(t.businessId, t.partnerId, t.number).where(sql`${t.kind} = 'purchase' and ${t.status} <> 'cancelled'`),
+  index('credit_notes_invoice_idx').on(t.invoiceId),
+  index('credit_notes_list_idx').on(t.businessId, t.issueDate),
+  check('credit_notes_totals_ck', sql`${t.total} = ${t.subtotal} + ${t.vatTotal} and ${t.total} > 0`),
+  check('credit_notes_split_ck', sql`${t.applied} >= 0 and ${t.refund} >= 0 and ${t.applied} + ${t.refund} = ${t.total}`),
+]);
+
+export const creditNoteLines = pgTable('credit_note_lines', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  creditNoteId: uuid('credit_note_id').notNull().references(() => creditNotes.id),
+  /** Rreshti i faturës origjinale: llogaria, TVSH, artikulli dhe zbritja merren prej tij */
+  invoiceLineId: uuid('invoice_line_id').notNull().references(() => invoiceLines.id),
+  lineNo: integer('line_no').notNull(),
+  description: text('description').notNull(),
+  accountId: uuid('account_id').notNull().references(() => accounts.id),
+  itemId: uuid('item_id').references((): AnyPgColumn => items.id),
+  quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+  unitPrice: numeric('unit_price', { precision: 18, scale: 4 }).notNull(),
+  discountPercent: numeric('discount_percent', { precision: 5, scale: 2 }).notNull(),
+  vatRate: numeric('vat_rate', { precision: 5, scale: 2 }).notNull(),
+  net: numeric('net', { precision: 18, scale: 2 }).notNull(),
+  vat: numeric('vat', { precision: 18, scale: 2 }).notNull(),
+  total: numeric('total', { precision: 18, scale: 2 }).notNull(),
+}, (t) => [
+  index('credit_note_lines_note_idx').on(t.creditNoteId),
+  index('credit_note_lines_invoice_line_idx').on(t.invoiceLineId),
+  check('credit_note_lines_amounts_ck', sql`${t.quantity} > 0 and ${t.net} > 0 and ${t.total} = ${t.net} + ${t.vat}`),
+]);
+
+export const openingStatus = pgEnum('opening_status', ['draft', 'posted']);
+
+/**
+ * Gjendja fillestare e biznesit kur fillon të punojë në Kontabilist: saldot e llogarive dhe faturat e papaguara.
+ * Si draft ruhet këtu (jsonb); postimi krijon regjistrimin kontabël dhe faturat hapëse.
+ */
+export const openingBalances = pgTable('opening_balances', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  date: date('date').notNull(),
+  status: openingStatus('status').notNull().default('draft'),
+  /** [{ accountId, debit, credit }] pa 1200 dhe 2100, që dalin nga faturat */
+  lines: jsonb('lines').notNull().default(sql`'[]'::jsonb`),
+  /** [{ kind, partnerId, number, issueDate, dueDate, amount }] */
+  invoices: jsonb('invoices').notNull().default(sql`'[]'::jsonb`),
+  journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
+  updatedBy: uuid('updated_by').notNull().references(() => users.id),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('opening_balances_business_uq').on(t.businessId),
+]);
+
+/** Arka: e para lidhet me 1100, të tjerat me 1101–1109. */
+export const cashRegisters = pgTable('cash_registers', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  ledgerAccountId: uuid('ledger_account_id').notNull().references(() => accounts.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('cash_registers_ledger_uq').on(t.ledgerAccountId),
+]);
+
+export const cashDocKind = pgEnum('cash_doc_kind', ['receipt', 'payment']);
+export const cashDocStatus = pgEnum('cash_doc_status', ['posted', 'cancelled']);
+
+/** Mandat arkëtimi (MA) ose mandat pagese (MP): postohet menjëherë, anulohet me storno. */
+export const cashDocuments = pgTable('cash_documents', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  cashRegisterId: uuid('cash_register_id').notNull().references(() => cashRegisters.id),
+  kind: cashDocKind('kind').notNull(),
+  status: cashDocStatus('status').notNull().default('posted'),
+  /** MA-2026-0001 / MP-2026-0001, i dhënë nga baza për çdo arkë */
+  number: text('number'),
+  sequence: integer('sequence'),
+  date: date('date').notNull(),
+  partnerId: uuid('partner_id').references(() => partners.id),
+  /** Kush i dorëzoi / mori paratë */
+  person: text('person'),
+  description: text('description').notNull(),
+  amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
+  journalEntryId: uuid('journal_entry_id').notNull().references(() => journalEntries.id),
+  reversalEntryId: uuid('reversal_entry_id').references(() => journalEntries.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('cash_documents_number_uq').on(t.cashRegisterId, t.number),
+  index('cash_documents_list_idx').on(t.businessId, t.cashRegisterId, t.date),
+  check('cash_documents_amount_ck', sql`${t.amount} > 0`),
+]);
+
+// ---------- Fiskalizimi (SEF): pajisjet dhe kuponët fiskalë ----------
+
+/** simulation: pa lidhje me ATK (demo dhe teste); test: fiskalizimi-test.atk-ks.org; production: fiskalizimi.atk-ks.org */
+export const fiscalEnv = pgEnum('fiscal_env', ['simulation', 'test', 'production']);
+export const fiscalCouponType = pgEnum('fiscal_coupon_type', ['sale', 'cancel', 'return']);
+/** pending: i nënshkruar, pret dërgimin (p.sh. pa internet); sent: ATK e pranoi; rejected: ATK e refuzoi */
+export const fiscalCouponStatus = pgEnum('fiscal_coupon_status', ['pending', 'sent', 'rejected']);
+
+export const fiscalSettings = pgTable('fiscal_settings', {
+  businessId: uuid('business_id').primaryKey().references(() => businesses.id, { onDelete: 'cascade' }),
+  environment: fiscalEnv('environment').notNull().default('simulation'),
+  /** Numri i fiskalizimit nga EDI */
+  fiscalizationNo: text('fiscalization_no'),
+  /** ID e aplikacionit që jep ATK pas certifikimit të SEF-it */
+  applicationId: bigint('application_id', { mode: 'bigint' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Pika e shitjes (POS): çdo pajisje ka çelësin dhe certifikatën e vet nga ATK. */
+export const fiscalDevices = pgTable('fiscal_devices', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  environment: fiscalEnv('environment').notNull(),
+  branchId: integer('branch_id').notNull(),
+  posId: integer('pos_id').notNull(),
+  location: text('location').notNull(),
+  /** Paratë në dorë hyjnë në këtë arkë */
+  cashRegisterId: uuid('cash_register_id').notNull().references(() => cashRegisters.id),
+  /** Llogaria e të hyrave për shitjet me kupon */
+  revenueAccountId: uuid('revenue_account_id').notNull().references(() => accounts.id),
+  active: boolean('active').notNull().default(true),
+  privateKeyEnc: text('private_key_enc').notNull(),
+  publicKeyPem: text('public_key_pem').notNull(),
+  certificatePem: text('certificate_pem'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('fiscal_devices_pos_uq').on(t.businessId, t.environment, t.branchId, t.posId).where(sql`${t.active}`),
+  check('fiscal_devices_ids_ck', sql`${t.branchId} > 0 and ${t.posId} > 0`),
+]);
+
+export const fiscalCoupons = pgTable('fiscal_coupons', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  deviceId: uuid('device_id').notNull().references(() => fiscalDevices.id),
+  /** CouponId i ATK: unik për biznesin dhe mjedisin, me radhë */
+  couponNo: bigint('coupon_no', { mode: 'number' }).notNull(),
+  type: fiscalCouponType('type').notNull(),
+  /** Kuponi i anulimit tregon kuponin origjinal */
+  referenceId: uuid('reference_id').references((): AnyPgColumn => fiscalCoupons.id),
+  environment: fiscalEnv('environment').notNull(),
+  verificationNo: text('verification_no').notNull(),
+  issuedAt: timestamp('issued_at', { withTimezone: true }).notNull(),
+  /** Data në Kosovë (Europe/Belgrade): për librin kryesor dhe librin e shitjeve */
+  date: date('date').notNull(),
+  operator: text('operator').notNull(),
+  total: numeric('total', { precision: 18, scale: 2 }).notNull(),
+  totalTax: numeric('total_tax', { precision: 18, scale: 2 }).notNull(),
+  totalNoTax: numeric('total_no_tax', { precision: 18, scale: 2 }).notNull(),
+  /** Zbritja gjithsej (shuma e zbritjeve të rreshtave), te ATK si TotalDiscount */
+  totalDiscount: numeric('total_discount', { precision: 18, scale: 2 }).notNull().default('0'),
+  /** [{ tax, letter, gross, net, vat }] në cent */
+  taxGroups: jsonb('tax_groups').notNull(),
+  /** [{ kind, amount }] */
+  payments: jsonb('payments').notNull(),
+  /** Protobuf PosCoupon në Base64 dhe nënshkrimi i tij: saktësisht çfarë dërgohet te ATK */
+  detailsB64: text('details_b64').notNull(),
+  signature: text('signature').notNull(),
+  /** Teksti i kodit QR: CitizenCoupon në Base64 | nënshkrimi */
+  qrCode: text('qr_code').notNull(),
+  status: fiscalCouponStatus('status').notNull().default('pending'),
+  transactionNo: text('transaction_no'),
+  attempts: integer('attempts').notNull().default(0),
+  lastError: text('last_error'),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  journalEntryId: uuid('journal_entry_id').notNull().references(() => journalEntries.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('fiscal_coupons_no_uq').on(t.businessId, t.environment, t.couponNo),
+  uniqueIndex('fiscal_coupons_cancel_uq').on(t.referenceId).where(sql`${t.type} = 'cancel'`),
+  index('fiscal_coupons_reference_idx').on(t.referenceId),
+  index('fiscal_coupons_list_idx').on(t.businessId, t.date),
+  index('fiscal_coupons_pending_idx').on(t.businessId, t.status),
+  check('fiscal_coupons_ref_ck', sql`(${t.type}::text in ('cancel', 'return')) = (${t.referenceId} is not null)`),
+  check('fiscal_coupons_totals_ck', sql`${t.total} = ${t.totalTax} + ${t.totalNoTax} and ${t.total} > 0`),
+  check('fiscal_coupons_discount_ck', sql`${t.totalDiscount} >= 0`),
+]);
+
+export const fiscalCouponItems = pgTable('fiscal_coupon_items', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  couponId: uuid('coupon_id').notNull().references(() => fiscalCoupons.id),
+  lineNo: integer('line_no').notNull(),
+  name: text('name').notNull(),
+  unit: text('unit').notNull(),
+  quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+  /** Çmimi për njësi me TVSH, në €0.0001 si te ATK */
+  unitPrice: numeric('unit_price', { precision: 18, scale: 4 }).notNull(),
+  total: numeric('total', { precision: 18, scale: 2 }).notNull(),
+  /** exempt | 0 | 8 | 18 */
+  tax: text('tax').notNull(),
+  itemId: uuid('item_id').references((): AnyPgColumn => items.id),
+  /** Zbritja në rresht: përqindja dhe shuma (vlera = sasia × çmimi − zbritja) */
+  discountPercent: numeric('discount_percent', { precision: 5, scale: 2 }).notNull().default('0'),
+  discount: numeric('discount', { precision: 18, scale: 2 }).notNull().default('0'),
+  /** Te kuponi i kthimit: rreshti i kuponit të shitjes që kthehet */
+  sourceItemId: uuid('source_item_id').references((): AnyPgColumn => fiscalCouponItems.id),
+}, (t) => [
+  index('fiscal_coupon_items_coupon_idx').on(t.couponId),
+  index('fiscal_coupon_items_source_idx').on(t.sourceItemId),
+  check('fiscal_coupon_items_tax_ck', sql`${t.tax} in ('exempt', '0', '8', '18')`),
+  check('fiscal_coupon_items_qty_ck', sql`${t.quantity} > 0 and ${t.unitPrice} >= 0 and ${t.total} > 0`),
+  check('fiscal_coupon_items_discount_ck', sql`${t.discountPercent} >= 0 and ${t.discountPercent} < 100 and ${t.discount} >= 0`),
+]);
+
+// ---------- Pagat ----------
+
+/** Punonjësi. Numri personal (10 shifra) është unik në biznes; punonjësi me paga nuk fshihet, por largohet me datë. */
+export const employees = pgTable('employees', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  firstName: text('first_name').notNull(),
+  lastName: text('last_name').notNull(),
+  personalNo: text('personal_no').notNull(),
+  position: text('position'),
+  startDate: date('start_date').notNull(),
+  endDate: date('end_date'),
+  /** Punëdhënësi primar: shkallët 0/8/10%; sekondar: 10% e sheshtë */
+  primaryEmployer: boolean('primary_employer').notNull().default(true),
+  grossSalary: numeric('gross_salary', { precision: 18, scale: 2 }).notNull(),
+  iban: text('iban'),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('employees_personal_no_uq').on(t.businessId, t.personalNo),
+  check('employees_personal_no_ck', sql`${t.personalNo} ~ '^[0-9]{10}$'`),
+  check('employees_gross_ck', sql`${t.grossSalary} >= 0`),
+  check('employees_dates_ck', sql`${t.endDate} is null or ${t.endDate} >= ${t.startDate}`),
+]);
+
+export const payrollStatus = pgEnum('payroll_status', ['posted', 'cancelled']);
+
+/** Listëpagesa mujore: postohet menjëherë (regjistrimi në ditën e fundit të muajit), anulohet me storno. */
+export const payrollRuns = pgTable('payroll_runs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  year: integer('year').notNull(),
+  month: integer('month').notNull(),
+  payDate: date('pay_date').notNull(),
+  status: payrollStatus('status').notNull().default('posted'),
+  /** Rregullat tatimore të zbatuara (data e fillimit të tyre) */
+  rulesFrom: date('rules_from').notNull(),
+  employeeCount: integer('employee_count').notNull(),
+  gross: numeric('gross', { precision: 18, scale: 2 }).notNull(),
+  pensionEmployee: numeric('pension_employee', { precision: 18, scale: 2 }).notNull(),
+  pensionEmployer: numeric('pension_employer', { precision: 18, scale: 2 }).notNull(),
+  tax: numeric('tax', { precision: 18, scale: 2 }).notNull(),
+  net: numeric('net', { precision: 18, scale: 2 }).notNull(),
+  journalEntryId: uuid('journal_entry_id').notNull().references(() => journalEntries.id),
+  reversalEntryId: uuid('reversal_entry_id').references(() => journalEntries.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('payroll_runs_month_uq').on(t.businessId, t.year, t.month).where(sql`${t.status} = 'posted'`),
+  check('payroll_runs_month_ck', sql`${t.month} between 1 and 12`),
+  check('payroll_runs_totals_ck', sql`${t.net} = ${t.gross} - ${t.pensionEmployee} - ${t.tax} and ${t.net} >= 0 and ${t.pensionEmployer} >= 0`),
+]);
+
+export const payrollLines = pgTable('payroll_lines', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  runId: uuid('run_id').notNull().references(() => payrollRuns.id),
+  employeeId: uuid('employee_id').notNull().references(() => employees.id),
+  lineNo: integer('line_no').notNull(),
+  /** Kopje e të dhënave të punonjësit në kohën e pagës */
+  employeeName: text('employee_name').notNull(),
+  personalNo: text('personal_no').notNull(),
+  primaryEmployer: boolean('primary_employer').notNull(),
+  gross: numeric('gross', { precision: 18, scale: 2 }).notNull(),
+  pensionEmployee: numeric('pension_employee', { precision: 18, scale: 2 }).notNull(),
+  pensionEmployer: numeric('pension_employer', { precision: 18, scale: 2 }).notNull(),
+  taxable: numeric('taxable', { precision: 18, scale: 2 }).notNull(),
+  tax: numeric('tax', { precision: 18, scale: 2 }).notNull(),
+  net: numeric('net', { precision: 18, scale: 2 }).notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('payroll_lines_employee_uq').on(t.runId, t.employeeId),
+  check('payroll_lines_math_ck', sql`${t.gross} > 0 and ${t.pensionEmployee} >= 0 and ${t.pensionEmployer} >= 0 and ${t.tax} >= 0
+    and ${t.taxable} = ${t.gross} - ${t.pensionEmployee} and ${t.net} = ${t.taxable} - ${t.tax} and ${t.net} >= 0`),
+]);
+
+// ---------- Inventari ----------
+
+export const warehouses = pgTable('warehouses', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  /** Magazina ku shkojnë shitjet nga arka fiskale dhe faturat pa magazinë të zgjedhur */
+  isDefault: boolean('is_default').notNull().default(false),
+  active: boolean('active').notNull().default(true),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('warehouses_name_uq').on(t.businessId, t.name),
+  uniqueIndex('warehouses_default_uq').on(t.businessId).where(sql`${t.isDefault}`),
+]);
+
+/** Artikulli i stokut. Çmimi i shitjes përfshin TVSH-në (si në pakicë); kosto mbahet nga lëvizjet. */
+export const items = pgTable('items', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  code: text('code').notNull(),
+  barcode: text('barcode'),
+  name: text('name').notNull(),
+  unit: text('unit').notNull().default('copë'),
+  vatRate: numeric('vat_rate', { precision: 5, scale: 2 }).notNull().default('18'),
+  salePrice: numeric('sale_price', { precision: 18, scale: 4 }).notNull().default('0'),
+  stockAccountId: uuid('stock_account_id').notNull().references(() => accounts.id),
+  revenueAccountId: uuid('revenue_account_id').notNull().references(() => accounts.id),
+  active: boolean('active').notNull().default(true),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('items_code_uq').on(t.businessId, t.code),
+  uniqueIndex('items_barcode_uq').on(t.businessId, t.barcode),
+  check('items_vat_ck', sql`${t.vatRate} in (0, 8, 18)`),
+  check('items_price_ck', sql`${t.salePrice} >= 0`),
+]);
+
+export const stockDocKind = pgEnum('stock_doc_kind', ['receipt', 'issue', 'transfer', 'count', 'sale', 'purchase', 'pos', 'sale_return', 'purchase_return', 'pos_return']);
+export const stockDocStatus = pgEnum('stock_doc_status', ['posted', 'cancelled']);
+
+/**
+ * Dokumenti i magazinës (MG-2026-0001). Hyrje, dalje, transferim dhe inventarizim bëhen me dorë;
+ * shitja, blerja dhe arka fiskale krijohen nga fatura ose kuponi. Anulohet me lëvizje të kundërta.
+ */
+export const stockDocuments = pgTable('stock_documents', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  kind: stockDocKind('kind').notNull(),
+  status: stockDocStatus('status').notNull().default('posted'),
+  number: text('number').notNull(),
+  date: date('date').notNull(),
+  warehouseId: uuid('warehouse_id').notNull().references(() => warehouses.id),
+  toWarehouseId: uuid('to_warehouse_id').references(() => warehouses.id),
+  description: text('description').notNull(),
+  /** Llogaria kundërparti për hyrje/dalje me dorë (p.sh. 3100, 5900) */
+  counterpartAccountId: uuid('counterpart_account_id').references(() => accounts.id),
+  invoiceId: uuid('invoice_id').references(() => invoices.id),
+  couponId: uuid('coupon_id').references(() => fiscalCoupons.id),
+  /** Kthimi i mallit me notë krediti (nga blerësi ose te furnitori) */
+  creditNoteId: uuid('credit_note_id').references(() => creditNotes.id),
+  journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
+  reversalEntryId: uuid('reversal_entry_id').references(() => journalEntries.id),
+  cancelDate: date('cancel_date'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('stock_documents_number_uq').on(t.businessId, t.number),
+  uniqueIndex('stock_documents_invoice_uq').on(t.invoiceId),
+  uniqueIndex('stock_documents_coupon_uq').on(t.couponId),
+  uniqueIndex('stock_documents_credit_note_uq').on(t.creditNoteId),
+  index('stock_documents_list_idx').on(t.businessId, t.date),
+  check('stock_documents_transfer_ck', sql`(${t.kind} = 'transfer') = (${t.toWarehouseId} is not null) and ${t.toWarehouseId} is distinct from ${t.warehouseId}`),
+]);
+
+/**
+ * Lëvizja: sasia dhe vlera me shenjë (+ hyrje, − dalje). Rendi i postimit (`seq`) përcakton koston mesatare;
+ * gjendja e artikullit = shuma e lëvizjeve, kështu vlera e stokut përputhet gjithmonë me llogaritë 13xx.
+ */
+export const stockMovements = pgTable('stock_movements', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  seq: bigint('seq', { mode: 'number' }).generatedAlwaysAsIdentity(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  documentId: uuid('document_id').notNull().references(() => stockDocuments.id),
+  itemId: uuid('item_id').notNull().references(() => items.id),
+  warehouseId: uuid('warehouse_id').notNull().references(() => warehouses.id),
+  date: date('date').notNull(),
+  quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+  value: numeric('value', { precision: 18, scale: 2 }).notNull(),
+  /** Lëvizje e anulimit të dokumentit */
+  reversal: boolean('reversal').notNull().default(false),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('stock_movements_seq_uq').on(t.seq),
+  index('stock_movements_item_idx').on(t.itemId, t.warehouseId, t.date),
+  index('stock_movements_doc_idx').on(t.documentId),
+  check('stock_movements_sign_ck', sql`${t.quantity} <> 0 and (${t.value} = 0 or sign(${t.value}) = sign(${t.quantity}))`),
+]);
+
+// ---------- Email-et: kujtesat për pagesë dhe njoftimet për afatet ----------
+
+/** Kujtesat automatike për faturat e papaguara: ditët pas afatit kur dërgohen. */
+export const reminderSettings = pgTable('reminder_settings', {
+  businessId: uuid('business_id').primaryKey().references(() => businesses.id, { onDelete: 'cascade' }),
+  enabled: boolean('enabled').notNull().default(false),
+  /** P.sh. {3,15,30}: kujtesa e parë 3 ditë pas afatit, e dyta pas 15, e treta pas 30 */
+  steps: integer('steps').array().notNull().default(sql`'{3,15,30}'::integer[]`),
+  /** Ku përgjigjet klienti (email-i i biznesit ose i kontabilistit) */
+  replyTo: text('reply_to'),
+  /** Teksti hyrës; mungon: teksti i paracaktuar */
+  message: text('message'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [check('reminder_settings_steps_ck', sql`cardinality(${t.steps}) between 1 and 6 and 0 < all(${t.steps}) and 366 > all(${t.steps})`)]);
+
+export const emailKind = pgEnum('email_kind', ['invoice_reminder', 'deadline_digest']);
+/** logged: pa SMTP (zhvillim), mesazhi vetëm u regjistrua */
+export const emailStatus = pgEnum('email_status', ['pending', 'sent', 'logged', 'failed']);
+
+/** Çdo email që del: përmbajtja nuk ndryshon, vetëm statusi i dërgimit. */
+export const emailOutbox = pgTable('email_outbox', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** Email-et e një biznesi (kujtesat); null për njoftimet e përdoruesit */
+  businessId: uuid('business_id').references(() => businesses.id, { onDelete: 'cascade' }),
+  /** Marrësi kur është përdorues i aplikacionit (njoftimet për afatet) */
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+  kind: emailKind('kind').notNull(),
+  to: text('to').notNull(),
+  replyTo: text('reply_to'),
+  subject: text('subject').notNull(),
+  text: text('text').notNull(),
+  html: text('html').notNull(),
+  status: emailStatus('status').notNull().default('pending'),
+  error: text('error'),
+  messageId: text('message_id'),
+  /** Kush e dërgoi me dorë; null: automatikisht */
+  createdBy: uuid('created_by').references(() => users.id),
+  /** P.sh. "digest:<përdoruesi>:<data>": i njëjti njoftim nuk dërgohet dy herë */
+  dedupeKey: text('dedupe_key'),
+  createdAt: createdAt(),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+}, (t) => [
+  index('email_outbox_business_idx').on(t.businessId, t.createdAt),
+  uniqueIndex('email_outbox_dedupe_uq').on(t.dedupeKey),
+  check('email_outbox_owner_ck', sql`${t.businessId} is not null or ${t.userId} is not null`),
+]);
+
+/** Cilat fatura u kujtuan, me cilin email dhe në cilin hap (0 = me dorë). */
+export const invoiceReminders = pgTable('invoice_reminders', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  invoiceId: uuid('invoice_id').notNull().references(() => invoices.id),
+  emailId: uuid('email_id').notNull().references(() => emailOutbox.id),
+  step: integer('step').notNull(),
+  /** Data (në Kosovë) kur u dërgua: prej saj numërohen ditët deri te kujtesa tjetër */
+  date: date('date').notNull(),
+  /** Mbetja dhe ditët e vonesës kur u dërgua */
+  remaining: numeric('remaining', { precision: 18, scale: 2 }).notNull(),
+  daysOverdue: integer('days_overdue').notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  index('invoice_reminders_invoice_idx').on(t.invoiceId),
+  uniqueIndex('invoice_reminders_step_uq').on(t.invoiceId, t.step).where(sql`${t.step} > 0`),
+  check('invoice_reminders_step_ck', sql`${t.step} >= 0`),
+]);
+
+/** Parapëlqimet e përdoruesit për njoftimet me email. */
+export const userSettings = pgTable('user_settings', {
+  userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  deadlineDigest: boolean('deadline_digest').notNull().default(true),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ---------- Ftesat për përdoruesit e biznesit ----------
+
+/**
+ * Ftesë me email për t'u bashkuar me një biznes me një rol. Lidhja mban një token të rastësishëm;
+ * në bazë ruhet vetëm hash-i i tij. Pranohet vetëm nga përdoruesi me të njëjtin email.
+ */
+export const invitations = pgTable('invitations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  email: text('email').notNull(),
+  roleKey: text('role_key').notNull().references(() => roles.key),
+  tokenHash: text('token_hash').notNull(),
+  invitedBy: uuid('invited_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+  acceptedBy: uuid('accepted_by').references(() => users.id),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+}, (t) => [
+  uniqueIndex('invitations_token_uq').on(t.tokenHash),
+  uniqueIndex('invitations_pending_uq').on(t.businessId, sql`lower(${t.email})`).where(sql`${t.acceptedAt} is null and ${t.revokedAt} is null`),
+  index('invitations_business_idx').on(t.businessId, t.createdAt),
+]);
+
+// ---------- Asetet fikse ----------
+
+export const assetStatus = pgEnum('asset_status', ['active', 'disposed']);
+
+/**
+ * Aseti fiks: amortizim linear mujor. Kosto hyn në llogarinë 16xx nga fatura e blerjes, importi ose gjendja fillestare;
+ * regjistri e ndjek atë dhe poston amortizimin (Dr 5500 / Cr 1690) dhe nxjerrjen nga përdorimi.
+ */
+export const fixedAssets = pgTable('fixed_assets', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  number: integer('number').notNull(),
+  name: text('name').notNull(),
+  accountId: uuid('account_id').notNull().references(() => accounts.id),
+  acquisitionDate: date('acquisition_date').notNull(),
+  cost: numeric('cost', { precision: 18, scale: 2 }).notNull(),
+  salvage: numeric('salvage', { precision: 18, scale: 2 }).notNull().default('0'),
+  /** Muajt e mbetur të amortizimit nga muaji i fillimit */
+  lifeMonths: integer('life_months').notNull(),
+  /** Dita e parë e muajit të parë që amortizohet */
+  depreciationStart: date('depreciation_start').notNull(),
+  /** Amortizimi i akumuluar para regjistrit (asetet e sjella me gjendjen fillestare) */
+  openingAccumulated: numeric('opening_accumulated', { precision: 18, scale: 2 }).notNull().default('0'),
+  taxCategory: text('tax_category').notNull(),
+  /** Norma vjetore e amortizimit tatimor në %, e ndryshueshme */
+  taxRate: numeric('tax_rate', { precision: 5, scale: 2 }).notNull(),
+  notes: text('notes'),
+  status: assetStatus('status').notNull().default('active'),
+  disposedAt: date('disposed_at'),
+  disposalEntryId: uuid('disposal_entry_id').references(() => journalEntries.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('fixed_assets_number_uq').on(t.businessId, t.number),
+  check('fixed_assets_amounts_ck', sql`${t.cost} > 0 and ${t.salvage} >= 0 and ${t.openingAccumulated} >= 0
+    and ${t.salvage} + ${t.openingAccumulated} <= ${t.cost}`),
+  check('fixed_assets_life_ck', sql`${t.lifeMonths} between 1 and 1200`),
+  check('fixed_assets_start_ck', sql`extract(day from ${t.depreciationStart}) = 1`),
+  check('fixed_assets_tax_rate_ck', sql`${t.taxRate} between 0 and 100`),
+  check('fixed_assets_disposal_ck', sql`(${t.status} = 'active') = (${t.disposedAt} is null and ${t.disposalEntryId} is null)`),
+]);
+
+/** Amortizimi mujor i të gjitha aseteve: një regjistrim në ditën e fundit të muajit; anulohet me storno. */
+export const depreciationRuns = pgTable('depreciation_runs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  year: integer('year').notNull(),
+  month: integer('month').notNull(),
+  status: payrollStatus('status').notNull().default('posted'),
+  total: numeric('total', { precision: 18, scale: 2 }).notNull(),
+  journalEntryId: uuid('journal_entry_id').notNull().references(() => journalEntries.id),
+  reversalEntryId: uuid('reversal_entry_id').references(() => journalEntries.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('depreciation_runs_month_uq').on(t.businessId, t.year, t.month).where(sql`${t.status} = 'posted'`),
+  check('depreciation_runs_month_ck', sql`${t.month} between 1 and 12`),
+  check('depreciation_runs_total_ck', sql`${t.total} > 0`),
+]);
+
+/** Amortizimi i një aseti për muajt [from_month, to_month]: nga një amortizim mujor ose nga nxjerrja nga përdorimi. */
+export const depreciationLines = pgTable('depreciation_lines', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  assetId: uuid('asset_id').notNull().references(() => fixedAssets.id),
+  runId: uuid('run_id').references(() => depreciationRuns.id),
+  /** Regjistrimi i nxjerrjes nga përdorimi, kur amortizimi i fundit postohet bashkë me të */
+  disposalEntryId: uuid('disposal_entry_id').references(() => journalEntries.id),
+  fromMonth: date('from_month').notNull(),
+  toMonth: date('to_month').notNull(),
+  amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  index('depreciation_lines_asset_idx').on(t.assetId),
+  uniqueIndex('depreciation_lines_run_uq').on(t.runId, t.assetId),
+  check('depreciation_lines_source_ck', sql`(${t.runId} is null) <> (${t.disposalEntryId} is null)`),
+  check('depreciation_lines_months_ck', sql`${t.fromMonth} <= ${t.toMonth} and extract(day from ${t.fromMonth}) = 1 and extract(day from ${t.toMonth}) = 1`),
+  check('depreciation_lines_amount_ck', sql`${t.amount} > 0`),
+]);

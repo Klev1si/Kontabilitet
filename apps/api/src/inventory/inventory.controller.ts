@@ -1,0 +1,95 @@
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { z } from 'zod';
+import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
+import { ZodPipe } from '../common/zod.pipe';
+import { DocumentQuery, DocumentSchema, InventoryService, ItemSchema, ItemUpdateSchema, WarehouseSchema, type DocumentInput } from './inventory.service';
+
+const WarehouseQuery = z.object({ warehouseId: z.uuid().optional() });
+const CardQuery = z.object({ from: z.iso.date(), to: z.iso.date(), warehouseId: z.uuid().optional() });
+const ValuationQuery = z.object({ date: z.iso.date(), warehouseId: z.uuid().optional() });
+const CancelSchema = z.object({ date: z.iso.date().optional() });
+
+@Controller('businesses/:businessId/inventory')
+@UseGuards(BusinessGuard)
+export class InventoryController {
+  constructor(private readonly inv: InventoryService) {}
+
+  @Get('warehouses')
+  @RequirePermission('inventory.read')
+  warehouses(@Ctx() ctx: BusinessContext) {
+    return this.inv.listWarehouses(ctx);
+  }
+
+  @Post('warehouses')
+  @RequirePermission('inventory.manage')
+  createWarehouse(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(WarehouseSchema)) body: z.infer<typeof WarehouseSchema>) {
+    return this.inv.createWarehouse(ctx, body);
+  }
+
+  @Patch('warehouses/:id')
+  @RequirePermission('inventory.manage')
+  updateWarehouse(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(WarehouseSchema.partial())) body: Partial<z.infer<typeof WarehouseSchema>>) {
+    return this.inv.updateWarehouse(ctx, id, body);
+  }
+
+  @Get('items')
+  @RequirePermission('inventory.read')
+  items(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(WarehouseQuery)) q: z.infer<typeof WarehouseQuery>) {
+    return this.inv.listItems(ctx, q.warehouseId);
+  }
+
+  @Post('items')
+  @RequirePermission('inventory.manage')
+  createItem(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(ItemSchema)) body: z.infer<typeof ItemSchema>) {
+    return this.inv.createItem(ctx, body);
+  }
+
+  @Patch('items/:id')
+  @RequirePermission('inventory.manage')
+  updateItem(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(ItemUpdateSchema)) body: z.infer<typeof ItemUpdateSchema>) {
+    return this.inv.updateItem(ctx, id, body);
+  }
+
+  @Delete('items/:id')
+  @HttpCode(204)
+  @RequirePermission('inventory.manage')
+  deleteItem(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.inv.deleteItem(ctx, id);
+  }
+
+  @Get('items/:id/card')
+  @RequirePermission('inventory.read')
+  card(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Query(new ZodPipe(CardQuery)) q: z.infer<typeof CardQuery>) {
+    return this.inv.itemCard(ctx, id, q.from, q.to, q.warehouseId);
+  }
+
+  @Get('valuation')
+  @RequirePermission('inventory.read')
+  valuation(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(ValuationQuery)) q: z.infer<typeof ValuationQuery>) {
+    return this.inv.valuation(ctx, q.date, q.warehouseId);
+  }
+
+  @Get('documents')
+  @RequirePermission('inventory.read')
+  documents(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(DocumentQuery)) q: z.infer<typeof DocumentQuery>) {
+    return this.inv.listDocuments(ctx, q);
+  }
+
+  @Post('documents')
+  @RequirePermission('inventory.manage')
+  createDocument(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(DocumentSchema)) body: DocumentInput) {
+    return this.inv.createDocument(ctx, body);
+  }
+
+  @Get('documents/:id')
+  @RequirePermission('inventory.read')
+  document(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.inv.getDocument(ctx, id);
+  }
+
+  @Post('documents/:id/cancel')
+  @RequirePermission('inventory.manage')
+  cancel(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(CancelSchema)) body: z.infer<typeof CancelSchema>) {
+    return this.inv.cancelDocument(ctx, id, body.date);
+  }
+}
