@@ -10,6 +10,7 @@ import { fmtDate } from '@/lib/dashboard';
 import { period } from '@/lib/payroll';
 import { lifeLabel, monthLabel, monthRange, type AssetRegister, type RunPreview, type RunSummary, type TaxReport } from '@/lib/assets';
 import { AssetForm } from './asset-form';
+import { ExportButtons } from '@/components/export-buttons';
 
 const prevMonth = () => {
   const d = new Date();
@@ -54,7 +55,10 @@ function Register({ businessId, data, canManage }: { businessId: string; data?: 
         <AssetForm businessId={businessId} onCancel={() => setCreating(false)} onSaved={(a) => router.push(`/b/${businessId}/assets/${a.id}`)} />
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {canManage ? <button className="btn" onClick={() => setCreating(true)}>Shto aset</button> : <span />}
+          <div className="flex flex-wrap gap-2">
+            {canManage && <button className="btn" onClick={() => setCreating(true)}>Shto aset</button>}
+            {data.assets.length > 0 && <ExportButtons path="assets" />}
+          </div>
           {disposedCount > 0 && (
             <label className="flex items-center gap-2 text-sm text-slate-600">
               <input type="checkbox" checked={showDisposed} onChange={(e) => setShowDisposed(e.target.checked)} /> Shfaq edhe të nxjerrat nga përdorimi ({disposedCount})
@@ -234,7 +238,7 @@ function Tax({ businessId }: { businessId: string }) {
             {Array.from({ length: 6 }, (_, i) => new Date().getFullYear() - i).map((y) => <option key={y}>{y}</option>)}
           </select>
         </div>
-        <button className="btn-secondary" onClick={() => window.print()}>Printo</button>
+        <ExportButtons path={`assets/tax?year=${year}`} />
       </div>
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">

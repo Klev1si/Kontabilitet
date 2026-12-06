@@ -30,6 +30,7 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Kujtesat me email: klientëve për faturat e papaguara (automatike sipas hapave ose me dorë) dhe njoftimet për afatet
 - Inventari: artikujt, magazinat, kosto mesatare, hyrje/dalje/transferim/inventarizim, lidhja me faturat dhe kuponët
 - Asetet fikse: regjistri, amortizimi linear mujor, nxjerrja nga përdorimi, amortizimi tatimor sipas kategorive
+- Eksporti i raporteve në Excel (.xlsx) dhe PDF
 
 ### Faturat dhe libri kryesor
 
@@ -322,6 +323,18 @@ që nuk përputhet me rreshtat.
 
 Ende jo: metoda degresive, rivlerësimi, amortizimi tatimor me grupe (pool), lidhja automatike me rreshtin e faturës.
 
+### Eksporti në Excel dhe PDF
+
+Butonat **Excel** dhe **PDF** janë te bilanci provues, pasqyra e të ardhurave, bilanci i gjendjes, kartela e llogarisë
+dhe e partnerit, mosha e borxheve, TVSH-ja e muajit (përmbledhja dhe të dy librat), regjistri i aseteve dhe amortizimi tatimor.
+Shkarkohet raporti me filtrat që janë në ekran: `GET /businesses/:id/exports/<raporti>?format=xlsx|pdf&…`.
+
+- **Excel**: shumat janë numra të vërtetë (me format `#,##0.00`) dhe datat janë data, që të mblidhen dhe filtrohen;
+  koka e tabelës mbetet e ngrirë; TVSH-ja ka një fletë për përmbledhjen dhe secilin libër.
+- **PDF**: A4 (i shtrirë për tabelat e gjera), me biznesin, NUI-n dhe periudhën lart, kokën e tabelës në çdo faqe,
+  dhe datën e gjenerimit e "Faqja x nga y" poshtë.
+- Lejet janë të njëjta me raportin në ekran (`reports.read`, për asetet `assets.read`).
+
 ## Si ta nisësh lokalisht
 
 Kërkesat: Node.js 22+, pnpm 10+, Docker (ose PostgreSQL 16 lokal).
@@ -375,7 +388,8 @@ anulimet, gjendja e barazuar me 13xx, rregullat e bazës, lejet) dhe panelin (sh
 afatet e TVSH-së dhe pagave, detyrat, paneli i zyrës, pjesët sipas rolit) dhe kujtesat me email (hapat, grupimi sipas klientit,
 ditët e qetësisë, kujtesa me dorë, SMTP i vërtetë dhe dështimi, rregullat e bazës, njoftimet për afatet) dhe asetet fikse
 (plani linear dhe rrumbullakimi, kapja e muajve, një amortizim për muaj, anulimi i të fundit, nxjerrja nga përdorimi,
-amortizimi tatimor, barazimi me 16xx/1690, rregullat e bazës, lejet).
+amortizimi tatimor, barazimi me 16xx/1690, rregullat e bazës, lejet) dhe eksportin (Excel me numra dhe data të vërteta,
+disa fletë, PDF për çdo raport, emrat e skedarëve, lejet).
 
 ## Shënime
 

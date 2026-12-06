@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { ExportButtons } from '@/components/export-buttons';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api, eur } from '@/lib/api';
@@ -28,7 +29,7 @@ export default function TrialBalancePage() {
       <Link className="text-sm text-slate-600 hover:underline print:hidden" href={`/b/${businessId}/reports`}>← Raportet</Link>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <h1 className="text-2xl font-semibold">Bilanci provues</h1>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap items-end gap-3">
           <div>
             <label className="label" htmlFor="from">Nga</label>
             <input className="input" id="from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -37,6 +38,7 @@ export default function TrialBalancePage() {
             <label className="label" htmlFor="to">Deri</label>
             <input className="input" id="to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
           </div>
+          <ExportButtons path={`trial-balance?from=${from}&to=${to}`} />
         </div>
       </div>
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}

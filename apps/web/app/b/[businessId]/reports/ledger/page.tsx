@@ -34,6 +34,7 @@ function Ledger() {
 
   return (
     <ReportShell
+      exportPath={q.account ? `accounts/${q.account}/ledger?from=${q.from}&to=${q.to}` : null}
       title={r ? `Kartela e llogarisë ${r.account.code} · ${r.account.name}` : 'Kartela e llogarisë'}
       period={`Periudha ${dmy(q.from)} – ${dmy(q.to)}`}
       controls={<>

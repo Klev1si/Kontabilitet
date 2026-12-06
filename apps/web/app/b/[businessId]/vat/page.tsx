@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { ExportButtons } from '@/components/export-buttons';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api, eur } from '@/lib/api';
@@ -79,6 +80,7 @@ export default function VatPage() {
           <input className="input w-24" type="number" value={sel?.year ?? ''} aria-label="Viti"
             onChange={(e) => e.target.value.length === 4 && setSel((x) => x && { ...x, year: Number(e.target.value) })} />
           <button className="btn-secondary px-3" onClick={() => shift(1)} aria-label="Muaji pasues">→</button>
+          <ExportButtons className="ml-2" path={sel ? `vat?year=${sel.year}&month=${sel.month}` : null} />
         </div>
       </div>
 

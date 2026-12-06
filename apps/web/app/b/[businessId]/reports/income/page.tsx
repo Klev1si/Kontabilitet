@@ -32,6 +32,7 @@ function Income() {
   return (
     <ReportShell
       title="Pasqyra e të ardhurave"
+      exportPath={`income-statement?from=${q.from}&to=${q.to}&compare=${compare ? 1 : 0}`}
       period={`Periudha ${dmy(q.from)} – ${dmy(q.to)}`}
       controls={<>
         <DateField id="from" label="Nga" value={q.from} onChange={(from) => setQ({ from })} />

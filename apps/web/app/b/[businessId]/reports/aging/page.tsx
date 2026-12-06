@@ -25,6 +25,7 @@ function AgingReport() {
 
   return (
     <ReportShell
+      exportPath={`aging?kind=${sales ? 'sales' : 'purchase'}&date=${q.date}`}
       title={sales ? 'Mosha e borxheve · klientët' : 'Mosha e borxheve · furnitorët'}
       period={`Faturat e papaguara më ${dmy(q.date)}, sipas ditëve pas afatit të pagesës`}
       controls={<>

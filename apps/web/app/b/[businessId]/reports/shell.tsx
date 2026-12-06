@@ -4,16 +4,22 @@ import Link from 'next/link';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback } from 'react';
 import { useBusiness } from '@/components/business-context';
+import { ExportButtons } from '@/components/export-buttons';
 
-/** Kokë e përbashkët e raporteve: titulli, biznesi dhe periudha (edhe në printim), filtrat dhe butoni i printimit. */
-export function ReportShell({ title, period, controls, children }: { title: string; period?: string; controls?: React.ReactNode; children: React.ReactNode }) {
+/** Kokë e përbashkët e raporteve: titulli, biznesi dhe periudha (edhe në printim), filtrat, shkarkimi Excel/PDF dhe printimi. */
+export function ReportShell({ title, period, controls, exportPath, children }: {
+  title: string; period?: string; controls?: React.ReactNode; /** raporti për Excel/PDF, p.sh. "aging?kind=sales&date=…" */ exportPath?: string | null; children: React.ReactNode;
+}) {
   const { businessId } = useParams<{ businessId: string }>();
   const business = useBusiness();
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between print:hidden">
         <Link className="text-sm text-slate-600 hover:underline" href={`/b/${businessId}/reports`}>← Raportet</Link>
-        <button className="btn-secondary" onClick={() => window.print()}>Printo / PDF</button>
+        <div className="flex gap-2">
+          <ExportButtons path={exportPath ?? null} />
+          <button className="btn-secondary" onClick={() => window.print()}>Printo</button>
+        </div>
       </div>
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>

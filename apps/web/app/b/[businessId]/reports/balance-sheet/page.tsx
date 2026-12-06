@@ -35,7 +35,7 @@ function Sheet() {
   );
 
   return (
-    <ReportShell title="Bilanci i gjendjes" period={`Më ${dmy(q.date)}`} controls={<DateField id="date" label="Në datën" value={q.date} onChange={(date) => setQ({ date })} />}>
+    <ReportShell title="Bilanci i gjendjes" exportPath={`balance-sheet?date=${q.date}`} period={`Më ${dmy(q.date)}`} controls={<DateField id="date" label="Në datën" value={q.date} onChange={(date) => setQ({ date })} />}>
       <ErrorBox error={error} />
       {r && !r.balanced && (
         <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-800">

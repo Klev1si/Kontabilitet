@@ -37,6 +37,7 @@ function Statement() {
 
   return (
     <ReportShell
+      exportPath={q.partner ? `partners/${q.partner}/statement?kind=${kind}&from=${q.from}&to=${q.to}` : null}
       title={r ? `Kartela e ${sales ? 'klientit' : 'furnitorit'}: ${r.partner.name}` : 'Kartela e partnerit'}
       period={`Periudha ${dmy(q.from)} – ${dmy(q.to)}${r?.partner.nui ? ` · NUI ${r.partner.nui}` : ''}`}
       controls={<>
