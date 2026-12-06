@@ -192,6 +192,14 @@ class Biz {
       if (d) this.tx({ date: d, text: 'Tarifë mirëmbajtjeje e llogarisë', party: '', amount: -3.5, match: { lines: [{ accountId: this.acc['5600'], amount: '3.50' }] } });
     }
   }
+  /** Amortizimi mujor deri në muajin e dhënë (muajt pa asgjë për të amortizuar kapërcehen). */
+  async depreciate(until: number) {
+    for (const m of months) {
+      if (m > until) break;
+      const p = await this.api.post(this.p('/assets/depreciation/preview'), { year: Y, month: m });
+      if (p.lines.length) await this.api.post(this.p('/assets/depreciation'), { year: Y, month: m });
+    }
+  }
   async closePeriods(until: number) {
     for (const m of months) if (m <= until) await this.api.post(this.p(`/periods/${Y}/${m}/close`));
   }
@@ -392,6 +400,8 @@ async function market(api: Api, firmId: string) {
     await api.post(b.p('/customs'), { number: `DUD-${Y}-${int(10000, 99999)}`, date: dudDate, purchaseInvoiceId: inv.id, customsValue: '3200', duty: money(duty), excise: '0', vatBase18: money(3200 + duty), vat18: money(vat), vatBase8: '0', vat8: '0', costAccountId: b.acc['1600'], creditAccountId: b.acc['2150'] });
     b.tx({ date: addDays(dudDate, 1), text: 'Dogana dhe TVSH në import', party: 'Dogana e Kosovës', amount: -r2(duty + vat), match: { lines: [{ accountId: b.acc['2150'], amount: money(duty + vat) }] } });
     b.payInvoiceByBank(inv, addDays(impDate, 28), 3200, 'Macchine Caffè Adriatica Srl', false);
+    // Kosto e asetit = vlera + dogana (TVSH-ja e importit zbritet)
+    await api.post(b.p('/assets'), { name: 'Makinë kafeje profesionale me dy grupe', accountId: b.acc['1600'], acquisitionDate: dudDate, cost: money(3200 + duty), lifeMonths: 60, taxCategory: 'machinery', notes: `Import nga Italia, fatura MCA-2026-311` });
   }
 
   // Numërimi i magazinës në fund të muajit të kaluar: pak mungesa
@@ -443,6 +453,7 @@ async function market(api: Api, firmId: string) {
   await b.invoice({ kind: 'sales', partnerId: cust[2].id, issueDate: TODAY, dueDate: addDays(TODAY, 15), warehouseId: main, lines: [{ description: item.K001.name, accountId: b.acc['4100'], itemId: item.K001.id, quantity: 2, unitPrice: 11.5, vatRate: 18 }] }, false);
   await b.invoice({ kind: 'purchase', partnerId: sup.clean, number: `HP-${Y}-DRAFT`, issueDate: TODAY, lines: [{ description: 'Qese plastike', accountId: b.acc['5900'], quantity: 500, unitPrice: 0.04, vatRate: 18 }] }, false);
 
+  await b.depreciate(CUR_MONTH - 1);
   await api.put(b.p('/reminders/settings'), { enabled: true, steps: [3, 15, 30], replyTo: 'financa@market-dardania.test', message: '' });
   const rem = await api.post(b.p('/reminders/run'), { date: TODAY });
   await b.closePeriods(CUR_MONTH - 2);
@@ -456,8 +467,11 @@ async function studio(api: Api, firmId: string) {
   await b.load();
   b.bankId = (await api.post(b.p('/bank/accounts'), { name: 'Llogaria e biznesit', iban: 'XK051301001234567891' })).id;
   b.cashId = (await api.post(b.p('/cash/registers'), { name: 'Arka e zyrës' })).id;
-  await api.put(b.p('/opening'), { date: `${Y}-01-01`, lines: [{ accountId: b.acc['1110'], debit: '9200' }, { accountId: b.acc['1100'], debit: '300' }, { accountId: b.acc['1600'], debit: '4800' }, { accountId: b.acc['3100'], credit: '5000' }, { accountId: b.acc['3200'], credit: '9300' }] });
+  await api.put(b.p('/opening'), { date: `${Y}-01-01`, lines: [{ accountId: b.acc['1110'], debit: '9200' }, { accountId: b.acc['1100'], debit: '300' }, { accountId: b.acc['1600'], debit: '4800' }, { accountId: b.acc['1690'], credit: '2190' }, { accountId: b.acc['3100'], credit: '5000' }, { accountId: b.acc['3200'], credit: '7110' }] });
   await api.post(b.p('/opening/post'));
+  // Pajisjet e sjella nga vitet e kaluara: kosto dhe amortizimi i akumuluar në gjendjen fillestare, jeta e mbetur nga janari
+  await api.post(b.p('/assets'), { name: 'Kompjuterë dhe monitorë (4 vende pune)', accountId: b.acc['1600'], acquisitionDate: `${Y - 3}-03-10`, cost: '3000', openingAccumulated: '1650', lifeMonths: 27, depreciationStart: `${Y}-01-01`, taxCategory: 'computers' });
+  await api.post(b.p('/assets'), { name: 'Ploter A0 HP DesignJet', accountId: b.acc['1600'], acquisitionDate: `${Y - 2}-06-20`, cost: '1800', openingAccumulated: '540', lifeMonths: 42, depreciationStart: `${Y}-01-01`, taxCategory: 'computers' });
   b.cashBal = 300;
 
   const clients = [
@@ -502,6 +516,14 @@ async function studio(api: Api, firmId: string) {
     }
     b.deposit(day(m, 28), 500);
   }
+  // Laptop i ri në mars: fatura e blerjes në 1600, pastaj në regjistrin e aseteve
+  const lapDate = day(3, 12);
+  if (lapDate) {
+    const tech = await b.partner({ name: 'TechPoint Sh.p.k.', isCustomer: false, isSupplier: true, nui: '810500003' });
+    const inv = await b.invoice({ kind: 'purchase', partnerId: tech, number: `TP-${Y}-0412`, issueDate: lapDate, dueDate: addDays(lapDate, 10), lines: [{ description: 'Laptop për vizualizime 3D', accountId: b.acc['1600'], quantity: 1, unitPrice: 1650, vatRate: 18 }] });
+    b.payInvoiceByBank(inv, addDays(lapDate, 8), inv.total, 'TechPoint Sh.p.k.', false);
+    await api.post(b.p('/assets'), { name: 'Laptop për vizualizime 3D', accountId: b.acc['1600'], acquisitionDate: lapDate, cost: '1650', lifeMonths: 36, taxCategory: 'computers', notes: `Fatura TP-${Y}-0412` });
+  }
   const staff = [
     { firstName: 'Blerta', lastName: 'Bardhi', position: 'Arkitekte kryesore', gross: 1400 },
     { firstName: 'Faton', lastName: 'Morina', position: 'Arkitekt', gross: 900 },
@@ -516,6 +538,7 @@ async function studio(api: Api, firmId: string) {
   await b.payVat();
   b.bankFees();
   await b.importBank();
+  await b.depreciate(CUR_MONTH - 1);
   await api.put(b.p('/reminders/settings'), { enabled: true, steps: [5, 20, 45], replyTo: 'financa@studio-bardhi.test', message: '' });
   const rem = await api.post(b.p('/reminders/run'), { date: TODAY });
   await b.closePeriods(CUR_MONTH - 2);

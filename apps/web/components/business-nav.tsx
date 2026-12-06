@@ -41,6 +41,7 @@ const NAV: Entry[] = [
       { href: 'journal', label: 'Regjistrimet', perm: 'journal.read' },
       { href: 'accounts', label: 'Plani kontabël', perm: 'journal.read' },
       { href: 'opening', label: 'Gjendja fillestare', perm: 'journal.read' },
+      { href: 'assets', label: 'Asetet fikse', perm: 'assets.read' },
       { href: 'periods', label: 'Periudhat', perm: 'journal.read' },
     ],
   },

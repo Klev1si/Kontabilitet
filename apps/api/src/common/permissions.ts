@@ -27,6 +27,8 @@ export const PERMISSIONS = [
   'payroll.manage',
   'inventory.read',
   'inventory.manage',
+  'assets.read',
+  'assets.manage',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -60,4 +62,6 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   'payroll.manage': 'llogaritjen e pagave dhe punonjësit',
   'inventory.read': 'shikimin e inventarit',
   'inventory.manage': 'artikujt dhe dokumentet e magazinës',
+  'assets.read': 'shikimin e aseteve fikse',
+  'assets.manage': 'regjistrin e aseteve dhe amortizimin',
 };

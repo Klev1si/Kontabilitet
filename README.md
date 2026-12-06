@@ -29,6 +29,7 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Paneli: afatet (TVSH, pagat), detyrat në pritje, shifrat e muajit dhe vitit, grafiku 12-mujor, borxhet; paneli i zyrës për të gjitha bizneset
 - Kujtesat me email: klientëve për faturat e papaguara (automatike sipas hapave ose me dorë) dhe njoftimet për afatet
 - Inventari: artikujt, magazinat, kosto mesatare, hyrje/dalje/transferim/inventarizim, lidhja me faturat dhe kuponët
+- Asetet fikse: regjistri, amortizimi linear mujor, nxjerrja nga përdorimi, amortizimi tatimor sipas kategorive
 
 ### Faturat dhe libri kryesor
 
@@ -297,6 +298,30 @@ në 1300 nuk ka lëvizje magazine. Për këto, kontrolli me librin kryesor trego
 një hyrje në magazinë sipas artikujve (kundrejt një llogarie kapitali 3xxx), jo si saldo të 1300 te Gjendja fillestare. Kosto mesatare llogaritet sipas radhës së postimit, jo sipas datës.
 POS-i përdor vetëm magazinën kryesore. Ende jo: FIFO, çmime blerjeje sipas furnitorit, njësi të shumëfishta, seritë/skadenca.
 
+### Asetet fikse
+
+Faqja **Kontabiliteti → Asetet fikse** ka tre skeda:
+
+- **Regjistri** (`AF-0001`, …): emri, llogaria (16xx), data e blerjes, kosto, vlera e mbetur, jeta në muaj, muaji i parë
+  i amortizimit (i paracaktuar: muaji pas blerjes) dhe kategoria tatimore me normën. Kosto hyn në llogari nga fatura e
+  blerjes, importi ose gjendja fillestare; regjistri nuk e poston blerjen sërish. Për asetet e viteve të kaluara shënohet
+  amortizimi i akumuluar në gjendjen fillestare dhe muajt që kanë mbetur. Regjistri krahasohet me saldot e 16xx dhe 1690.
+- **Amortizimi mujor**: linear, një regjistrim në ditën e fundit të muajit (Dr 5500 / Cr 1690). Shuma llogaritet mbi
+  amortizimin kumulativ të rrumbullakosur, kështu muaji i fundit mbyll saktë vlerën. Muajt e papostuar kapen automatikisht.
+  Anulohet vetëm amortizimi i fundit, me storno.
+- **Nxjerrja nga përdorimi**: postohet amortizimi deri në muajin e nxjerrjes, pastaj Dr 1690 i akumuluari, Dr 5900 vlera neto
+  e mbetur, Cr 16xx kosto. Të hyrat nga shitja faturohen veç (4900). Nuk kthehet.
+- **Amortizimi tatimor** për vitin: kosto × norma × muajt e mbajtjes / 12, nga muaji i blerjes, deri te kosto; krahasohet
+  me amortizimin në libër. Normat e paracaktuara (ndërtesat 5%, makineritë 10%, automjetet, kompjuterët, mobiljet 20%)
+  ndryshohen për çdo aset dhe duhen verifikuar me ligjin në fuqi.
+
+Baza (`drizzle/0025_fixed_assets_rules.sql`) nuk lejon: ndryshimin e kostos, jetës ose fillimit pasi aseti ka amortizim,
+ndryshimin e asetit të nxjerrë, fshirjen e asetit me amortizim, ndryshimin ose fshirjen e amortizimit (vetëm anulim me storno),
+rreshta të shtuar më vonë, amortizim mbi vlerën e amortizueshme ose dy herë për të njëjtin muaj, dhe një regjistrim
+që nuk përputhet me rreshtat.
+
+Ende jo: metoda degresive, rivlerësimi, amortizimi tatimor me grupe (pool), lidhja automatike me rreshtin e faturës.
+
 ## Si ta nisësh lokalisht
 
 Kërkesat: Node.js 22+, pnpm 10+, Docker (ose PostgreSQL 16 lokal).
@@ -319,8 +344,8 @@ pnpm db:seed
 
 Krijon zyrën "Zyra e Kontabilitetit Demo" me tre biznese dhe veprimtari nga 1 janari i vitit aktual deri sot. Hyrja: `demo@kontabilist.test` / `demo-kontabilist`.
 
-- **Market Dardania Sh.p.k.** (pakicë, TVSH): 10 artikuj në dy magazina, blerje dhe shitje me faturë çdo muaj, transferime, mall i skaduar, inventarizim, import nga Italia me deklaratë doganore, 3 punonjës, ekstrakti bankar i vitit i përputhur me faturat, pagat, TVSH-në dhe tarifat, mandate arke, derdhje në bankë, kuponë fiskalë të sotëm, dy lëvizje pa përputhje dhe dy drafte.
-- **Studio Arkitekture Bardhi** (shërbime, TVSH): fatura shërbimesh, qira, licenca, 3 punonjës, banka.
+- **Market Dardania Sh.p.k.** (pakicë, TVSH): 10 artikuj në dy magazina, blerje dhe shitje me faturë çdo muaj, transferime, mall i skaduar, inventarizim, import nga Italia me deklaratë doganore (makina e kafesë në regjistrin e aseteve, e amortizuar çdo muaj), 3 punonjës, ekstrakti bankar i vitit i përputhur me faturat, pagat, TVSH-në dhe tarifat, mandate arke, derdhje në bankë, kuponë fiskalë të sotëm, dy lëvizje pa përputhje dhe dy drafte.
+- **Studio Arkitekture Bardhi** (shërbime, TVSH): fatura shërbimesh, qira, licenca, 3 punonjës, banka, tre asete fikse (dy nga gjendja fillestare, një laptop i blerë në mars) me amortizimin mujor.
 - **Berberi Ardi** (individual, pa TVSH): vetëm arkë, me tërheqje të pronarit.
 
 Krijohen edhe përdoruesit e bizneseve (fjalëkalimi `demo-kontabilist`): `pronari@market-dardania.test` (pronari, vetëm lexim), `arka@market-dardania.test` (arkëtarja) dhe `blerta@studio-bardhi.test` (pronarja e studios), plus një ftesë në pritje.
@@ -348,7 +373,9 @@ regjistrimi kontabël, një listëpagesë për muaj, anulimi në muaj të mbyllu
 (kosto mesatare, blerja dhe shitja me faturë e kupon, stoku jo negativ edhe për data të vjetra, transferimi, inventarizimi,
 anulimet, gjendja e barazuar me 13xx, rregullat e bazës, lejet) dhe panelin (shifrat mujore dhe vjetore, borxhet e vonuara,
 afatet e TVSH-së dhe pagave, detyrat, paneli i zyrës, pjesët sipas rolit) dhe kujtesat me email (hapat, grupimi sipas klientit,
-ditët e qetësisë, kujtesa me dorë, SMTP i vërtetë dhe dështimi, rregullat e bazës, njoftimet për afatet).
+ditët e qetësisë, kujtesa me dorë, SMTP i vërtetë dhe dështimi, rregullat e bazës, njoftimet për afatet) dhe asetet fikse
+(plani linear dhe rrumbullakimi, kapja e muajve, një amortizim për muaj, anulimi i të fundit, nxjerrja nga përdorimi,
+amortizimi tatimor, barazimi me 16xx/1690, rregullat e bazës, lejet).
 
 ## Shënime
 

@@ -169,6 +169,20 @@
       "when": 1796552103005,
       "tag": "0023_invitations_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796554367282,
+      "tag": "0024_fixed_assets",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796554410199,
+      "tag": "0025_fixed_assets_rules",
+      "breakpoints": true
     }
   ]
 }

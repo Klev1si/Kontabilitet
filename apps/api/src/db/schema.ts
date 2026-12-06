@@ -820,3 +820,84 @@ export const invitations = pgTable('invitations', {
   uniqueIndex('invitations_pending_uq').on(t.businessId, sql`lower(${t.email})`).where(sql`${t.acceptedAt} is null and ${t.revokedAt} is null`),
   index('invitations_business_idx').on(t.businessId, t.createdAt),
 ]);
+
+// ---------- Asetet fikse ----------
+
+export const assetStatus = pgEnum('asset_status', ['active', 'disposed']);
+
+/**
+ * Aseti fiks: amortizim linear mujor. Kosto hyn në llogarinë 16xx nga fatura e blerjes, importi ose gjendja fillestare;
+ * regjistri e ndjek atë dhe poston amortizimin (Dr 5500 / Cr 1690) dhe nxjerrjen nga përdorimi.
+ */
+export const fixedAssets = pgTable('fixed_assets', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  number: integer('number').notNull(),
+  name: text('name').notNull(),
+  accountId: uuid('account_id').notNull().references(() => accounts.id),
+  acquisitionDate: date('acquisition_date').notNull(),
+  cost: numeric('cost', { precision: 18, scale: 2 }).notNull(),
+  salvage: numeric('salvage', { precision: 18, scale: 2 }).notNull().default('0'),
+  /** Muajt e mbetur të amortizimit nga muaji i fillimit */
+  lifeMonths: integer('life_months').notNull(),
+  /** Dita e parë e muajit të parë që amortizohet */
+  depreciationStart: date('depreciation_start').notNull(),
+  /** Amortizimi i akumuluar para regjistrit (asetet e sjella me gjendjen fillestare) */
+  openingAccumulated: numeric('opening_accumulated', { precision: 18, scale: 2 }).notNull().default('0'),
+  taxCategory: text('tax_category').notNull(),
+  /** Norma vjetore e amortizimit tatimor në %, e ndryshueshme */
+  taxRate: numeric('tax_rate', { precision: 5, scale: 2 }).notNull(),
+  notes: text('notes'),
+  status: assetStatus('status').notNull().default('active'),
+  disposedAt: date('disposed_at'),
+  disposalEntryId: uuid('disposal_entry_id').references(() => journalEntries.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('fixed_assets_number_uq').on(t.businessId, t.number),
+  check('fixed_assets_amounts_ck', sql`${t.cost} > 0 and ${t.salvage} >= 0 and ${t.openingAccumulated} >= 0
+    and ${t.salvage} + ${t.openingAccumulated} <= ${t.cost}`),
+  check('fixed_assets_life_ck', sql`${t.lifeMonths} between 1 and 1200`),
+  check('fixed_assets_start_ck', sql`extract(day from ${t.depreciationStart}) = 1`),
+  check('fixed_assets_tax_rate_ck', sql`${t.taxRate} between 0 and 100`),
+  check('fixed_assets_disposal_ck', sql`(${t.status} = 'active') = (${t.disposedAt} is null and ${t.disposalEntryId} is null)`),
+]);
+
+/** Amortizimi mujor i të gjitha aseteve: një regjistrim në ditën e fundit të muajit; anulohet me storno. */
+export const depreciationRuns = pgTable('depreciation_runs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  year: integer('year').notNull(),
+  month: integer('month').notNull(),
+  status: payrollStatus('status').notNull().default('posted'),
+  total: numeric('total', { precision: 18, scale: 2 }).notNull(),
+  journalEntryId: uuid('journal_entry_id').notNull().references(() => journalEntries.id),
+  reversalEntryId: uuid('reversal_entry_id').references(() => journalEntries.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('depreciation_runs_month_uq').on(t.businessId, t.year, t.month).where(sql`${t.status} = 'posted'`),
+  check('depreciation_runs_month_ck', sql`${t.month} between 1 and 12`),
+  check('depreciation_runs_total_ck', sql`${t.total} > 0`),
+]);
+
+/** Amortizimi i një aseti për muajt [from_month, to_month]: nga një amortizim mujor ose nga nxjerrja nga përdorimi. */
+export const depreciationLines = pgTable('depreciation_lines', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  assetId: uuid('asset_id').notNull().references(() => fixedAssets.id),
+  runId: uuid('run_id').references(() => depreciationRuns.id),
+  /** Regjistrimi i nxjerrjes nga përdorimi, kur amortizimi i fundit postohet bashkë me të */
+  disposalEntryId: uuid('disposal_entry_id').references(() => journalEntries.id),
+  fromMonth: date('from_month').notNull(),
+  toMonth: date('to_month').notNull(),
+  amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  index('depreciation_lines_asset_idx').on(t.assetId),
+  uniqueIndex('depreciation_lines_run_uq').on(t.runId, t.assetId),
+  check('depreciation_lines_source_ck', sql`(${t.runId} is null) <> (${t.disposalEntryId} is null)`),
+  check('depreciation_lines_months_ck', sql`${t.fromMonth} <= ${t.toMonth} and extract(day from ${t.fromMonth}) = 1 and extract(day from ${t.toMonth}) = 1`),
+  check('depreciation_lines_amount_ck', sql`${t.amount} > 0`),
+]);

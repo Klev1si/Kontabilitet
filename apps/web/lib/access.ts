@@ -8,6 +8,7 @@ const ROUTES: [RegExp, string][] = [
   [/^bank(\/|$)/, 'bank.read'],
   [/^cash(\/|$)/, 'cash.read'],
   [/^payroll(\/|$)/, 'payroll.read'],
+  [/^assets(\/|$)/, 'assets.read'],
   [/^(vat|reports|trial-balance)(\/|$)/, 'reports.read'],
   [/^(journal|opening|periods|accounts)(\/|$)/, 'journal.read'],
   [/^users(\/|$)/, 'admin'],

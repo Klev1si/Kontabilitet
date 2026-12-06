@@ -167,6 +167,9 @@ export class LedgerService {
       if (entry.source === 'payroll') {
         throw new BadRequestException('Regjistrimi i pagave stornohet duke anuluar listëpagesën te Pagat');
       }
+      if (entry.source === 'assets') {
+        throw new BadRequestException('Amortizimi stornohet duke e anuluar te Asetet fikse; nxjerrja nga përdorimi nuk stornohet');
+      }
       if (entry.source === 'closing') {
         throw new BadRequestException('Mbyllja e vitit stornohet duke rihapur vitin te faqja Periudhat');
       }
