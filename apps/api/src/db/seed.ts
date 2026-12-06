@@ -436,6 +436,7 @@ async function market(api: Api, firmId: string) {
   const book: J[] = await api.get(b.p(`/inventory/items?warehouseId=${main}`));
   const qty = Object.fromEntries(book.map((i) => [i.code, Number(i.quantity)]));
   let coupons = 0;
+  let lastCoupon: J | undefined;
   for (let k = 0; k < 14; k++) {
     const its = [...ITEMS].sort(() => rand() - 0.5).slice(0, int(1, 4)).map((it) => {
       const q = int(1, 3);
@@ -445,7 +446,12 @@ async function market(api: Api, firmId: string) {
     }).filter(Boolean) as J[];
     if (!its.length) continue;
     const total = money(its.reduce((s, i) => s + Number(i.quantity) * Number(i.unitPrice), 0));
-    await api.post(b.p('/fiscal/coupons'), { deviceId: device, items: its, payments: [{ kind: rand() < 0.7 ? 'cash' : 'card', amount: total }] });
+    lastCoupon = await api.post(b.p('/fiscal/coupons'), { deviceId: device, items: its, payments: [{ kind: rand() < 0.7 ? 'cash' : 'card', amount: total }] });
+    coupons++;
+  }
+  // Një blerës kthen në arkë një copë nga rreshti i parë i kuponit të fundit: kupon kthimi, paratë i kthehen në dorë
+  if (lastCoupon) {
+    await api.post(b.p(`/fiscal/coupons/${lastCoupon.id}/return`), { items: [{ lineNo: 1, quantity: '1' }], refundKind: 'cash' });
     coupons++;
   }
 

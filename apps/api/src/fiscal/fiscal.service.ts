@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
 import {
-  accounts, businesses, cashRegisters, fiscalCouponItems, fiscalCoupons, fiscalDevices, fiscalSettings, users,
+  accounts, businesses, cashRegisters, fiscalCouponItems, fiscalCoupons, fiscalDevices, fiscalSettings, stockDocuments, users,
 } from '../db/schema';
 import { CONTROL_ACCOUNTS } from '../invoices/invoice-math';
 import { InventoryService } from '../inventory/inventory.service';
@@ -57,6 +57,19 @@ export const CouponSchema = z.object({
   payments: z.array(z.object({ kind: z.enum(PAYMENT_KINDS), amount: decimalString(2) })).min(1).max(6),
 });
 export type CouponInput = z.infer<typeof CouponSchema>;
+
+export const ReturnSchema = z.object({
+  items: z.array(z.object({
+    /** Rreshti i kuponit të shitjes */
+    lineNo: z.coerce.number().int().min(1),
+    quantity: decimalString(3).refine((v) => Number(v) > 0, 'Sasia duhet të jetë pozitive'),
+  })).min(1, 'Zgjidh të paktën një artikull për kthim').max(300),
+  /** Si i kthehen paratë blerësit; pa to: me të njëjtën mënyrë si u pagua (ose me para në dorë) */
+  payments: z.array(z.object({ kind: z.enum(PAYMENT_KINDS), amount: decimalString(2) })).min(1).max(6).optional(),
+  /** Ose: e gjithë shuma me një mënyrë (p.sh. para në dorë) */
+  refundKind: z.enum(PAYMENT_KINDS).optional(),
+});
+export type ReturnInput = z.infer<typeof ReturnSchema>;
 
 export const CouponQuery = z.object({
   from: z.iso.date().optional(), to: z.iso.date().optional(),
@@ -220,8 +233,10 @@ export class FiscalService {
       const [orig] = await tx.select().from(fiscalCoupons).where(eq(fiscalCoupons.id, couponId));
       if (!orig) throw new NotFoundException('Kuponi nuk u gjet');
       if (orig.type !== 'sale') throw new BadRequestException('Anulohet vetëm kuponi i shitjes');
-      const [done] = await tx.select({ id: fiscalCoupons.id }).from(fiscalCoupons).where(eq(fiscalCoupons.referenceId, couponId));
+      const [done] = await tx.select({ id: fiscalCoupons.id }).from(fiscalCoupons).where(and(eq(fiscalCoupons.referenceId, couponId), eq(fiscalCoupons.type, 'cancel')));
       if (done) throw new BadRequestException('Ky kupon është anuluar tashmë');
+      const [ret] = await tx.select({ id: fiscalCoupons.id }).from(fiscalCoupons).where(and(eq(fiscalCoupons.referenceId, couponId), eq(fiscalCoupons.type, 'return')));
+      if (ret) throw new BadRequestException('Kuponi ka kthime dhe nuk anulohet më; kthe artikujt e mbetur me kupon kthimi');
       if (orig.status === 'rejected') throw new BadRequestException('Kuponi i refuzuar nga ATK nuk anulohet me kupon; korrigjohet me ATK-në');
       const device = await this.device(tx, orig.deviceId);
       if (device.environment !== orig.environment) throw new BadRequestException('Kuponi është i një mjedisi tjetër');
@@ -237,6 +252,76 @@ export class FiscalService {
     return this.get(ctx, id);
   }
 
+  /**
+   * Kthimi i artikujve (kupon i llojit Return te ATK, me numrin e shitjes si referencë): blerësi kthen një pjesë
+   * ose të gjithë mallin, me çmimin me të cilin e bleu. TVSH dhe të hyrat ulen në datën e kthimit, paratë dalin
+   * nga arka (ose kthehen në kartelë), malli hyn në magazinë me koston me të cilën doli.
+   */
+  async returnItems(ctx: BusinessContext, couponId: string, input: ReturnInput) {
+    const id = await this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('fiscal_coupon:' || ${ctx.businessId}))`);
+      const [orig] = await tx.select().from(fiscalCoupons).where(eq(fiscalCoupons.id, couponId));
+      if (!orig) throw new NotFoundException('Kuponi nuk u gjet');
+      if (orig.type !== 'sale') throw new BadRequestException('Kthehen vetëm artikujt e një kuponi shitjeje');
+      if (orig.status === 'rejected') throw new BadRequestException('Kuponi i refuzuar nga ATK nuk ka kthime; korrigjohet me ATK-në');
+      const [cancelled] = await tx.select({ couponNo: fiscalCoupons.couponNo }).from(fiscalCoupons)
+        .where(and(eq(fiscalCoupons.referenceId, couponId), eq(fiscalCoupons.type, 'cancel')));
+      if (cancelled) throw new BadRequestException(`Kuponi është anuluar me kuponin nr. ${cancelled.couponNo}`);
+      const device = await this.device(tx, orig.deviceId);
+      if (device.environment !== orig.environment) throw new BadRequestException('Kuponi është i një mjedisi tjetër');
+      const lines = await this.linesWithReturns(tx, couponId);
+      const byNo = new Map(lines.map((l) => [l.lineNo, l]));
+      const seen = new Set<number>();
+      const items: CouponItemInput[] = input.items.map((r) => {
+        const l = byNo.get(r.lineNo);
+        if (!l) throw new BadRequestException(`Kuponi nuk ka rreshtin ${r.lineNo}`);
+        if (seen.has(r.lineNo)) throw new BadRequestException(`Rreshti ${r.lineNo} është dy herë`);
+        seen.add(r.lineNo);
+        const q = new Decimal(r.quantity);
+        const left = new Decimal(l.quantity).minus(l.returnedQuantity);
+        if (q.gt(left)) throw new BadRequestException(`"${l.name}": mund të kthehen edhe ${left.toFixed(3).replace(/\.?0+$/, '')} ${l.unit}`);
+        const qty = toUnits(q.toFixed(3), 3);
+        const price4 = toUnits(new Decimal(l.unitPrice).toFixed(4), 4);
+        // Kthimi i gjithë sasisë së mbetur merr vlerën e mbetur të rreshtit (pa mbetje centësh)
+        const leftCents = toUnits(new Decimal(l.total).minus(l.returnedTotal).toFixed(2), 2);
+        const totalCents = q.eq(left) ? leftCents : (qty * price4 + 50_000n) / 100_000n;
+        if (totalCents <= 0n) throw new BadRequestException(`Artikulli "${l.name}" ka vlerë zero`);
+        return {
+          name: l.name, unit: l.unit, quantity: Number(q.toFixed(3)), unitPrice4: price4, totalCents: totalCents > leftCents ? leftCents : totalCents,
+          tax: l.tax as TaxCode, type: 'TT', itemId: l.itemId, sourceItemId: l.id,
+        };
+      });
+      const total = items.reduce((s, i) => s + i.totalCents, 0n);
+      let payments: { kind: PaymentKind; amountCents: bigint }[];
+      if (input.payments) {
+        payments = input.payments.map((p) => ({ kind: p.kind, amountCents: toUnits(p.amount, 2) })).filter((p) => p.amountCents > 0n);
+        const paid = payments.reduce((s, p) => s + p.amountCents, 0n);
+        if (paid !== total) throw new BadRequestException(`Shuma që i kthehet blerësit (${cents(paid)}) duhet të jetë sa totali i kthimit (${cents(total)})`);
+      } else {
+        const kinds = [...new Set((orig.payments as { kind: PaymentKind }[]).map((p) => p.kind))];
+        payments = [{ kind: input.refundKind ?? (kinds.length === 1 ? kinds[0] : 'cash'), amountCents: total }];
+      }
+      return this.createCoupon(tx, ctx, device, { type: 'return', items, payments, reference: orig });
+    });
+    await this.sendPendingSafe(ctx);
+    return this.get(ctx, id);
+  }
+
+  /** Rreshtat e kuponit të shitjes me sasinë dhe vlerën e kthyer tashmë. */
+  private async linesWithReturns(tx: Tx, couponId: string) {
+    const lines = await tx.select().from(fiscalCouponItems).where(eq(fiscalCouponItems.couponId, couponId)).orderBy(asc(fiscalCouponItems.lineNo));
+    const back = (await tx.execute<{ sourceItemId: string; q: string; t: string }>(sql`
+      select i.source_item_id as "sourceItemId", sum(i.quantity)::text as q, sum(i.total)::text as t
+        from fiscal_coupon_items i where i.source_item_id in (select id from fiscal_coupon_items where coupon_id = ${couponId})
+       group by i.source_item_id`)).rows;
+    const m = new Map(back.map((b) => [b.sourceItemId, b]));
+    return lines.map((l) => ({
+      ...l,
+      returnedQuantity: new Decimal(m.get(l.id)?.q ?? 0).toFixed(3),
+      returnedTotal: new Decimal(m.get(l.id)?.t ?? 0).toFixed(2),
+    }));
+  }
+
   private async device(tx: Tx, id: string) {
     const [d] = await tx.select({
       id: fiscalDevices.id, environment: fiscalDevices.environment, branchId: fiscalDevices.branchId, posId: fiscalDevices.posId,
@@ -250,7 +335,7 @@ export class FiscalService {
 
   private async createCoupon(
     tx: Tx, ctx: BusinessContext, device: Awaited<ReturnType<FiscalService['device']>>,
-    c: { type: 'sale' | 'cancel'; items: CouponItemInput[]; payments: { kind: PaymentKind; amountCents: bigint }[]; reference: typeof fiscalCoupons.$inferSelect | null },
+    c: { type: 'sale' | 'cancel' | 'return'; items: CouponItemInput[]; payments: { kind: PaymentKind; amountCents: bigint }[]; reference: typeof fiscalCoupons.$inferSelect | null },
   ) {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('fiscal_coupon:' || ${ctx.businessId}))`);
     const s = await this.settings(tx, ctx.businessId);
@@ -282,18 +367,22 @@ export class FiscalService {
     if (c.type === 'cancel') {
       entryId = await this.ledger.reverseInTx(tx, ctx, c.reference!.journalEntryId, date, `Anulim i kuponit fiskal nr. ${c.reference!.couponNo}`);
     } else {
+      // Kthimi: e njëjta skemë me anë të kundërta (të hyrat dhe TVSH në debi, paratë dalin nga arka/kartela)
+      const ret = c.type === 'return';
+      const side = (amount: bigint, debit: boolean) => (debit !== ret ? { debit: cents(amount), credit: '0' } : { debit: '0', credit: cents(amount) });
       const cash = c.payments.filter((p) => p.kind === 'cash').reduce((a, p) => a + p.amountCents, 0n);
       const other = built.total - cash;
       const lines: { accountId: string; debit: string; credit: string; memo?: string }[] = [];
-      if (cash > 0n) lines.push({ accountId: device.cashAccountId, debit: cents(cash), credit: '0' });
-      if (other > 0n) lines.push({ accountId: await this.clearingAccount(tx, ctx), debit: cents(other), credit: '0', memo: 'Kartelë / kupon / tjetër' });
-      lines.push({ accountId: device.revenueAccountId, debit: '0', credit: cents(built.total - built.totalTax) });
+      if (cash > 0n) lines.push({ accountId: device.cashAccountId, ...side(cash, true) });
+      if (other > 0n) lines.push({ accountId: await this.clearingAccount(tx, ctx), ...side(other, true), memo: 'Kartelë / kupon / tjetër' });
+      lines.push({ accountId: device.revenueAccountId, ...side(built.total - built.totalTax, false) });
       if (built.totalTax > 0n) {
         const [vat] = await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.code, CONTROL_ACCOUNTS.vatPayable));
-        lines.push({ accountId: vat.id, debit: '0', credit: cents(built.totalTax) });
+        lines.push({ accountId: vat.id, ...side(built.totalTax, false) });
       }
       entryId = await this.ledger.insertEntry(tx, ctx, {
-        date, description: `Kupon fiskal nr. ${couponNo}`, source: 'fiscal', post: true, lines,
+        date, source: 'fiscal', post: true, lines,
+        description: ret ? `Kupon kthimi nr. ${couponNo} (shitja nr. ${c.reference!.couponNo})` : `Kupon fiskal nr. ${couponNo}`,
       });
     }
 
@@ -307,15 +396,18 @@ export class FiscalService {
     }).returning({ id: fiscalCoupons.id });
     await tx.insert(fiscalCouponItems).values(c.items.map((i, k) => ({
       businessId: ctx.businessId, couponId: row.id, lineNo: k + 1, name: i.name, unit: i.unit, quantity: String(i.quantity),
-      unitPrice: new Decimal(i.unitPrice4.toString()).div(10_000).toFixed(4), total: cents(i.totalCents), tax: i.tax, itemId: i.itemId ?? null,
+      unitPrice: new Decimal(i.unitPrice4.toString()).div(10_000).toFixed(4), total: cents(i.totalCents), tax: i.tax, itemId: i.itemId ?? null, sourceItemId: i.sourceItemId ?? null,
     })));
     // Magazina: shitja nxjerr artikujt nga magazina kryesore; anulimi i kthen
     if (c.type === 'sale') {
       await this.inventory.fromCoupon(tx, ctx, row.id, couponNo, date, c.items.map((i) => ({ itemId: i.itemId, quantity: String(i.quantity) })));
+    } else if (c.type === 'return') {
+      await this.inventory.fromReturnCoupon(tx, ctx, row.id, couponNo, date, c.reference!.id, c.reference!.couponNo,
+        c.items.map((i) => ({ itemId: i.itemId, quantity: String(i.quantity) })));
     } else {
       await this.inventory.cancelBySource(tx, ctx, { couponId: c.reference!.id }, date);
     }
-    await this.ledger.audit(tx, ctx, c.type === 'sale' ? 'issue' : 'cancel', 'fiscal_coupon', row.id, { couponNo, total: cents(built.total) });
+    await this.ledger.audit(tx, ctx, c.type === 'sale' ? 'issue' : c.type, 'fiscal_coupon', row.id, { couponNo, total: cents(built.total) });
     return row.id;
   }
 
@@ -377,7 +469,8 @@ export class FiscalService {
 
   list(ctx: BusinessContext, q: z.infer<typeof CouponQuery>) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
-      const cancels = sql`(select c2.coupon_no from fiscal_coupons c2 where c2.reference_id = ${fiscalCoupons.id})`;
+      const cancels = sql`(select c2.coupon_no from fiscal_coupons c2 where c2.reference_id = ${fiscalCoupons.id} and c2.type = 'cancel')`;
+      const returned = sql`(select sum(c3.total) from fiscal_coupons c3 where c3.reference_id = ${fiscalCoupons.id} and c3.type = 'return')`;
       return tx.select({
         id: fiscalCoupons.id, couponNo: fiscalCoupons.couponNo, type: fiscalCoupons.type, environment: fiscalCoupons.environment,
         issuedAt: fiscalCoupons.issuedAt, date: fiscalCoupons.date, operator: fiscalCoupons.operator, deviceName: fiscalDevices.name,
@@ -385,6 +478,7 @@ export class FiscalService {
         transactionNo: fiscalCoupons.transactionNo, lastError: fiscalCoupons.lastError,
         referenceNo: sql<number | null>`(select r.coupon_no from fiscal_coupons r where r.id = ${fiscalCoupons.referenceId})`,
         cancelledBy: sql<number | null>`${cancels}`,
+        returnedTotal: sql<string | null>`${returned}`,
       })
         .from(fiscalCoupons).innerJoin(fiscalDevices, eq(fiscalDevices.id, fiscalCoupons.deviceId))
         .where(and(
@@ -401,15 +495,28 @@ export class FiscalService {
         coupon: fiscalCoupons, device: { name: fiscalDevices.name, branchId: fiscalDevices.branchId, posId: fiscalDevices.posId, location: fiscalDevices.location },
       }).from(fiscalCoupons).innerJoin(fiscalDevices, eq(fiscalDevices.id, fiscalCoupons.deviceId)).where(eq(fiscalCoupons.id, id));
       if (!c) throw new NotFoundException('Kuponi nuk u gjet');
-      const items = await tx.select().from(fiscalCouponItems).where(eq(fiscalCouponItems.couponId, id)).orderBy(asc(fiscalCouponItems.lineNo));
-      const related = await tx.select({ id: fiscalCoupons.id, couponNo: fiscalCoupons.couponNo, type: fiscalCoupons.type }).from(fiscalCoupons)
-        .where(c.coupon.referenceId ? eq(fiscalCoupons.id, c.coupon.referenceId) : eq(fiscalCoupons.referenceId, id));
+      const items = c.coupon.type === 'sale'
+        ? await this.linesWithReturns(tx, id)
+        : await tx.select().from(fiscalCouponItems).where(eq(fiscalCouponItems.couponId, id)).orderBy(asc(fiscalCouponItems.lineNo));
+      const rel = { id: fiscalCoupons.id, couponNo: fiscalCoupons.couponNo, type: fiscalCoupons.type, date: fiscalCoupons.date, total: fiscalCoupons.total, status: fiscalCoupons.status };
+      const reference = c.coupon.referenceId ? (await tx.select(rel).from(fiscalCoupons).where(eq(fiscalCoupons.id, c.coupon.referenceId)))[0] : null;
+      const children = c.coupon.type === 'sale'
+        ? await tx.select(rel).from(fiscalCoupons).where(eq(fiscalCoupons.referenceId, id)).orderBy(asc(fiscalCoupons.couponNo)) : [];
+      const cancelledBy = children.find((x) => x.type === 'cancel') ?? null;
+      const returns = children.filter((x) => x.type === 'return');
+      const [stock] = await tx.select({ id: stockDocuments.id, number: stockDocuments.number, status: stockDocuments.status })
+        .from(stockDocuments).where(eq(stockDocuments.couponId, id));
       const { detailsB64: _d, signature: _s, ...coupon } = c.coupon;
-      return { ...coupon, device: c.device, items, related: related[0] ?? null };
+      return {
+        ...coupon, device: c.device, items, reference, cancelledBy, returns, stockDocument: stock ?? null,
+        returnedTotal: returns.reduce((s, r) => s.plus(r.total), new Decimal(0)).toFixed(2),
+        // E vjetra: kuponi i lidhur (shitja për anulimin/kthimin, anulimi për shitjen)
+        related: reference ?? cancelledBy,
+      };
     });
   }
 
-  /** Raporti ditor: shitjet, anulimet, grupet e TVSH-së dhe mënyrat e pagesës, për çdo pajisje. */
+  /** Raporti ditor: shitjet, anulimet, kthimet, grupet e TVSH-së dhe mënyrat e pagesës, për çdo pajisje. */
   daily(ctx: BusinessContext, date: string) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const rows = await tx.select({
@@ -417,12 +524,12 @@ export class FiscalService {
         taxGroups: fiscalCoupons.taxGroups, payments: fiscalCoupons.payments, status: fiscalCoupons.status, couponNo: fiscalCoupons.couponNo,
       }).from(fiscalCoupons).innerJoin(fiscalDevices, eq(fiscalDevices.id, fiscalCoupons.deviceId))
         .where(eq(fiscalCoupons.date, date)).orderBy(asc(fiscalCoupons.couponNo));
-      type Agg = { sales: number; cancels: number; total: Decimal; byTax: Map<string, { gross: Decimal; net: Decimal; vat: Decimal }>; byPayment: Map<string, Decimal>; first: number; last: number; pending: number };
+      type Agg = { sales: number; cancels: number; returns: number; total: Decimal; byTax: Map<string, { gross: Decimal; net: Decimal; vat: Decimal }>; byPayment: Map<string, Decimal>; first: number; last: number; pending: number };
       const devices = new Map<string, Agg & { deviceName: string }>();
-      const all: Agg = { sales: 0, cancels: 0, total: new Decimal(0), byTax: new Map(), byPayment: new Map(), first: 0, last: 0, pending: 0 };
+      const all: Agg = { sales: 0, cancels: 0, returns: 0, total: new Decimal(0), byTax: new Map(), byPayment: new Map(), first: 0, last: 0, pending: 0 };
       const add = (a: Agg, r: (typeof rows)[number]) => {
-        const sign = r.type === 'cancel' ? -1 : 1;
-        if (r.type === 'sale') a.sales++; else a.cancels++;
+        const sign = r.type === 'sale' ? 1 : -1;
+        if (r.type === 'sale') a.sales++; else if (r.type === 'return') a.returns++; else a.cancels++;
         if (r.status === 'pending') a.pending++;
         a.first = a.first ? Math.min(a.first, r.couponNo) : r.couponNo;
         a.last = Math.max(a.last, r.couponNo);
@@ -435,12 +542,12 @@ export class FiscalService {
       };
       for (const r of rows) {
         let d = devices.get(r.deviceId);
-        if (!d) devices.set(r.deviceId, (d = { deviceName: r.deviceName, sales: 0, cancels: 0, total: new Decimal(0), byTax: new Map(), byPayment: new Map(), first: 0, last: 0, pending: 0 }));
+        if (!d) devices.set(r.deviceId, (d = { deviceName: r.deviceName, sales: 0, cancels: 0, returns: 0, total: new Decimal(0), byTax: new Map(), byPayment: new Map(), first: 0, last: 0, pending: 0 }));
         add(d, r);
         add(all, r);
       }
       const out = (a: Agg) => ({
-        sales: a.sales, cancels: a.cancels, pending: a.pending, firstNo: a.first || null, lastNo: a.last || null, total: a.total.toFixed(2),
+        sales: a.sales, cancels: a.cancels, returns: a.returns, pending: a.pending, firstNo: a.first || null, lastNo: a.last || null, total: a.total.toFixed(2),
         byTax: TAX_CODES.filter((t) => a.byTax.has(t)).map((t) => ({ tax: t, gross: a.byTax.get(t)!.gross.toFixed(2), net: a.byTax.get(t)!.net.toFixed(2), vat: a.byTax.get(t)!.vat.toFixed(2) })),
         byPayment: [...a.byPayment].map(([kind, v]) => ({ kind, amount: v.toFixed(2) })),
       });

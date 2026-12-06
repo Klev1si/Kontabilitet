@@ -223,9 +223,9 @@ export class VatService {
                c.sign * (c.vat_base_18 + c.vat_base_8 + c.vat_18 + c.vat_8) as total
           from customs_docs c
       ),
-      -- Kuponët fiskalë: një rresht për ditë te konsumatorët finalë; anulimet me minus në ditën e anulimit.
+      -- Kuponët fiskalë: një rresht për ditë te konsumatorët finalë; anulimet dhe kthimet me minus në ditën e tyre.
       fiscal_groups as (
-        select f.date, case when f.type = 'cancel' then -1 else 1 end as sign, g->>'tax' as tax,
+        select f.date, case when f.type = 'sale' then 1 else -1 end as sign, g->>'tax' as tax,
                (g->>'net')::numeric as net, (g->>'vat')::numeric as vat
           from fiscal_coupons f, jsonb_array_elements(f.tax_groups) g
          where ${kind} = 'sales' and f.date between ${from}::date and ${to}::date

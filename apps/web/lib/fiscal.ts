@@ -21,26 +21,35 @@ export type FiscalDevice = {
   cashRegisterId: string; cashRegisterName: string; revenueAccountId: string; revenueAccountCode: string; hasCertificate: boolean; createdAt: string;
 };
 
+export type CouponType = 'sale' | 'cancel' | 'return';
+export type CouponRef = { id: string; couponNo: number; type: CouponType; date: string; total: string; status: FiscalStatus };
+
 export type TaxGroup = { tax: TaxCode; letter: string; gross: string; net: string; vat: string };
 export type Payment = { kind: PaymentKind; amount: string };
 
 export type CouponSummary = {
-  id: string; couponNo: number; type: 'sale' | 'cancel'; environment: FiscalEnv; issuedAt: string; date: string; operator: string;
+  id: string; couponNo: number; type: CouponType; environment: FiscalEnv; issuedAt: string; date: string; operator: string;
   deviceName: string; total: string; totalTax: string; payments: Payment[]; status: FiscalStatus; transactionNo: string | null;
-  lastError: string | null; referenceNo: number | null; cancelledBy: number | null;
+  lastError: string | null; referenceNo: number | null; cancelledBy: number | null; returnedTotal: string | null;
 };
 
 export type Coupon = {
-  id: string; couponNo: number; type: 'sale' | 'cancel'; environment: FiscalEnv; verificationNo: string; issuedAt: string; date: string;
+  id: string; couponNo: number; type: CouponType; environment: FiscalEnv; verificationNo: string; issuedAt: string; date: string;
   operator: string; total: string; totalTax: string; totalNoTax: string; taxGroups: TaxGroup[]; payments: Payment[]; qrCode: string;
   status: FiscalStatus; transactionNo: string | null; attempts: number; lastError: string | null; sentAt: string | null; journalEntryId: string;
   device: { name: string; branchId: number; posId: number; location: string };
-  items: { lineNo: number; name: string; unit: string; quantity: string; unitPrice: string; total: string; tax: TaxCode }[];
-  related: { id: string; couponNo: number; type: 'sale' | 'cancel' } | null;
+  items: {
+    id: string; lineNo: number; name: string; unit: string; quantity: string; unitPrice: string; total: string; tax: TaxCode; itemId: string | null;
+    /** Vetëm te kuponi i shitjes */
+    returnedQuantity?: string; returnedTotal?: string;
+  }[];
+  reference: CouponRef | null; cancelledBy: CouponRef | null; returns: CouponRef[]; returnedTotal: string;
+  stockDocument: { id: string; number: string; status: string } | null;
+  related: CouponRef | null;
 };
 
 export type DailyAgg = {
-  sales: number; cancels: number; pending: number; firstNo: number | null; lastNo: number | null; total: string;
+  sales: number; cancels: number; returns: number; pending: number; firstNo: number | null; lastNo: number | null; total: string;
   byTax: { tax: TaxCode; gross: string; net: string; vat: string }[]; byPayment: Payment[];
 };
 export type DailyReport = { date: string; devices: (DailyAgg & { deviceId: string; deviceName: string })[]; totals: DailyAgg };

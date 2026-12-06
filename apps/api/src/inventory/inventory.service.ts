@@ -49,11 +49,11 @@ export const DocumentSchema = z.discriminatedUnion('kind', [
 ]);
 export type DocumentInput = z.infer<typeof DocumentSchema>;
 
-export const DocumentQuery = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional(), kind: z.enum(['receipt', 'issue', 'transfer', 'count', 'sale', 'purchase', 'pos', 'sale_return', 'purchase_return']).optional() });
+export const DocumentQuery = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional(), kind: z.enum(['receipt', 'issue', 'transfer', 'count', 'sale', 'purchase', 'pos', 'sale_return', 'purchase_return', 'pos_return']).optional() });
 
 export const KIND_LABEL = {
   receipt: 'Hyrje në magazinë', issue: 'Dalje nga magazina', transfer: 'Transferim', count: 'Inventarizim',
-  sale: 'Shitje me faturë', purchase: 'Blerje me faturë', pos: 'Shitje me kupon fiskal', sale_return: 'Kthim nga blerësi', purchase_return: 'Kthim te furnitori',
+  sale: 'Shitje me faturë', purchase: 'Blerje me faturë', pos: 'Shitje me kupon fiskal', sale_return: 'Kthim nga blerësi', purchase_return: 'Kthim te furnitori', pos_return: 'Kthim në arkën fiskale',
 } as const;
 type Kind = keyof typeof KIND_LABEL;
 
@@ -369,6 +369,47 @@ export class InventoryService {
   }
 
   /**
+   * Kthimi me kupon fiskal: malli hyn në magazinën nga doli shitja, me koston me të cilën doli
+   * (jo me koston mesatare të sotme), kështu kosto e mallrave të shitura ulet saktësisht sa u rrit.
+   */
+  async fromReturnCoupon(tx: Tx, ctx: BusinessContext, couponId: string, couponNo: number, date: string, saleCouponId: string, saleCouponNo: number, lines: { itemId?: string | null; quantity: string }[]) {
+    const withItems = lines.filter((l) => l.itemId);
+    if (!withItems.length) return null;
+    await this.lock(tx, ctx);
+    const [orig] = await tx.select({ id: stockDocuments.id, warehouseId: stockDocuments.warehouseId }).from(stockDocuments)
+      .where(and(eq(stockDocuments.couponId, saleCouponId), eq(stockDocuments.kind, 'pos')));
+    const cost = new Map<string, { q: Decimal; v: Decimal }>();
+    if (orig) {
+      const rows = await tx.select({ itemId: stockMovements.itemId, q: sql<string>`sum(${stockMovements.quantity})`, v: sql<string>`sum(${stockMovements.value})` })
+        .from(stockMovements).where(and(eq(stockMovements.documentId, orig.id), eq(stockMovements.reversal, false))).groupBy(stockMovements.itemId);
+      for (const r of rows) cost.set(r.itemId, { q: new Decimal(r.q).neg(), v: new Decimal(r.v).neg() });
+      // Kthimet e mëparshme të së njëjtës shitje: kthimi i fundit merr vlerën e mbetur (pa mbetje centësh)
+      const back = (await tx.execute<{ itemId: string; q: string; v: string }>(sql`
+        select m.item_id as "itemId", sum(m.quantity)::text as q, sum(m.value)::text as v
+          from stock_movements m join stock_documents d on d.id = m.document_id
+         where d.kind = 'pos_return' and d.status = 'posted' and not m.reversal
+           and d.coupon_id in (select f.id from fiscal_coupons f where f.reference_id = ${saleCouponId} and f.id <> ${couponId})
+         group by m.item_id`)).rows;
+      for (const r of back) {
+        const c = cost.get(r.itemId);
+        if (c) cost.set(r.itemId, { q: c.q.minus(r.q), v: c.v.minus(r.v) });
+      }
+    }
+    const whId = orig?.warehouseId ?? (await this.defaultWarehouse(tx, ctx)).id;
+    return this.post(tx, ctx, {
+      kind: 'pos_return', date, warehouseId: whId, couponId, description: `Kupon kthimi nr. ${couponNo} (shitja nr. ${saleCouponNo})`,
+      moves: withItems.map((l) => {
+        const c = cost.get(l.itemId!);
+        const q = new Decimal(l.quantity);
+        if (!c || !c.q.gt(0)) return { itemId: l.itemId!, warehouseId: whId, quantity: q };
+        const v = q.gte(c.q) ? c.v : c.v.mul(q).div(c.q).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+        cost.set(l.itemId!, { q: c.q.minus(q), v: c.v.minus(v) });
+        return { itemId: l.itemId!, warehouseId: whId, quantity: q, value: v };
+      }),
+    });
+  }
+
+  /**
    * Poston dokumentin: daljet me koston mesatare (vlera e mbetur / sasia e mbetur, sipas rendit të postimit),
    * hyrjet me vlerën e tyre; transferimi hyn me vlerën e daljes. Regjistrimi: dalje → kosto/llogaria kundërparti,
    * hyrje → llogaria kundërparti, sipas llogarisë së stokut të artikullit.
@@ -422,7 +463,7 @@ export class InventoryService {
         const acc = byId.get(m.itemId)!.stockAccountId;
         byStock.set(acc, (byStock.get(acc) ?? new Decimal(0)).plus(m.value));
       }
-      const other = d.kind === 'sale' || d.kind === 'pos' || d.kind === 'sale_return' ? await this.accountId(tx, COGS) : d.counterpartAccountId ?? null;
+      const other = d.kind === 'sale' || d.kind === 'pos' || d.kind === 'sale_return' || d.kind === 'pos_return' ? await this.accountId(tx, COGS) : d.counterpartAccountId ?? null;
       const lines: { accountId: string; debit: string; credit: string; memo?: string }[] = [];
       for (const [acc, v] of byStock) if (!v.isZero()) lines.push({ accountId: acc, debit: v.gt(0) ? v.toFixed(2) : '0', credit: v.lt(0) ? v.neg().toFixed(2) : '0' });
       if (d.kind === 'count') {

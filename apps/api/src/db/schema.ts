@@ -519,7 +519,7 @@ export const cashDocuments = pgTable('cash_documents', {
 
 /** simulation: pa lidhje me ATK (demo dhe teste); test: fiskalizimi-test.atk-ks.org; production: fiskalizimi.atk-ks.org */
 export const fiscalEnv = pgEnum('fiscal_env', ['simulation', 'test', 'production']);
-export const fiscalCouponType = pgEnum('fiscal_coupon_type', ['sale', 'cancel']);
+export const fiscalCouponType = pgEnum('fiscal_coupon_type', ['sale', 'cancel', 'return']);
 /** pending: i nënshkruar, pret dërgimin (p.sh. pa internet); sent: ATK e pranoi; rejected: ATK e refuzoi */
 export const fiscalCouponStatus = pgEnum('fiscal_coupon_status', ['pending', 'sent', 'rejected']);
 
@@ -594,10 +594,11 @@ export const fiscalCoupons = pgTable('fiscal_coupons', {
   createdAt: createdAt(),
 }, (t) => [
   uniqueIndex('fiscal_coupons_no_uq').on(t.businessId, t.environment, t.couponNo),
-  uniqueIndex('fiscal_coupons_cancel_uq').on(t.referenceId),
+  uniqueIndex('fiscal_coupons_cancel_uq').on(t.referenceId).where(sql`${t.type} = 'cancel'`),
+  index('fiscal_coupons_reference_idx').on(t.referenceId),
   index('fiscal_coupons_list_idx').on(t.businessId, t.date),
   index('fiscal_coupons_pending_idx').on(t.businessId, t.status),
-  check('fiscal_coupons_ref_ck', sql`(${t.type} = 'cancel') = (${t.referenceId} is not null)`),
+  check('fiscal_coupons_ref_ck', sql`(${t.type}::text in ('cancel', 'return')) = (${t.referenceId} is not null)`),
   check('fiscal_coupons_totals_ck', sql`${t.total} = ${t.totalTax} + ${t.totalNoTax} and ${t.total} > 0`),
 ]);
 
@@ -615,8 +616,11 @@ export const fiscalCouponItems = pgTable('fiscal_coupon_items', {
   /** exempt | 0 | 8 | 18 */
   tax: text('tax').notNull(),
   itemId: uuid('item_id').references((): AnyPgColumn => items.id),
+  /** Te kuponi i kthimit: rreshti i kuponit të shitjes që kthehet */
+  sourceItemId: uuid('source_item_id').references((): AnyPgColumn => fiscalCouponItems.id),
 }, (t) => [
   index('fiscal_coupon_items_coupon_idx').on(t.couponId),
+  index('fiscal_coupon_items_source_idx').on(t.sourceItemId),
   check('fiscal_coupon_items_tax_ck', sql`${t.tax} in ('exempt', '0', '8', '18')`),
   check('fiscal_coupon_items_qty_ck', sql`${t.quantity} > 0 and ${t.unitPrice} >= 0 and ${t.total} > 0`),
 ]);
@@ -733,7 +737,7 @@ export const items = pgTable('items', {
   check('items_price_ck', sql`${t.salePrice} >= 0`),
 ]);
 
-export const stockDocKind = pgEnum('stock_doc_kind', ['receipt', 'issue', 'transfer', 'count', 'sale', 'purchase', 'pos', 'sale_return', 'purchase_return']);
+export const stockDocKind = pgEnum('stock_doc_kind', ['receipt', 'issue', 'transfer', 'count', 'sale', 'purchase', 'pos', 'sale_return', 'purchase_return', 'pos_return']);
 export const stockDocStatus = pgEnum('stock_doc_status', ['posted', 'cancelled']);
 
 /**

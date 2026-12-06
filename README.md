@@ -24,14 +24,14 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Banka: importi i ekstrakteve (CSV, CAMT.053), përputhja me faturat dhe statusi i pagesës
 - Gjendja fillestare: saldot e llogarive dhe faturat e papaguara nga para fillimit
 - Arka: mandatet e arkëtimit dhe të pagesës, pagesa e faturave me para në dorë, libri i arkës
-- Fiskalizimi (ATK): pajisjet POS, kuponët fiskalë me QR, dërgimi te ATK, anulimi, raporti ditor
+- Fiskalizimi (ATK): pajisjet POS, kuponët fiskalë me QR, dërgimi te ATK, anulimi, kthimet (kupon kthimi), raporti ditor
 - Pagat: punonjësit, listëpagesa mujore me pension dhe tatim në paga, fletëpagesat, deklarata mujore (CSV)
 - Paneli: afatet (TVSH, pagat), detyrat në pritje, shifrat e muajit dhe vitit, grafiku 12-mujor, borxhet; paneli i zyrës për të gjitha bizneset
 - Kujtesat me email: klientëve për faturat e papaguara (automatike sipas hapave ose me dorë) dhe njoftimet për afatet
 - Inventari: artikujt, magazinat, kosto mesatare, hyrje/dalje/transferim/inventarizim, lidhja me faturat dhe kuponët
 - Asetet fikse: regjistri, amortizimi linear mujor, nxjerrja nga përdorimi, amortizimi tatimor sipas kategorive
 - Eksporti i raporteve në Excel (.xlsx) dhe PDF
-- Kthimet: nota krediti për faturën e shitjes (te blerësi) dhe nota e furnitorit për faturën e blerjes, me TVSH, magazinë dhe kthim parash
+- Kthimet: nota krediti për faturën e shitjes (te blerësi), nota e furnitorit për faturën e blerjes dhe kuponi i kthimit në arkën fiskale, me TVSH, magazinë dhe kthim parash
 
 ### Faturat dhe libri kryesor
 
@@ -245,10 +245,17 @@ Faqja **Fiskalizimi** lëshon kuponë fiskalë sipas protokollit të ATK-së (UA
   4xx nga ATK e bën "të refuzuar" (nuk ridërgohet).
 - **Anulimi**: kupon i llojit Cancel që i referohet shitjes dhe storno e regjistrimit. Kuponi nuk ndryshohet, nuk fshihet
   dhe artikujt nuk shtohen më vonë (`drizzle/0015_fiscal_rules.sql`).
-- **Raporti ditor** për çdo pajisje: kuponët nga–deri, shitjet, anulimet, grupet e TVSH-së dhe mënyrat e pagesës.
-- Lejet: arkëtari lëshon dhe anulon kuponë; vetëm kontabilisti ndryshon mjedisin dhe pajisjet.
+- **Kthimi** (blerësi kthen mallin në arkë): nga kuponi i shitjes, butoni **Kthim artikujsh** (ose **Kthim** te lista)
+  lëshon kupon të llojit Return (`CouponType = 3`) me numrin e shitjes si `ReferenceNo`. Zgjidhen rreshtat dhe sasia
+  (jo më shumë se sa u shit dhe s'është kthyer ende), me të njëjtin çmim dhe TVSH; kthimi i fundit i rreshtit merr vlerën e
+  mbetur, pa mbetje centësh. Regjistrimi: Dt të hyrat (neto) dhe 2200 (TVSH) / Kr arka (para në dorë) ose 1260 (kartelë).
+  Malli hyn në magazinën nga doli, me koston me të cilën doli (Dt 13xx / Kr 5100). TVSH ulet në ditën e kthimit
+  (libri i shitjeve dhe raporti ditor e tregojnë me minus). Shitja me kthime nuk anulohet më; kuponi i anuluar ose i
+  refuzuar nuk ka kthime. Rregullat edhe në bazë (`drizzle/0031_fiscal_returns_rules.sql`).
+- **Raporti ditor** për çdo pajisje: kuponët nga–deri, shitjet, anulimet, kthimet, grupet e TVSH-së dhe mënyrat e pagesës.
+- Lejet: arkëtari lëshon, anulon dhe kthen kuponë; vetëm kontabilisti ndryshon mjedisin dhe pajisjet.
 
-Kufizime të njohura: kuponët e kthimit (Return) dhe zbritjet në kupon nuk janë ende; dërgimi i kuponëve në pritje
+Kufizime të njohura: zbritjet në kupon nuk janë ende; dërgimi i kuponëve në pritje
 nuk ka ende punë në sfond. ATK kërkon që çelësi privat të mos dalë nga pajisja: këtu ruhet i enkriptuar (AES-256-GCM me
 `FISCAL_KEY_SECRET`) në server, që në SEF në cloud është "pajisja". Në prodhim çelësat duhet të jenë në HSM/KMS,
 dhe softueri duhet certifikuar nga ATK para përdorimit me kuponë të vërtetë.
@@ -370,7 +377,7 @@ Lista është te Shitjet → Kthimet (nota krediti).
 - Nota nuk ndryshon dhe nuk fshihet; anulimi bën storno, heq uljen e borxhit dhe anulon kthimin në magazinë. Fatura me
   nota krediti të lëshuara nuk anulohet. Leja: `invoices.issue` për lëshim/anulim, `invoices.read` për shikim.
 - Rregullat zbatohen edhe nga baza (`drizzle/0027_credit_notes_rules.sql`).
-- Ende jo: kthimet në arkën fiskale (kupon kthimi te ATK).
+- Kthimet e blerësve që paguan me kupon fiskal bëhen me kupon kthimi te Fiskalizimi (shih më lart), jo me notë krediti.
 
 ### Kthimet te furnitorët (nota krediti e furnitorit)
 
@@ -395,7 +402,7 @@ pnpm db:seed
 
 Krijon zyrën "Zyra e Kontabilitetit Demo" me tre biznese dhe veprimtari nga 1 janari i vitit aktual deri sot. Hyrja: `demo@kontabilist.test` / `demo-kontabilist`.
 
-- **Market Dardania Sh.p.k.** (pakicë, TVSH): 10 artikuj në dy magazina, blerje dhe shitje me faturë çdo muaj, transferime, mall i skaduar, inventarizim, import nga Italia me deklaratë doganore (makina e kafesë në regjistrin e aseteve, e amortizuar çdo muaj), 3 punonjës, ekstrakti bankar i vitit i përputhur me faturat, pagat, TVSH-në dhe tarifat, mandate arke, derdhje në bankë, kuponë fiskalë të sotëm, një kthim malli dhe një zbritje pas faturës me nota krediti (kthimi i parave nga arka), një kthim te furnitori (paratë kthehen në arkë), dy lëvizje pa përputhje dhe dy drafte.
+- **Market Dardania Sh.p.k.** (pakicë, TVSH): 10 artikuj në dy magazina, blerje dhe shitje me faturë çdo muaj, transferime, mall i skaduar, inventarizim, import nga Italia me deklaratë doganore (makina e kafesë në regjistrin e aseteve, e amortizuar çdo muaj), 3 punonjës, ekstrakti bankar i vitit i përputhur me faturat, pagat, TVSH-në dhe tarifat, mandate arke, derdhje në bankë, kuponë fiskalë të sotëm dhe një kupon kthimi, një kthim malli dhe një zbritje pas faturës me nota krediti (kthimi i parave nga arka), një kthim te furnitori (paratë kthehen në arkë), dy lëvizje pa përputhje dhe dy drafte.
 - **Studio Arkitekture Bardhi** (shërbime, TVSH): fatura shërbimesh, qira, licenca, 3 punonjës, banka, tre asete fikse (dy nga gjendja fillestare, një laptop i blerë në mars) me amortizimin mujor.
 - **Berberi Ardi** (individual, pa TVSH): vetëm arkë, me tërheqje të pronarit.
 
@@ -429,7 +436,9 @@ ditët e qetësisë, kujtesa me dorë, SMTP i vërtetë dhe dështimi, rregullat
 amortizimi tatimor, barazimi me 16xx/1690, rregullat e bazës, lejet) dhe eksportin (Excel me numra dhe data të vërteta,
 disa fletë, PDF për çdo raport, emrat e skedarëve, lejet) dhe notat e kreditit (TVSH me minus në muajin e notës, kompensimi me
 faturën dhe kthimi në 2120, kthimi në magazinë me koston e shitjes, kufijtë e sasisë dhe vlerës, anulimi, rregullat e bazës, lejet) dhe notat e furnitorëve
-(numri i furnitorit, 2100/1400/1210, dalja me koston mesatare dhe diferenca në 5100, libri i blerjeve, anulimi, stoku = 13xx).
+(numri i furnitorit, 2100/1400/1210, dalja me koston mesatare dhe diferenca në 5100, libri i blerjeve, anulimi, stoku = 13xx)
+dhe kthimet në arkën fiskale (CouponType Return me referencë, sasia e mbetur, kthimi në kartelë te 1260, malli me koston e shitjes,
+raporti ditor dhe libri me minus, shitja me kthime nuk anulohet).
 
 ## Shënime
 

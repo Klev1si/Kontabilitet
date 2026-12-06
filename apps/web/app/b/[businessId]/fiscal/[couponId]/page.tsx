@@ -1,33 +1,42 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams, useSearchParams } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import QRCode from 'qrcode';
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { api, eur } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
-import { ENV_LABEL, PAYMENT_LABEL, STATUS_CLASS, STATUS_LABEL, TAX_LETTER, kosovoTime, type Coupon } from '@/lib/fiscal';
+import { ENV_LABEL, PAYMENT_LABEL, STATUS_CLASS, STATUS_LABEL, TAX_LETTER, kosovoTime, type Coupon, type PaymentKind } from '@/lib/fiscal';
 
 const qty = (v: string) => String(Number(v)).replace('.', ',');
 
 function Receipt() {
   const { businessId, couponId } = useParams<{ businessId: string; couponId: string }>();
-  const isNew = useSearchParams().get('new') === '1';
+  const search = useSearchParams();
+  const isNew = search.get('new') === '1';
   const business = useBusiness();
+  const can = (p: string) => business?.access?.permissions.includes(p) ?? false;
   const [c, setC] = useState<Coupon>();
   const [qr, setQr] = useState<string>();
   const [error, setError] = useState<string>();
+  const [returning, setReturning] = useState(search.get('return') === '1');
 
+  const load = useCallback(
+    () => api<Coupon>(`/businesses/${businessId}/fiscal/coupons/${couponId}`).then(setC, (e) => setError(e.message)),
+    [businessId, couponId],
+  );
   useEffect(() => {
-    api<Coupon>(`/businesses/${businessId}/fiscal/coupons/${couponId}`).then(setC, (e) => setError(e.message));
-  }, [businessId, couponId]);
+    load();
+  }, [load]);
   useEffect(() => {
     if (c) QRCode.toDataURL(c.qrCode, { errorCorrectionLevel: 'M', margin: 1, width: 360 }).then(setQr, () => undefined);
   }, [c]);
 
   if (error) return <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>;
   if (!c) return <p className="text-sm text-slate-500">Duke ngarkuar…</p>;
-  const sign = c.type === 'cancel' ? '−' : '';
+  const sign = c.type !== 'sale' ? '−' : '';
+  const returnable = c.type === 'sale' && !c.cancelledBy && c.status !== 'rejected'
+    && c.items.some((i) => Number(i.quantity) > Number(i.returnedQuantity ?? 0));
 
   return (
     <div className="space-y-4">
@@ -38,6 +47,7 @@ function Receipt() {
             ATK: {STATUS_LABEL[c.status]}{c.transactionNo && ` · #${c.transactionNo}`}
           </span>
           {isNew && <Link className="btn-secondary" href={`/b/${businessId}/fiscal?tab=pos`}>Kupon i ri</Link>}
+          {returnable && can('fiscal.issue') && !returning && <button className="btn-secondary" onClick={() => setReturning(true)}>Kthim artikujsh</button>}
           <button className="btn" onClick={() => window.print()}>Printo</button>
         </div>
       </div>
@@ -46,6 +56,43 @@ function Receipt() {
           {c.status === 'pending' ? 'Kuponi u nënshkrua dhe u regjistrua, por ende nuk është pranuar nga ATK; ridërgohet automatikisht. ' : 'ATK e refuzoi kuponin. '}
           {c.lastError}
         </p>
+      )}
+
+      {returnable && returning && can('fiscal.issue') && (
+        <ReturnForm coupon={c} businessId={businessId} onCancel={() => setReturning(false)} />
+      )}
+
+      {(c.reference || c.returns.length > 0 || c.cancelledBy || c.stockDocument) && (
+        <ul className="mx-auto max-w-xl space-y-0.5 rounded-md border border-slate-200 bg-white p-3 text-sm text-slate-700 print:hidden">
+          {c.reference && (
+            <li>
+              {c.type === 'return' ? 'Kthim artikujsh nga' : 'Anulon'} kuponi i shitjes{' '}
+              <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/fiscal/${c.reference.id}`}>nr. {c.reference.couponNo}</Link> ({c.reference.date}, {eur(c.reference.total)} €)
+            </li>
+          )}
+          {c.cancelledBy && (
+            <li>Anuluar me kuponin <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/fiscal/${c.cancelledBy.id}`}>nr. {c.cancelledBy.couponNo}</Link></li>
+          )}
+          {c.returns.length > 0 && (
+            <li>
+              Kthime:{' '}
+              {c.returns.map((r, k) => (
+                <span key={r.id}>
+                  {k > 0 && ', '}
+                  <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/fiscal/${r.id}`}>nr. {r.couponNo}</Link> ({r.date}, −{eur(r.total)} €)
+                </span>
+              ))}
+              {' '}· gjithsej −{eur(c.returnedTotal)} €
+            </li>
+          )}
+          {c.stockDocument && (
+            <li>
+              Magazina:{' '}
+              <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/inventory/${c.stockDocument.id}`}>{c.stockDocument.number}</Link>
+              {c.stockDocument.status === 'cancelled' && ' (anuluar)'}
+            </li>
+          )}
+        </ul>
       )}
 
       <article className="receipt mx-auto w-[80mm] bg-white p-4 font-mono text-[12px] leading-snug text-black shadow print:w-[72mm] print:p-0 print:shadow-none">
@@ -57,8 +104,9 @@ function Receipt() {
           <p>NUI: {business?.nui}{business?.vatNumber && ` · TVSH: ${business.vatNumber}`}</p>
           <p>{c.device.location} · Dega {c.device.branchId} · POS {c.device.posId}</p>
         </header>
-        <p className="my-2 text-center font-bold">{c.type === 'cancel' ? 'KUPON ANULIMI' : 'KUPON FISKAL'}</p>
-        {c.type === 'cancel' && c.related && <p className="text-center">Anulon kuponin nr. {c.related.couponNo}</p>}
+        <p className="my-2 text-center font-bold">{c.type === 'cancel' ? 'KUPON ANULIMI' : c.type === 'return' ? 'KUPON KTHIMI' : 'KUPON FISKAL'}</p>
+        {c.type === 'cancel' && c.reference && <p className="text-center">Anulon kuponin nr. {c.reference.couponNo}</p>}
+        {c.type === 'return' && c.reference && <p className="text-center">Kthim për kuponin nr. {c.reference.couponNo}</p>}
 
         <div className="border-t border-dashed border-black pt-1">
           {c.items.map((i) => (
@@ -97,6 +145,90 @@ function Receipt() {
         <p className="mt-1 text-center text-[11px]">Verifikoni kuponin me aplikacionin e ATK-së</p>
         {c.environment !== 'production' && <p className="mt-1 text-center text-[10px]">Mjedisi: {ENV_LABEL[c.environment]}</p>}
       </article>
+    </div>
+  );
+}
+
+/** Formulari i kthimit: sasia për çdo rresht (deri sa ka mbetur) dhe si i kthehen paratë blerësit. */
+function ReturnForm({ coupon: c, businessId, onCancel }: { coupon: Coupon; businessId: string; onCancel: () => void }) {
+  const router = useRouter();
+  const kinds = [...new Set(c.payments.map((p) => p.kind))];
+  const [lines, setLines] = useState<Record<number, string>>({});
+  const [refundKind, setRefundKind] = useState<PaymentKind>(kinds.length === 1 ? kinds[0] : 'cash');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const left = (i: Coupon['items'][number]) => Math.round((Number(i.quantity) - Number(i.returnedQuantity ?? 0)) * 1000) / 1000;
+  const chosen = c.items.filter((i) => Number(lines[i.lineNo] ?? 0) > 0);
+  // Vlerësim; shuma e saktë llogaritet nga serveri (kthimi i fundit merr vlerën e mbetur të rreshtit)
+  const total = chosen.reduce((s, i) => {
+    const q = Number(lines[i.lineNo]);
+    return s + (q >= left(i) ? Number(i.total) - Number(i.returnedTotal ?? 0) : Math.round(q * Number(i.unitPrice) * 100) / 100);
+  }, 0);
+
+  async function submit() {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const r = await api<Coupon>(`/businesses/${businessId}/fiscal/coupons/${c.id}/return`, {
+        method: 'POST', json: { items: chosen.map((i) => ({ lineNo: i.lineNo, quantity: lines[i.lineNo].replace(',', '.') })), refundKind },
+      });
+      router.push(`/b/${businessId}/fiscal/${r.id}?new=1`);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card mx-auto max-w-3xl space-y-3 border-amber-300 bg-amber-50 print:hidden">
+      <div>
+        <h2 className="font-semibold">Kthim artikujsh nga kuponi nr. {c.couponNo}</h2>
+        <p className="text-sm text-amber-900">
+          Lëshohet kupon kthimi te ATK me referencë këtë kupon. TVSH dhe të hyrat ulen sot, paratë i kthehen blerësit
+          dhe artikujt e stokut hyjnë në magazinë me koston me të cilën dolën.
+        </p>
+      </div>
+      {error && <p className="rounded-md bg-red-50 p-2 text-sm text-red-700">{error}</p>}
+      <table className="table bg-white">
+        <thead>
+          <tr><th className="w-10">#</th><th>Artikulli</th><th className="w-24 num">Shitur</th><th className="w-24 num">Kthyer</th><th className="w-28 num">Çmimi</th><th className="w-40">Kthen tani</th></tr>
+        </thead>
+        <tbody>
+          {c.items.map((i) => (
+            <tr key={i.lineNo} className={left(i) <= 0 ? 'text-slate-400' : ''}>
+              <td className="tabular-nums">{i.lineNo}</td>
+              <td>{i.name}</td>
+              <td className="num">{qty(i.quantity)} {i.unit}</td>
+              <td className="num">{Number(i.returnedQuantity ?? 0) ? qty(i.returnedQuantity!) : ''}</td>
+              <td className="num">{eur(i.unitPrice)}</td>
+              <td>
+                {left(i) > 0 && (
+                  <div className="flex items-center gap-1">
+                    <input aria-label={`Sasia për kthim: ${i.name}`} className="input w-20 py-1 text-right" inputMode="decimal" placeholder="0"
+                      value={lines[i.lineNo] ?? ''} onChange={(e) => setLines((l) => ({ ...l, [i.lineNo]: e.target.value }))} />
+                    <button type="button" className="whitespace-nowrap text-xs text-blue-700 hover:underline" onClick={() => setLines((l) => ({ ...l, [i.lineNo]: String(left(i)) }))}>
+                      të gjitha
+                    </button>
+                  </div>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="w-56">
+          <label className="label" htmlFor="refund">Paratë kthehen me</label>
+          <select id="refund" className="input" value={refundKind} onChange={(e) => setRefundKind(e.target.value as PaymentKind)}>
+            {(Object.keys(PAYMENT_LABEL) as PaymentKind[]).map((k) => <option key={k} value={k}>{PAYMENT_LABEL[k]}</option>)}
+          </select>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="text-sm">Për t’u kthyer: <span className="text-lg font-semibold tabular-nums">{eur(total)} €</span></span>
+          <button className="btn-secondary" onClick={onCancel}>Mbyll</button>
+          <button className="btn bg-amber-700 hover:bg-amber-800" disabled={busy || !chosen.length} onClick={submit}>Lësho kuponin e kthimit</button>
+        </div>
+      </div>
     </div>
   );
 }

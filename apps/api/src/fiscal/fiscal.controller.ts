@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put
 import { z } from 'zod';
 import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
 import { ZodPipe } from '../common/zod.pipe';
-import { CouponQuery, CouponSchema, DeviceSchema, DeviceUpdateSchema, FiscalService, SettingsSchema, type CouponInput } from './fiscal.service';
+import { CouponQuery, CouponSchema, DeviceSchema, DeviceUpdateSchema, FiscalService, ReturnSchema, SettingsSchema, type CouponInput, type ReturnInput } from './fiscal.service';
 
 @Controller('businesses/:businessId/fiscal')
 @UseGuards(BusinessGuard)
@@ -61,6 +61,12 @@ export class FiscalController {
   @RequirePermission('fiscal.issue')
   cancel(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.fiscal.cancel(ctx, id);
+  }
+
+  @Post('coupons/:id/return')
+  @RequirePermission('fiscal.issue')
+  returnItems(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(ReturnSchema)) body: ReturnInput) {
+    return this.fiscal.returnItems(ctx, id, body);
   }
 
   @Post('send-pending')

@@ -147,7 +147,7 @@ function Fiscal() {
         <div className="card overflow-x-auto p-0">
           <table className="table min-w-[900px]">
             <thead>
-              <tr><th className="w-20">Nr.</th><th className="w-24">Ora</th><th>Pajisja</th><th>Arkëtari</th><th>Pagesa</th><th className="w-28 num">TVSH</th><th className="w-28 num">Totali</th><th className="w-40">ATK</th><th className="w-20" /></tr>
+              <tr><th className="w-20">Nr.</th><th className="w-24">Ora</th><th>Pajisja</th><th>Arkëtari</th><th>Pagesa</th><th className="w-28 num">TVSH</th><th className="w-28 num">Totali</th><th className="w-40">ATK</th><th className="w-28" /></tr>
             </thead>
             <tbody>
               {coupons?.map((c) => (
@@ -155,22 +155,27 @@ function Fiscal() {
                   <td className="tabular-nums">
                     <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/fiscal/${c.id}`}>{c.couponNo}</Link>
                     {c.type === 'cancel' && <span className="ml-1 rounded bg-red-100 px-1.5 text-xs text-red-800" title={`Anulon kuponin nr. ${c.referenceNo}`}>Anulim {c.referenceNo}</span>}
+                    {c.type === 'return' && <span className="ml-1 rounded bg-amber-100 px-1.5 text-xs text-amber-900" title={`Kthim artikujsh nga kuponi nr. ${c.referenceNo}`}>Kthim {c.referenceNo}</span>}
                     {c.cancelledBy && <span className="ml-1 rounded bg-slate-200 px-1.5 text-xs text-slate-600">Anuluar</span>}
+                    {c.returnedTotal && <span className="ml-1 rounded bg-slate-100 px-1.5 text-xs text-slate-600" title="Shuma e kthyer me kupona kthimi">Kthyer {eur(c.returnedTotal)}</span>}
                   </td>
                   <td className="tabular-nums">{kosovoTime(c.issuedAt).split(', ')[1]}</td>
                   <td>{c.deviceName}{c.environment !== 'production' && <span className="ml-1 text-xs text-amber-700">({ENV_LABEL[c.environment]})</span>}</td>
                   <td>{c.operator}</td>
-                  <td className="text-xs">{c.payments.map((p) => `${PAYMENT_LABEL[p.kind as PaymentKind]} ${eur(p.amount)}`).join(' · ')}</td>
-                  <td className="num">{c.type === 'cancel' ? '−' : ''}{eur(c.totalTax)}</td>
-                  <td className="num">{c.type === 'cancel' ? '−' : ''}{eur(c.total)}</td>
+                  <td className="text-xs">{c.payments.map((p) => `${PAYMENT_LABEL[p.kind as PaymentKind]} ${c.type !== 'sale' ? '−' : ''}${eur(p.amount)}`).join(' · ')}</td>
+                  <td className="num">{c.type !== 'sale' ? '−' : ''}{eur(c.totalTax)}</td>
+                  <td className="num">{c.type !== 'sale' ? '−' : ''}{eur(c.total)}</td>
                   <td>
                     <span className={`rounded px-1.5 text-xs ${STATUS_CLASS[c.status]}`} title={c.lastError ?? undefined}>{STATUS_LABEL[c.status]}</span>
                     {c.transactionNo && <span className="ml-1 text-xs text-slate-500">#{c.transactionNo}</span>}
                     {c.status !== 'sent' && c.lastError && <div className="max-w-48 truncate text-xs text-red-700" title={c.lastError}>{c.lastError}</div>}
                   </td>
                   <td className="text-right">
-                    {c.type === 'sale' && !c.cancelledBy && c.status !== 'rejected' && can('fiscal.issue') && (
-                      <button className="text-xs text-slate-500 hover:text-red-700" disabled={busy} onClick={() => cancel(c)}>Anulo</button>
+                    {c.type === 'sale' && !c.cancelledBy && c.status !== 'rejected' && can('fiscal.issue') && Number(c.returnedTotal ?? 0) < Number(c.total) && (
+                      <span className="inline-flex gap-2">
+                        <Link className="text-xs text-slate-500 hover:text-amber-800" href={`/b/${businessId}/fiscal/${c.id}?return=1`}>Kthim</Link>
+                        {!c.returnedTotal && <button className="text-xs text-slate-500 hover:text-red-700" disabled={busy} onClick={() => cancel(c)}>Anulo</button>}
+                      </span>
                     )}
                   </td>
                 </tr>
@@ -196,7 +201,7 @@ function Daily({ report, businessName, nui }: { report: DailyReport; businessNam
       <div className="flex items-baseline justify-between">
         <h2 className="font-semibold">{title}</h2>
         <span className="text-sm text-slate-500">
-          {a.firstNo ? `Kuponët nr. ${a.firstNo}–${a.lastNo}` : 'Pa kuponë'} · {a.sales} shitje{a.cancels ? ` · ${a.cancels} anulime` : ''}
+          {a.firstNo ? `Kuponët nr. ${a.firstNo}–${a.lastNo}` : 'Pa kuponë'} · {a.sales} shitje{a.cancels ? ` · ${a.cancels} anulime` : ''}{a.returns ? ` · ${a.returns} kthime` : ''}
           {a.pending ? ` · ${a.pending} në pritje` : ''}
         </span>
       </div>
