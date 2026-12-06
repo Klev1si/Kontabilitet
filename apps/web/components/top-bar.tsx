@@ -15,7 +15,7 @@ export function TopBar({ me, children }: { me?: Me; children?: React.ReactNode }
       <div className="mx-auto flex max-w-6xl items-center gap-6 px-6 py-3">
         <Link href="/" className="font-semibold text-blue-800">Kontabilist</Link>
         <nav className="flex flex-1 flex-wrap gap-x-4 gap-y-1 text-sm [&>*]:whitespace-nowrap">{children}</nav>
-        {me && <span className="text-sm text-slate-500">{me.fullName}</span>}
+        <Link href="/settings" className="text-sm text-slate-600 hover:underline">{me ? me.fullName : 'Cilësimet'}</Link>
         <button onClick={logout} className="text-sm text-slate-600 hover:underline">Dil</button>
       </div>
     </header>

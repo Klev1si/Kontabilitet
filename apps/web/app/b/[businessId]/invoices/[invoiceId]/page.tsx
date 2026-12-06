@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
+import { InvoiceReminders } from '@/components/invoice-reminders';
 import { api, eur, INVOICE_STATUS, statusLabel, qty, type Invoice } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
 
@@ -223,6 +224,11 @@ export default function InvoicePage() {
               <p className="mt-2 text-xs text-slate-500">Fatura me pagesa nuk anulohet. Për ta anuluar, hiq më parë pagesën (përputhjen te Banka ose mandatin te Arka).</p>
             )}
           </section>
+        )}
+
+        {inv.status === 'issued' && inv.kind === 'sales' && (
+          <InvoiceReminders businessId={businessId} invoiceId={inv.id} partnerEmail={inv.partner.email ?? null}
+            canSend={can('invoices.issue')} open={Number(inv.remaining) > 0} />
         )}
 
         {inv.notes && <p className="whitespace-pre-line text-sm text-slate-600">{inv.notes}</p>}

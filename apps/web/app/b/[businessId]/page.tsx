@@ -95,7 +95,8 @@ export default function DashboardPage() {
 
       {(d.receivables || d.payables) && (
         <section className="grid gap-4 lg:grid-cols-2">
-          {d.receivables && <OpenCard title="Klientët na detyrohen" o={d.receivables} href={href('reports/aging?kind=sales')} invoiceHref={(id) => href(`invoices/${id}`)} />}
+          {d.receivables && <OpenCard title="Klientët na detyrohen" o={d.receivables} href={href('reports/aging?kind=sales')} invoiceHref={(id) => href(`invoices/${id}`)}
+            extra={d.receivables.overdueCount > 0 ? <Link className="text-sm text-blue-700 hover:underline" href={href('reminders')}>Kujtesat →</Link> : null} />}
           {d.payables && <OpenCard title="U detyrohemi furnitorëve" o={d.payables} href={href('reports/aging?kind=purchase')} invoiceHref={(id) => href(`invoices/${id}`)} />}
         </section>
       )}
@@ -141,12 +142,12 @@ function Stat({ label, value, sub, signed, href }: { label: string; value: strin
   return href ? <Link href={href} className="card block p-4 hover:border-blue-400">{body}</Link> : <div className="card p-4">{body}</div>;
 }
 
-function OpenCard({ title, o, href, invoiceHref }: { title: string; o: NonNullable<BusinessDashboard['receivables']>; href: string; invoiceHref: (id: string) => string }) {
+function OpenCard({ title, o, href, invoiceHref, extra }: { title: string; o: NonNullable<BusinessDashboard['receivables']>; href: string; invoiceHref: (id: string) => string; extra?: React.ReactNode }) {
   return (
     <div className="card space-y-3">
       <div className="flex items-baseline justify-between">
         <h2 className="font-semibold">{title}</h2>
-        <Link className="text-sm text-blue-700 hover:underline" href={href}>Mosha e borxheve →</Link>
+        <span className="flex gap-4">{extra}<Link className="text-sm text-blue-700 hover:underline" href={href}>Mosha e borxheve →</Link></span>
       </div>
       <dl className="grid grid-cols-3 gap-3 text-sm">
         <div><dt className="text-slate-500">Të hapura</dt><dd className="text-lg font-semibold tabular-nums">{eur(o.open)}</dd><dd className="text-xs text-slate-500">{o.openCount} fatura</dd></div>

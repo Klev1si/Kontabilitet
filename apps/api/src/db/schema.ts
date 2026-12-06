@@ -723,3 +723,76 @@ export const stockMovements = pgTable('stock_movements', {
   index('stock_movements_doc_idx').on(t.documentId),
   check('stock_movements_sign_ck', sql`${t.quantity} <> 0 and (${t.value} = 0 or sign(${t.value}) = sign(${t.quantity}))`),
 ]);
+
+// ---------- Email-et: kujtesat për pagesë dhe njoftimet për afatet ----------
+
+/** Kujtesat automatike për faturat e papaguara: ditët pas afatit kur dërgohen. */
+export const reminderSettings = pgTable('reminder_settings', {
+  businessId: uuid('business_id').primaryKey().references(() => businesses.id, { onDelete: 'cascade' }),
+  enabled: boolean('enabled').notNull().default(false),
+  /** P.sh. {3,15,30}: kujtesa e parë 3 ditë pas afatit, e dyta pas 15, e treta pas 30 */
+  steps: integer('steps').array().notNull().default(sql`'{3,15,30}'::integer[]`),
+  /** Ku përgjigjet klienti (email-i i biznesit ose i kontabilistit) */
+  replyTo: text('reply_to'),
+  /** Teksti hyrës; mungon: teksti i paracaktuar */
+  message: text('message'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [check('reminder_settings_steps_ck', sql`cardinality(${t.steps}) between 1 and 6 and 0 < all(${t.steps}) and 366 > all(${t.steps})`)]);
+
+export const emailKind = pgEnum('email_kind', ['invoice_reminder', 'deadline_digest']);
+/** logged: pa SMTP (zhvillim), mesazhi vetëm u regjistrua */
+export const emailStatus = pgEnum('email_status', ['pending', 'sent', 'logged', 'failed']);
+
+/** Çdo email që del: përmbajtja nuk ndryshon, vetëm statusi i dërgimit. */
+export const emailOutbox = pgTable('email_outbox', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** Email-et e një biznesi (kujtesat); null për njoftimet e përdoruesit */
+  businessId: uuid('business_id').references(() => businesses.id, { onDelete: 'cascade' }),
+  /** Marrësi kur është përdorues i aplikacionit (njoftimet për afatet) */
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+  kind: emailKind('kind').notNull(),
+  to: text('to').notNull(),
+  replyTo: text('reply_to'),
+  subject: text('subject').notNull(),
+  text: text('text').notNull(),
+  html: text('html').notNull(),
+  status: emailStatus('status').notNull().default('pending'),
+  error: text('error'),
+  messageId: text('message_id'),
+  /** Kush e dërgoi me dorë; null: automatikisht */
+  createdBy: uuid('created_by').references(() => users.id),
+  /** P.sh. "digest:<përdoruesi>:<data>": i njëjti njoftim nuk dërgohet dy herë */
+  dedupeKey: text('dedupe_key'),
+  createdAt: createdAt(),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+}, (t) => [
+  index('email_outbox_business_idx').on(t.businessId, t.createdAt),
+  uniqueIndex('email_outbox_dedupe_uq').on(t.dedupeKey),
+  check('email_outbox_owner_ck', sql`${t.businessId} is not null or ${t.userId} is not null`),
+]);
+
+/** Cilat fatura u kujtuan, me cilin email dhe në cilin hap (0 = me dorë). */
+export const invoiceReminders = pgTable('invoice_reminders', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  invoiceId: uuid('invoice_id').notNull().references(() => invoices.id),
+  emailId: uuid('email_id').notNull().references(() => emailOutbox.id),
+  step: integer('step').notNull(),
+  /** Data (në Kosovë) kur u dërgua: prej saj numërohen ditët deri te kujtesa tjetër */
+  date: date('date').notNull(),
+  /** Mbetja dhe ditët e vonesës kur u dërgua */
+  remaining: numeric('remaining', { precision: 18, scale: 2 }).notNull(),
+  daysOverdue: integer('days_overdue').notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  index('invoice_reminders_invoice_idx').on(t.invoiceId),
+  uniqueIndex('invoice_reminders_step_uq').on(t.invoiceId, t.step).where(sql`${t.step} > 0`),
+  check('invoice_reminders_step_ck', sql`${t.step} >= 0`),
+]);
+
+/** Parapëlqimet e përdoruesit për njoftimet me email. */
+export const userSettings = pgTable('user_settings', {
+  userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  deadlineDigest: boolean('deadline_digest').notNull().default(true),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});

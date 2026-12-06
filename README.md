@@ -27,6 +27,7 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Fiskalizimi (ATK): pajisjet POS, kuponët fiskalë me QR, dërgimi te ATK, anulimi, raporti ditor
 - Pagat: punonjësit, listëpagesa mujore me pension dhe tatim në paga, fletëpagesat, deklarata mujore (CSV)
 - Paneli: afatet (TVSH, pagat), detyrat në pritje, shifrat e muajit dhe vitit, grafiku 12-mujor, borxhet; paneli i zyrës për të gjitha bizneset
+- Kujtesat me email: klientëve për faturat e papaguara (automatike sipas hapave ose me dorë) dhe njoftimet për afatet
 - Inventari: artikujt, magazinat, kosto mesatare, hyrje/dalje/transferim/inventarizim, lidhja me faturat dhe kuponët
 
 ### Faturat dhe libri kryesor
@@ -183,7 +184,22 @@ Secili përdorues sheh vetëm pjesët që i lejon roli (p.sh. llogaritësi i pag
 - **Grafiku** i 12 muajve të fundit (me tabelë si alternativë) dhe **borxhet**: të hapura, me afat të kaluar, me afat
   brenda 7 ditëve, dhe 5 faturat më të vonuara.
 
-Ende jo: njoftimet me email, afatet e tatimit në fitim dhe të tatimit në burim, shënimi i deklaratës si e dorëzuar.
+Ende jo: afatet e tatimit në fitim dhe të tatimit në burim, shënimi i deklaratës si e dorëzuar.
+
+### Kujtesat me email
+
+- **Kujtesat për pagesë** (Shitjet → *Kujtesat për pagesë*): hapat në ditë pas afatit (p.sh. 3, 15, 30). Çdo mëngjes del
+  një email për klient me të gjitha faturat që kanë arritur hapin e radhës: numri, data, afati, ditët e vonesës, shuma e
+  mbetur, totali, IBAN-et e biznesit (nga Banka) dhe nënshkrimi me NUI. Çdo hap dërgohet një herë për faturë; pas një
+  kujtese, edhe me dorë, pritet 3 ditë; fatura e paguar nuk kujtohet. Klientët pa email shfaqen në listë për t'u plotësuar.
+- **Me dorë**: te fatura, *Dërgo kujtesë me email* (marrës dhe tekst sipas dëshirës), dhe *Dërgo tani* për listën e ditës.
+- **Email-et e dërguara** ruhen me përmbajtjen dhe statusin (dërguar, dështoi, vetëm regjistruar); kur dërgimi dështon,
+  hapi lirohet dhe provohet sërish. Baza nuk lejon ndryshimin e përmbajtjes së email-it (`drizzle/0021_reminders_rules.sql`).
+- **Njoftimet për afatet** (për kontabilistët): një email në ditë kur afati më i afërt i një biznesi është pas 5 ose 2 ditësh,
+  ose sot, me detyrat urgjente. Ndalen te *Cilësimet* (lart djathtas).
+- Konfigurimi në `apps/api/.env`: `SMTP_URL` (p.sh. `smtps://user:pass@smtp.example.com:465`), `MAIL_FROM`, dhe
+  `REMINDERS_ENABLED=true` për dërgimin automatik çdo ditë pas orës `REMINDERS_HOUR` (8, koha e Kosovës).
+  Pa `SMTP_URL` email-et vetëm regjistrohen dhe shihen te *Email-et e dërguara*.
 
 ## Struktura
 
@@ -305,7 +321,8 @@ anulimi, libri i shitjeve, raporti ditor, rregullat e bazës, lejet) dhe pagat (
 regjistrimi kontabël, një listëpagesë për muaj, anulimi në muaj të mbyllur, deklarata CSV, rregullat e bazës, rolet) dhe inventarin
 (kosto mesatare, blerja dhe shitja me faturë e kupon, stoku jo negativ edhe për data të vjetra, transferimi, inventarizimi,
 anulimet, gjendja e barazuar me 13xx, rregullat e bazës, lejet) dhe panelin (shifrat mujore dhe vjetore, borxhet e vonuara,
-afatet e TVSH-së dhe pagave, detyrat, paneli i zyrës, pjesët sipas rolit).
+afatet e TVSH-së dhe pagave, detyrat, paneli i zyrës, pjesët sipas rolit) dhe kujtesat me email (hapat, grupimi sipas klientit,
+ditët e qetësisë, kujtesa me dorë, SMTP i vërtetë dhe dështimi, rregullat e bazës, njoftimet për afatet).
 
 ## Shënime
 

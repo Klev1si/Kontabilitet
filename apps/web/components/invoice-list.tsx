@@ -42,9 +42,12 @@ export function InvoiceList({ kind }: { kind: InvoiceKind }) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">{TITLE[kind]}</h1>
-        {can('invoices.create') && (
-          <Link className="btn" href={`/b/${businessId}/invoices/new?kind=${kind}`}>{NEW_LABEL[kind]}</Link>
-        )}
+        <div className="flex gap-2">
+          {kind === 'sales' && <Link className="btn-secondary" href={`/b/${businessId}/reminders`}>Kujtesat për pagesë</Link>}
+          {can('invoices.create') && (
+            <Link className="btn" href={`/b/${businessId}/invoices/new?kind=${kind}`}>{NEW_LABEL[kind]}</Link>
+          )}
+        </div>
       </div>
 
       <div className="card flex flex-wrap items-end gap-3 py-4">
