@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
-type Item = { href: string; label: string; also?: string[] };
+type Item = { href: string; label: string; also?: string[]; perm?: string; adminOnly?: boolean };
 type Entry = Item | { label: string; items: Item[] };
 
 const NAV: Entry[] = [
@@ -12,46 +12,58 @@ const NAV: Entry[] = [
   {
     label: 'Shitjet',
     items: [
-      { href: 'sales', label: 'Faturat e shitjes' },
-      { href: 'fiscal', label: 'Fiskalizimi' },
-      { href: 'reminders', label: 'Kujtesat për pagesë' },
+      { href: 'sales', label: 'Faturat e shitjes', perm: 'invoices.read' },
+      { href: 'fiscal', label: 'Fiskalizimi', perm: 'fiscal.read' },
+      { href: 'reminders', label: 'Kujtesat për pagesë', perm: 'invoices.read' },
     ],
   },
   {
     label: 'Blerjet',
     items: [
-      { href: 'purchases', label: 'Faturat e blerjes' },
-      { href: 'imports', label: 'Importi' },
+      { href: 'purchases', label: 'Faturat e blerjes', perm: 'invoices.read' },
+      { href: 'imports', label: 'Importi', perm: 'invoices.read' },
     ],
   },
-  { href: 'inventory', label: 'Inventari' },
+  { href: 'inventory', label: 'Inventari', perm: 'inventory.read' },
   {
     label: 'Banka & Arka',
     items: [
-      { href: 'bank', label: 'Banka' },
-      { href: 'cash', label: 'Arka' },
+      { href: 'bank', label: 'Banka', perm: 'bank.read' },
+      { href: 'cash', label: 'Arka', perm: 'cash.read' },
     ],
   },
-  { href: 'payroll', label: 'Pagat' },
-  { href: 'vat', label: 'TVSH' },
-  { href: 'partners', label: 'Partnerët' },
+  { href: 'payroll', label: 'Pagat', perm: 'payroll.read' },
+  { href: 'vat', label: 'TVSH', perm: 'reports.read' },
+  { href: 'partners', label: 'Partnerët', perm: 'invoices.read' },
   {
     label: 'Kontabiliteti',
     items: [
-      { href: 'journal', label: 'Regjistrimet' },
-      { href: 'accounts', label: 'Plani kontabël' },
-      { href: 'opening', label: 'Gjendja fillestare' },
-      { href: 'periods', label: 'Periudhat' },
+      { href: 'journal', label: 'Regjistrimet', perm: 'journal.read' },
+      { href: 'accounts', label: 'Plani kontabël', perm: 'journal.read' },
+      { href: 'opening', label: 'Gjendja fillestare', perm: 'journal.read' },
+      { href: 'periods', label: 'Periudhat', perm: 'journal.read' },
     ],
   },
-  { href: 'reports', label: 'Raportet', also: ['trial-balance'] },
+  { href: 'reports', label: 'Raportet', also: ['trial-balance'], perm: 'reports.read' },
+  { href: 'users', label: 'Përdoruesit', adminOnly: true },
 ];
 
 function isGroup(e: Entry): e is { label: string; items: Item[] } {
   return 'items' in e;
 }
 
-export function BusinessNav({ businessId }: { businessId: string }) {
+/** Menyja sipas lejeve: pa qasje (ende pa u ngarkuar) shfaqet vetëm Paneli. */
+function visibleNav(access?: { role: string; permissions: string[] }): Entry[] {
+  const can = (i: Item) => (i.adminOnly ? !!access?.role.startsWith('firm_') : !i.perm || !!access?.permissions.includes(i.perm));
+  return NAV.flatMap((e): Entry[] => {
+    if (!isGroup(e)) return can(e) ? [e] : [];
+    const items = e.items.filter(can);
+    return items.length ? [{ ...e, items }] : [];
+  });
+}
+
+export function BusinessNav({ businessId, access }: { businessId: string; access?: { role: string; permissions: string[] } }) {
+  const NAV = visibleNav(access);
   const pathname = usePathname();
   const base = `/b/${businessId}`;
   const [open, setOpen] = useState<string | null>(null);

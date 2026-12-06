@@ -796,3 +796,27 @@ export const userSettings = pgTable('user_settings', {
   deadlineDigest: boolean('deadline_digest').notNull().default(true),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+// ---------- Ftesat për përdoruesit e biznesit ----------
+
+/**
+ * Ftesë me email për t'u bashkuar me një biznes me një rol. Lidhja mban një token të rastësishëm;
+ * në bazë ruhet vetëm hash-i i tij. Pranohet vetëm nga përdoruesi me të njëjtin email.
+ */
+export const invitations = pgTable('invitations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  email: text('email').notNull(),
+  roleKey: text('role_key').notNull().references(() => roles.key),
+  tokenHash: text('token_hash').notNull(),
+  invitedBy: uuid('invited_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+  acceptedBy: uuid('accepted_by').references(() => users.id),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+}, (t) => [
+  uniqueIndex('invitations_token_uq').on(t.tokenHash),
+  uniqueIndex('invitations_pending_uq').on(t.businessId, sql`lower(${t.email})`).where(sql`${t.acceptedAt} is null and ${t.revokedAt} is null`),
+  index('invitations_business_idx').on(t.businessId, t.createdAt),
+]);

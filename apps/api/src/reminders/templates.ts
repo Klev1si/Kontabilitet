@@ -73,3 +73,23 @@ ${b.overdueReceivables ? `<li>Borxhe të klientëve me afat të kaluar: ${eur(b.
 </body></html>`;
   return { subject, text, html };
 }
+
+export function invitationEmail(p: { businessName: string; firmName: string; roleName: string; invitedBy: string; link: string; expiresAt: Date; existingUser: boolean }) {
+  const until = dmy(p.expiresAt.toISOString().slice(0, 10));
+  const action = p.existingUser ? 'Kyçuni me llogarinë tuaj dhe pranoni ftesën' : 'Krijoni fjalëkalimin dhe pranoni ftesën';
+  const subject = `Ftesë për ${p.businessName} në Kontabilist`;
+  const text = [
+    'Përshëndetje,', '',
+    `${p.invitedBy} (${p.firmName}) ju fton të keni qasje në ${p.businessName} si "${p.roleName}".`, '',
+    `${action}:`, p.link, '',
+    `Lidhja vlen deri më ${until} dhe mund të përdoret vetëm një herë.`,
+    'Nëse nuk e prisnit këtë ftesë, mund ta injoroni këtë email.',
+  ].join('\n');
+  const html = `<!doctype html><html><body style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#0f172a;line-height:1.5">
+<p>Përshëndetje,</p>
+<p><strong>${esc(p.invitedBy)}</strong> (${esc(p.firmName)}) ju fton të keni qasje në <strong>${esc(p.businessName)}</strong> si <strong>${esc(p.roleName)}</strong>.</p>
+<p style="margin:24px 0"><a href="${esc(p.link)}" style="background:#1d4ed8;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold">${esc(action)}</a></p>
+<p style="color:#475569">Lidhja vlen deri më ${until} dhe mund të përdoret vetëm një herë.<br>Nëse nuk e prisnit këtë ftesë, mund ta injoroni këtë email.</p>
+</body></html>`;
+  return { subject, text, html };
+}

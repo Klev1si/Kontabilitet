@@ -8,6 +8,8 @@ import { BusinessGuard } from './businesses/business-access';
 import { DashboardController } from './dashboard/dashboard.controller';
 import { DashboardService } from './dashboard/dashboard.service';
 import { Mailer } from './reminders/mailer';
+import { InvitationsController, MembersController } from './members/members.controller';
+import { MembersService } from './members/members.service';
 import { NotificationsController, RemindersController } from './reminders/reminders.controller';
 import { RemindersScheduler } from './reminders/reminders.scheduler';
 import { RemindersService } from './reminders/reminders.service';
@@ -37,7 +39,7 @@ import { VatService } from './vat/vat.service';
 
 @Module({
   imports: [DbModule, AuthModule],
-  controllers: [BusinessesController, LedgerController, InvoicesController, CustomsController, BankController, VatController, OpeningController, CashController, ReportsController, YearsController, FiscalController, PayrollController, InventoryController, DashboardController, RemindersController, NotificationsController],
-  providers: [LedgerService, InvoicesService, CustomsService, BankService, VatService, OpeningService, CashService, ReportsService, YearsService, FiscalService, AtkClient, PayrollService, InventoryService, DashboardService, Mailer, RemindersService, RemindersScheduler, BusinessGuard],
+  controllers: [BusinessesController, LedgerController, InvoicesController, CustomsController, BankController, VatController, OpeningController, CashController, ReportsController, YearsController, FiscalController, PayrollController, InventoryController, DashboardController, RemindersController, NotificationsController, MembersController, InvitationsController],
+  providers: [LedgerService, InvoicesService, CustomsService, BankService, VatService, OpeningService, CashService, ReportsService, YearsService, FiscalService, AtkClient, PayrollService, InventoryService, DashboardService, Mailer, RemindersService, RemindersScheduler, MembersService, BusinessGuard],
 })
 export class AppModule {}

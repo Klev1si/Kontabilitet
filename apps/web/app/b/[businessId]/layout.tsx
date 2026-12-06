@@ -20,7 +20,7 @@ export default function BusinessLayout({ children }: { children: React.ReactNode
   return (
     <BusinessCtx.Provider value={business}>
       <TopBar title={business?.name ?? '…'}>
-        <BusinessNav businessId={businessId} />
+        <BusinessNav businessId={businessId} access={business?.access} />
       </TopBar>
       <main className="mx-auto max-w-6xl p-6 print:max-w-none print:p-0">
         {error ? <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p> : children}

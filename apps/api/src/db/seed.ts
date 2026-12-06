@@ -556,13 +556,32 @@ async function barber(api: Api, firmId: string) {
   return { b };
 }
 
+// ---------- Përdoruesit e bizneseve (me ftesë, si në përdorim të vërtetë) ----------
+
+const PEOPLE = [
+  { biz: 'market', email: 'pronari@market-dardania.test', roleKey: 'client_owner', fullName: 'Besnik Morina', label: 'pronari i Market Dardania (vetëm lexim)' },
+  { biz: 'market', email: 'arka@market-dardania.test', roleKey: 'cashier', fullName: 'Drita Berisha', label: 'arkëtarja e Market Dardania' },
+  { biz: 'studio', email: 'blerta@studio-bardhi.test', roleKey: 'client_owner', fullName: 'Blerta Bardhi', label: 'pronarja e Studio Bardhi (vetëm lexim)' },
+] as const;
+
+async function people(api: Api, base: string, biz: { market: Biz; studio: Biz }) {
+  for (const p of PEOPLE) {
+    const inv = await api.post(biz[p.biz].p('/invitations'), { email: p.email, roleKey: p.roleKey });
+    const token = String(inv.link).split('/invite/')[1];
+    await new Api(base).post(`/invitations/${token}/register`, { fullName: p.fullName, password: PASSWORD });
+  }
+  // Një ftesë që pret ende përgjigje
+  await api.post(biz.studio.p('/invitations'), { email: 'auditori@revizioni-demo.test', roleKey: 'auditor' });
+}
+
 // ---------- Nisja ----------
 
 async function main() {
   const app = await createApp({ logger: ['error', 'warn'] });
   await app.listen(0, '127.0.0.1');
   const port = (app.getHttpServer().address() as AddressInfo).port;
-  const api = new Api(`http://127.0.0.1:${port}`);
+  const base = `http://127.0.0.1:${port}`;
+  const api = new Api(base);
   try {
     let firmId: string;
     try {
@@ -581,7 +600,12 @@ async function main() {
     console.log(`  ✓ ${s.b.name}: ${s.b.stats.sales} fatura shitjeje, ${s.b.stats.purchases} blerjeje, ${s.b.stats.bankTx} lëvizje bankare`);
     const r = await barber(api, firmId);
     console.log(`  ✓ ${r.b.name}: ${r.b.stats.sales} fatura shitjeje, ${r.b.stats.purchases} blerjeje, ${r.b.stats.cashDocs} mandate arke`);
-    console.log(`\nGati për ${Math.round((Date.now() - t0) / 1000)} s. Hyr në http://localhost:3000 me:\n  email:      ${EMAIL}\n  fjalëkalimi: ${PASSWORD}\n`);
+    await people(api, base, { market: m.b, studio: s.b });
+    console.log(`  ✓ ${PEOPLE.length} përdorues të bizneseve dhe 1 ftesë në pritje`);
+    console.log(`\nGati për ${Math.round((Date.now() - t0) / 1000)} s. Hyr në http://localhost:3000 (fjalëkalimi për të gjithë: ${PASSWORD}):`);
+    console.log(`  ${EMAIL.padEnd(32)} zyra e kontabilitetit (të gjitha bizneset)`);
+    for (const p of PEOPLE) console.log(`  ${p.email.padEnd(32)} ${p.label}`);
+    console.log('');
   } finally {
     await app.close();
   }

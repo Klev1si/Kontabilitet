@@ -155,6 +155,20 @@
       "when": 1796515999113,
       "tag": "0021_reminders_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796552102449,
+      "tag": "0022_invitations",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796552103005,
+      "tag": "0023_invitations_rules",
+      "breakpoints": true
     }
   ]
 }

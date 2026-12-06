@@ -1,12 +1,14 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { api, eur, type Business, type Category, type Me } from '@/lib/api';
 import { TopBar } from '@/components/top-bar';
 import { daysLabel, fmtDate, type OfficeDashboard } from '@/lib/dashboard';
 
 export default function HomePage() {
+  const router = useRouter();
   const [me, setMe] = useState<Me>();
   const [list, setList] = useState<Business[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -25,6 +27,11 @@ export default function HomePage() {
   useEffect(() => {
     load().catch((e) => setError(e.message));
   }, [load]);
+
+  // Përdoruesi i ftuar në një biznes të vetëm (p.sh. pronari ose arkëtari) shkon drejt te ai.
+  useEffect(() => {
+    if (me && me.firms.length === 0 && list.length === 1) router.replace(`/b/${list[0].id}`);
+  }, [me, list, router]);
 
   const adminFirm = me?.firms.find((f) => f.role === 'owner' || f.role === 'admin');
 
@@ -111,7 +118,7 @@ export default function HomePage() {
         )}
 
         {list.length === 0 ? (
-          <p className="card text-slate-600">Nuk ka ende biznese. {adminFirm ? 'Shto biznesin e parë.' : ''}</p>
+          <p className="card text-slate-600">{adminFirm ? 'Nuk ka ende biznese. Shto biznesin e parë.' : 'Nuk keni ende qasje në asnjë biznes. Zyra e kontabilitetit ju dërgon një ftesë me email.'}</p>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
             {list.map((b) => {

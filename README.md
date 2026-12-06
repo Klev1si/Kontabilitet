@@ -201,6 +201,16 @@ Ende jo: afatet e tatimit në fitim dhe të tatimit në burim, shënimi i deklar
   `REMINDERS_ENABLED=true` për dërgimin automatik çdo ditë pas orës `REMINDERS_HOUR` (8, koha e Kosovës).
   Pa `SMTP_URL` email-et vetëm regjistrohen dhe shihen te *Email-et e dërguara*.
 
+### Përdoruesit e biznesit
+
+Te **Përdoruesit** (menyja e biznesit, vetëm për pronarin/administratorin e zyrës) ftohet dikush me email dhe rol: pronari i biznesit (vetëm lexim), arkëtari, kontabilisti, kontabilisti kryesor, llogaritësi i pagave ose auditori.
+
+- I ftuari merr një lidhje që vlen 7 ditë dhe përdoret një herë. Pa llogari, krijon fjalëkalimin; me llogari, kyçet. Ftesën e pranon vetëm llogaria me email-in e ftesës.
+- Pa `SMTP_URL` email-i nuk dërgohet, por lidhja shfaqet te zyra për ta dërguar vetë (butoni "Kopjo").
+- Ftesat ridërgohen (lidhja e vjetër nuk vlen më) ose anulohen; rolet ndryshohen dhe qasja hiqet nga e njëjta faqe.
+- Menyja dhe paneli shfaqin vetëm atë që lejon roli; lejet i zbaton edhe API-ja dhe baza (RLS).
+- Në bazë ruhet vetëm hash-i i tokenit. Ftesat i sheh vetëm zyra; pranimi bëhet me funksionin `app_accept_invitation`, që kontrollon afatin, statusin dhe email-in (`drizzle/0023_invitations_rules.sql`).
+
 ## Struktura
 
 ```
@@ -312,6 +322,8 @@ Krijon zyrën "Zyra e Kontabilitetit Demo" me tre biznese dhe veprimtari nga 1 j
 - **Market Dardania Sh.p.k.** (pakicë, TVSH): 10 artikuj në dy magazina, blerje dhe shitje me faturë çdo muaj, transferime, mall i skaduar, inventarizim, import nga Italia me deklaratë doganore, 3 punonjës, ekstrakti bankar i vitit i përputhur me faturat, pagat, TVSH-në dhe tarifat, mandate arke, derdhje në bankë, kuponë fiskalë të sotëm, dy lëvizje pa përputhje dhe dy drafte.
 - **Studio Arkitekture Bardhi** (shërbime, TVSH): fatura shërbimesh, qira, licenca, 3 punonjës, banka.
 - **Berberi Ardi** (individual, pa TVSH): vetëm arkë, me tërheqje të pronarit.
+
+Krijohen edhe përdoruesit e bizneseve (fjalëkalimi `demo-kontabilist`): `pronari@market-dardania.test` (pronari, vetëm lexim), `arka@market-dardania.test` (arkëtarja) dhe `blerta@studio-bardhi.test` (pronarja e studios), plus një ftesë në pritje.
 
 Disa klientë paguajnë me vonesë, ndaj ka borxhe të vonuara dhe kujtesa (vetëm të regjistruara, pa u dërguar). Muajt deri dy muaj më parë mbyllen. Gjithçka kalon përmes API-së, me të njëjtat rregulla si në përdorim. Nëse përdoruesi demo ekziston, skripti ndalon; për një kopje tjetër: `DEMO_EMAIL=demo2@kontabilist.test pnpm db:seed`.
 

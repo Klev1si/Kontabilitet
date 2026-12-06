@@ -39,7 +39,9 @@ export class DashboardService {
       return {
         biz,
         finance: can('reports.read') ? await this.finance(tx, date) : null,
-        liquidity: can('reports.read') || can('bank.read') || can('cash.read') ? await this.liquidity(tx, date) : null,
+        liquidity: can('reports.read') || can('bank.read') || can('cash.read')
+          ? await this.liquidity(tx, date, { bank: can('reports.read') || can('bank.read'), cash: can('reports.read') || can('cash.read') })
+          : null,
         receivables: can('invoices.read') ? await this.openInvoices(tx, 'sales', date) : null,
         payables: can('invoices.read') ? await this.openInvoices(tx, 'purchase', date) : null,
         fiscalToday: can('fiscal.read') ? await this.fiscalToday(tx, date) : null,
@@ -50,7 +52,7 @@ export class DashboardService {
 
     // Afatet e muajit të kaluar
     const deadlines: Deadline[] = [];
-    if (data.biz.vatRegistered && can('invoices.read')) {
+    if (data.biz.vatRegistered && can('reports.read')) {
       const { due } = periodBounds(prev.year, prev.month);
       const v = await this.vat.period(ctx, prev.year, prev.month);
       const net = new Decimal(v.summary.netVat);
@@ -135,7 +137,8 @@ export class DashboardService {
     };
   }
 
-  private async liquidity(tx: Tx, date: string) {
+  /** Saldot e bankës dhe arkës; secila vetëm me lejen e vet (arkëtari nuk sheh bankën). */
+  private async liquidity(tx: Tx, date: string, show: { bank: boolean; cash: boolean }) {
     const rows = (await tx.execute<{ kind: 'bank' | 'cash'; id: string; name: string; code: string; balance: string }>(sql`
       select x.kind, x.id, x.name, a.code,
              coalesce((select sum(l.debit - l.credit) from journal_lines l join journal_entries e on e.id = l.entry_id
@@ -143,7 +146,7 @@ export class DashboardService {
         from (select 'bank' as kind, id, name, ledger_account_id from bank_accounts
               union all select 'cash', id, name, ledger_account_id from cash_registers) x
         join accounts a on a.id = x.ledger_account_id
-       order by x.kind, a.code`)).rows;
+       order by x.kind, a.code`)).rows.filter((r) => show[r.kind]);
     return { accounts: rows, total: money(rows.reduce((s, r) => s.plus(r.balance), new Decimal(0))) };
   }
 
