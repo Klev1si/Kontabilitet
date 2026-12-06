@@ -6,8 +6,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, eur, type Account, type Invoice, type InvoiceKind, type Partner } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
 import { PartnerForm } from '@/components/partner-form';
+import type { Item, Warehouse } from '@/lib/inventory';
 
 type Line = {
+  itemId: string;
   description: string;
   accountId: string;
   quantity: string;
@@ -75,6 +77,9 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [partners, setPartners] = useState<Partner[]>([]);
   const [showPartner, setShowPartner] = useState(false);
+  const [items, setItems] = useState<Item[]>([]);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [warehouseId, setWarehouseId] = useState(invoice?.warehouseId ?? '');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
@@ -85,7 +90,7 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
   const [notes, setNotes] = useState(invoice?.notes ?? '');
   const [lines, setLines] = useState<Line[]>(
     invoice?.lines.map((l) => ({
-      description: l.description, accountId: l.accountId, quantity: String(Number(l.quantity)), unit: l.unit ?? '',
+      itemId: l.itemId ?? '', description: l.description, accountId: l.accountId, quantity: String(Number(l.quantity)), unit: l.unit ?? '',
       unitPrice: String(Number(l.unitPrice)), discountPercent: String(Number(l.discountPercent)), vatRate: String(Number(l.vatRate)),
     })) ?? [],
   );
@@ -100,7 +105,7 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
   }, [lineAccounts, kind]);
 
   const emptyLine = (): Line => ({
-    description: '', accountId: defaultAccount, quantity: '1', unit: 'copë', unitPrice: '', discountPercent: '0', vatRate: defaultRate,
+    itemId: '', description: '', accountId: defaultAccount, quantity: '1', unit: 'copë', unitPrice: '', discountPercent: '0', vatRate: defaultRate,
   });
 
   useEffect(() => {
@@ -111,6 +116,14 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
       setAccounts(a);
       setPartners(p);
     }, (e) => setError(e.message));
+    // Artikujt e magazinës (vetëm nëse përdoruesi e sheh inventarin).
+    Promise.all([
+      api<Item[]>(`/businesses/${businessId}/inventory/items`),
+      api<Warehouse[]>(`/businesses/${businessId}/inventory/warehouses`),
+    ]).then(([i, w]) => {
+      setItems(i);
+      setWarehouses(w.filter((x) => x.active));
+    }, () => {});
   }, [businessId]);
 
   // Rreshti i parë shtohet kur dihet llogaria e paracaktuar.
@@ -132,13 +145,32 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
     setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   }
 
+  /** Zgjedhja e artikullit plotëson përshkrimin, njësinë, llogarinë dhe (te shitja) çmimin pa TVSH. */
+  function pickItem(i: number, itemId: string) {
+    const it = items.find((x) => x.id === itemId);
+    if (!it) return setLine(i, { itemId: '' });
+    const rate = vatAllowed ? String(Number(it.vatRate)) : '0';
+    const patch: Partial<Line> = { itemId, description: it.name, unit: it.unit };
+    if (kind === 'sales') {
+      // Çmimi i artikullit përfshin TVSH-në; në faturë shkruhet pa TVSH (4 decimale).
+      const net = Number(it.salePrice) / (1 + Number(it.vatRate) / 100);
+      Object.assign(patch, { accountId: it.revenueAccountId, vatRate: rate, unitPrice: Number(it.salePrice) ? String(Math.round(net * 10000) / 10000) : '' });
+    } else {
+      Object.assign(patch, { accountId: it.stockAccountId });
+    }
+    setLine(i, patch);
+  }
+  const usesItems = lines.some((l) => l.itemId);
+  const activeItems = items.filter((x) => x.active || lines.some((l) => l.itemId === x.id));
+
   async function save(thenIssue: boolean) {
     setBusy(true);
     setError(undefined);
     try {
       const body = {
         kind, partnerId, issueDate, dueDate: dueDate || null, number: kind === 'purchase' ? number : null, notes,
-        lines: lines.map((l) => ({ ...l, unit: l.unit || null })),
+        warehouseId: usesItems && warehouseId ? warehouseId : null,
+        lines: lines.map((l) => ({ ...l, itemId: l.itemId || null, unit: l.unit || null })),
       };
       const saved = invoice
         ? await api<Invoice>(`/businesses/${businessId}/invoices/${invoice.id}`, { method: 'PUT', json: body })
@@ -202,6 +234,15 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
         ) : (
           <p className="text-sm text-slate-500 md:col-span-2 md:self-end">Numri jepet automatikisht kur fatura lëshohet.</p>
         )}
+        {usesItems && warehouses.length > 1 && (
+          <div>
+            <label className="label" htmlFor="warehouse">Magazina</label>
+            <select id="warehouse" className="input" value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
+              <option value="">{warehouses.find((w) => w.isDefault)?.name ?? 'Kryesore'} (kryesore)</option>
+              {warehouses.filter((w) => !w.isDefault).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+          </div>
+        )}
         {showPartner && (
           <div className="rounded-md border border-slate-200 bg-slate-50 p-4 md:col-span-4">
             <PartnerForm
@@ -218,9 +259,10 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
       </div>
 
       <div className="card overflow-x-auto p-0">
-        <table className="table min-w-[960px]">
+        <table className={`table ${activeItems.length ? "min-w-[1140px]" : "min-w-[960px]"}`}>
           <thead>
             <tr>
+              {activeItems.length > 0 && <th className="w-44">Artikulli</th>}
               <th>Përshkrimi</th>
               <th className="w-48">{L.accountHint}</th>
               <th className="w-24 num">Sasia</th>
@@ -235,9 +277,18 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
           <tbody>
             {lines.map((l, i) => (
               <tr key={i}>
+                {activeItems.length > 0 && (
+                  <td>
+                    <select className="input" value={l.itemId} onChange={(e) => pickItem(i, e.target.value)} aria-label={`Artikulli i rreshtit ${i + 1}`}>
+                      <option value="">—</option>
+                      {activeItems.map((it) => <option key={it.id} value={it.id}>{it.code} · {it.name}</option>)}
+                    </select>
+                  </td>
+                )}
                 <td><input className="input" value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} aria-label={`Përshkrimi i rreshtit ${i + 1}`} /></td>
                 <td>
-                  <select className="input" value={l.accountId} onChange={(e) => setLine(i, { accountId: e.target.value })} aria-label={`Llogaria e rreshtit ${i + 1}`}>
+                  <select className="input" value={l.accountId} disabled={kind === 'purchase' && !!l.itemId}
+                    title={kind === 'purchase' && l.itemId ? 'Blerja e artikullit shkon te llogaria e tij e stokut' : undefined} onChange={(e) => setLine(i, { accountId: e.target.value })} aria-label={`Llogaria e rreshtit ${i + 1}`}>
                     {lineAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
                   </select>
                 </td>

@@ -1,0 +1,44 @@
+export type Warehouse = { id: string; name: string; isDefault: boolean; active: boolean };
+
+export type Item = {
+  id: string; code: string; barcode: string | null; name: string; unit: string; vatRate: string; salePrice: string;
+  stockAccountId: string; stockAccountCode: string; revenueAccountId: string; revenueAccountCode: string; active: boolean;
+  totalQuantity: string; totalValue: string; avgCost: string | null;
+  /** Sasia në magazinën e filtruar (ose gjithsej) */
+  quantity: string;
+};
+
+export type StockKind = 'receipt' | 'issue' | 'transfer' | 'count' | 'sale' | 'purchase' | 'pos';
+export const KIND_LABEL: Record<StockKind, string> = {
+  receipt: 'Hyrje në magazinë', issue: 'Dalje nga magazina', transfer: 'Transferim', count: 'Inventarizim',
+  sale: 'Shitje me faturë', purchase: 'Blerje me faturë', pos: 'Shitje me kupon fiskal',
+};
+/** Llojet që krijohen me dorë te Inventari */
+export const MANUAL_KINDS = ['receipt', 'issue', 'transfer', 'count'] as const;
+
+export type StockDocSummary = {
+  id: string; number: string; kind: StockKind; status: 'posted' | 'cancelled'; date: string; description: string;
+  warehouseName: string; toWarehouseName: string | null; invoiceId: string | null; couponId: string | null; value: string; lines: number;
+};
+
+export type StockDoc = {
+  id: string; number: string; kind: StockKind; kindLabel: string; status: 'posted' | 'cancelled'; date: string; description: string;
+  warehouseId: string; warehouseName: string; toWarehouseId: string | null; toWarehouseName: string | null;
+  invoiceId: string | null; couponId: string | null; journalEntryId: string | null; reversalEntryId: string | null;
+  cancelDate: string | null; createdAt: string;
+  counterpart: { code: string; name: string } | null;
+  lines: { itemId: string; code: string; name: string; unit: string; warehouseId: string; warehouseName: string; quantity: string; value: string; unitCost: string; reversal: boolean; date: string }[];
+};
+
+export type ItemCard = {
+  item: { id: string; code: string; name: string; unit: string }; from: string; to: string;
+  opening: { quantity: string; value: string }; closing: { quantity: string; value: string };
+  lines: { seq: number; date: string; quantity: string; value: string; reversal: boolean; documentId: string; number: string; kind: StockKind; kindLabel: string;
+    description: string; invoiceId: string | null; warehouseName: string; balanceQuantity: string; balanceValue: string }[];
+};
+
+export type Valuation = {
+  date: string; warehouseId: string | null; total: string;
+  rows: { id: string; code: string; name: string; unit: string; stockAccountCode: string; quantity: string; value: string; avgCost: string | null }[];
+  ledgerCheck: { ok: boolean; accounts: { code: string; name: string; ledger: string; stock: string }[] } | null;
+};

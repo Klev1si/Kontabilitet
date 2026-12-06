@@ -1,10 +1,11 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api, eur } from '@/lib/api';
+import type { Item } from '@/lib/inventory';
 import { TAX_LABEL, type Coupon, type FiscalDevice, type PaymentKind, type TaxCode } from '@/lib/fiscal';
 
-type Line = { key: number; name: string; quantity: string; unitPrice: string; tax: TaxCode };
+type Line = { key: number; itemId?: string; code?: string; name: string; quantity: string; unitPrice: string; tax: TaxCode };
 
 /** Numër i shkruar me presje ose pikë → njësi të plota (p.sh. 4 decimale → ×10⁴); null nëse s'është numër i vlefshëm. */
 function units(v: string, decimals: number): bigint | null {
@@ -34,6 +35,32 @@ export function Pos({ businessId, devices, vatRegistered, onIssued }: {
   const [card, setCard] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [items, setItems] = useState<Item[]>([]);
+  const [search, setSearch] = useState('');
+
+  useEffect(() => {
+    api<Item[]>(`/businesses/${businessId}/inventory/items`).then((r) => setItems(r.filter((i) => i.active)), () => {});
+  }, [businessId]);
+
+  /** Kodi ose barkodi i saktë (p.sh. nga lexuesi) ose emri; i njëjti artikull rrit sasinë. */
+  function addItem(term: string) {
+    const t = term.trim().toLowerCase();
+    if (!t) return;
+    const it = items.find((i) => i.barcode === term.trim() || i.code.toLowerCase() === t)
+      ?? items.find((i) => `${i.code} · ${i.name}`.toLowerCase() === t)
+      ?? items.find((i) => i.name.toLowerCase().includes(t));
+    if (!it) return setError(`Nuk u gjet artikulli "${term.trim()}"`);
+    setError(undefined);
+    setSearch('');
+    const tax: TaxCode = vatRegistered ? (String(Number(it.vatRate)) as TaxCode) : 'exempt';
+    setLines((ls) => {
+      const same = ls.find((l) => l.itemId === it.id);
+      if (same) return ls.map((l) => (l === same ? { ...l, quantity: String(Number(l.quantity.replace(',', '.') || '0') + 1) } : l));
+      const line: Line = { key: nextKey++, itemId: it.id, code: it.code, name: it.name, quantity: '1', unitPrice: String(Number(it.salePrice) || ''), tax };
+      const rest = ls.filter((l) => l.name.trim() || l.unitPrice.trim());
+      return [...rest, line];
+    });
+  }
 
   const set = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const filled = lines.filter((l) => l.name.trim() || l.unitPrice.trim());
@@ -66,7 +93,7 @@ export function Pos({ businessId, devices, vatRegistered, onIssued }: {
       if (cardCents > 0n) payments.push({ kind: 'card', amount: fromCents(cardCents) });
       const c = await api<Coupon>(`/businesses/${businessId}/fiscal/coupons`, {
         method: 'POST',
-        json: { deviceId, items: filled.map((l) => ({ name: l.name.trim(), quantity: l.quantity, unitPrice: l.unitPrice, tax: l.tax })), payments },
+        json: { deviceId, items: filled.map((l) => ({ itemId: l.itemId ?? null, name: l.name.trim(), quantity: l.quantity, unitPrice: l.unitPrice, tax: l.tax })), payments },
       });
       setLines([emptyLine(defaultTax)]);
       setCash('');
@@ -86,6 +113,14 @@ export function Pos({ businessId, devices, vatRegistered, onIssued }: {
   return (
     <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
       <div className="card space-y-3 p-0">
+        {items.length > 0 && (
+          <div className="px-4 pt-4">
+            <input aria-label="Kërko artikull" className="input" list="pos-items" placeholder="Skano barkodin ose shkruaj kodin / emrin e artikullit, pastaj Enter"
+              value={search} onChange={(e) => { const v = e.target.value; if (items.some((i) => `${i.code} · ${i.name}` === v)) addItem(v); else setSearch(v); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addItem(search); } }} />
+            <datalist id="pos-items">{items.map((i) => <option key={i.id} value={`${i.code} · ${i.name}`}>{eur(i.salePrice)} €</option>)}</datalist>
+          </div>
+        )}
         <table className="table">
           <thead>
             <tr><th>Artikulli</th><th className="w-24 num">Sasia</th><th className="w-32 num">Çmimi me TVSH</th><th className="w-36">TVSH</th><th className="w-28 num">Vlera</th><th className="w-8" /></tr>
@@ -95,7 +130,10 @@ export function Pos({ businessId, devices, vatRegistered, onIssued }: {
               const v = lineCents(l);
               return (
                 <tr key={l.key}>
-                  <td><input aria-label={`Artikulli ${idx + 1}`} className="input py-1" value={l.name} placeholder="p.sh. Kafe makiato" onChange={(e) => set(l.key, { name: e.target.value })} /></td>
+                  <td>
+                    <input aria-label={`Artikulli ${idx + 1}`} className="input py-1" value={l.name} placeholder="p.sh. Kafe makiato" onChange={(e) => set(l.key, { name: e.target.value })} />
+                    {l.code && <div className="text-xs text-slate-500">{l.code} · del nga magazina</div>}
+                  </td>
                   <td><input aria-label={`Sasia ${idx + 1}`} className="input py-1 text-right" inputMode="decimal" value={l.quantity} onChange={(e) => set(l.key, { quantity: e.target.value })} /></td>
                   <td><input aria-label={`Çmimi ${idx + 1}`} className="input py-1 text-right" inputMode="decimal" value={l.unitPrice} placeholder="0,00"
                     onChange={(e) => set(l.key, { unitPrice: e.target.value })}

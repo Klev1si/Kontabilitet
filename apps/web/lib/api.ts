@@ -109,6 +109,8 @@ export type InvoiceSummary = {
 export type InvoiceLine = {
   id: string;
   lineNo: number;
+  itemId: string | null;
+  itemCode: string | null;
   description: string;
   accountId: string;
   accountCode: string;
@@ -125,6 +127,7 @@ export type InvoiceLine = {
 
 export type Invoice = Omit<InvoiceSummary, 'partnerName'> & {
   notes: string | null;
+  warehouseId: string | null;
   journalEntryId: string | null;
   reversalEntryId: string | null;
   issuedAt: string | null;

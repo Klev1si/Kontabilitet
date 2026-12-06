@@ -24,6 +24,7 @@ const LOCKED: Record<string, string> = {
   closing: 'Mbyllja e vitit: stornohet duke e rihapur vitin te Periudhat.',
   fiscal: 'Nga një kupon fiskal: anulohet te Fiskalizimi.',
   payroll: 'Nga një listëpagesë: anulohet te Pagat.',
+  inventory: 'Nga një dokument magazine: anulohet te Inventari ose me faturën/kuponin.',
 };
 
 export default function JournalPage() {

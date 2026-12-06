@@ -8,6 +8,7 @@ import {
   accounts, businesses, cashRegisters, fiscalCouponItems, fiscalCoupons, fiscalDevices, fiscalSettings, users,
 } from '../db/schema';
 import { CONTROL_ACCOUNTS } from '../invoices/invoice-math';
+import { InventoryService } from '../inventory/inventory.service';
 import { LedgerService } from '../ledger/ledger.service';
 import { AtkClient, AtkError, type FiscalEnv } from './atk-client';
 import {
@@ -50,6 +51,8 @@ export const CouponSchema = z.object({
     /** Çmimi për njësi me TVSH */
     unitPrice: decimalString(4),
     tax: z.enum(TAX_CODES),
+    /** Artikulli i stokut: shitja nxjerr nga magazina kryesore */
+    itemId: z.uuid().nullish(),
   })).min(1, 'Kuponi duhet të ketë të paktën një artikull').max(300),
   payments: z.array(z.object({ kind: z.enum(PAYMENT_KINDS), amount: decimalString(2) })).min(1).max(6),
 });
@@ -77,6 +80,7 @@ export class FiscalService {
     private readonly dbs: DbService,
     private readonly ledger: LedgerService,
     private readonly atk: AtkClient,
+    private readonly inventory: InventoryService,
   ) {}
 
   // ---------- Cilësimet ----------
@@ -197,7 +201,7 @@ export class FiscalService {
         const price4 = toUnits(i.unitPrice, 4);
         const totalCents = (qty * price4 + 50_000n) / 100_000n; // 10^3 × 10^4 → cent, gjysmë lart
         if (totalCents <= 0n) throw new BadRequestException(`Artikulli "${i.name}" ka vlerë zero`);
-        return { name: i.name, unit: i.unit, quantity: Number(i.quantity), unitPrice4: price4, totalCents, tax: i.tax as TaxCode, type: 'TT' };
+        return { name: i.name, unit: i.unit, quantity: Number(i.quantity), unitPrice4: price4, totalCents, tax: i.tax as TaxCode, type: 'TT', itemId: i.itemId ?? null };
       });
       const total = items.reduce((s, i) => s + i.totalCents, 0n);
       const payments = input.payments.map((p) => ({ kind: p.kind, amountCents: toUnits(p.amount, 2) })).filter((p) => p.amountCents > 0n);
@@ -303,8 +307,14 @@ export class FiscalService {
     }).returning({ id: fiscalCoupons.id });
     await tx.insert(fiscalCouponItems).values(c.items.map((i, k) => ({
       businessId: ctx.businessId, couponId: row.id, lineNo: k + 1, name: i.name, unit: i.unit, quantity: String(i.quantity),
-      unitPrice: new Decimal(i.unitPrice4.toString()).div(10_000).toFixed(4), total: cents(i.totalCents), tax: i.tax,
+      unitPrice: new Decimal(i.unitPrice4.toString()).div(10_000).toFixed(4), total: cents(i.totalCents), tax: i.tax, itemId: i.itemId ?? null,
     })));
+    // Magazina: shitja nxjerr artikujt nga magazina kryesore; anulimi i kthen
+    if (c.type === 'sale') {
+      await this.inventory.fromCoupon(tx, ctx, row.id, couponNo, date, c.items.map((i) => ({ itemId: i.itemId, quantity: String(i.quantity) })));
+    } else {
+      await this.inventory.cancelBySource(tx, ctx, { couponId: c.reference!.id }, date);
+    }
     await this.ledger.audit(tx, ctx, c.type === 'sale' ? 'issue' : 'cancel', 'fiscal_coupon', row.id, { couponNo, total: cents(built.total) });
     return row.id;
   }

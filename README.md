@@ -26,6 +26,7 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Arka: mandatet e arkëtimit dhe të pagesës, pagesa e faturave me para në dorë, libri i arkës
 - Fiskalizimi (ATK): pajisjet POS, kuponët fiskalë me QR, dërgimi te ATK, anulimi, raporti ditor
 - Pagat: punonjësit, listëpagesa mujore me pension dhe tatim në paga, fletëpagesat, deklarata mujore (CSV)
+- Inventari: artikujt, magazinat, kosto mesatare, hyrje/dalje/transferim/inventarizim, lidhja me faturat dhe kuponët
 
 ### Faturat dhe libri kryesor
 
@@ -227,6 +228,32 @@ Faqja **Pagat** mban punonjësit dhe listëpagesat mujore:
 
 Ende jo: orët shtesë, pushimet dhe sëmundjet si zëra të veçantë, kontributet vullnetare mbi 5%, pagesa me skedar bankar.
 
+### Inventari
+
+Faqja **Inventari** mban artikujt dhe magazinat, dhe çdo lëvizje malli me sasi dhe vlerë:
+
+- **Artikujt**: kodi, barkodi, emri, njësia, TVSH, çmimi i shitjes me TVSH, llogaria e stokut (13xx) dhe e të hyrave.
+  Magazina kryesore krijohet vetë me artikullin e parë; magazina të tjera shtohen te **Magazinat**.
+- **Kosto mesatare e ponderuar** për artikull (në të gjitha magazinat), sipas radhës së postimit. Dalja merr
+  `vlera × sasia / sasia gjithsej`; kur del e gjithë sasia, del e gjithë vlera, kështu nuk mbeten cent.
+- **Faturat**: në rreshtin e faturës zgjidhet artikulli (plotëson përshkrimin, njësinë, llogarinë dhe te shitja çmimin pa TVSH)
+  dhe, nëse ka disa, magazina. Blerja fut mallin me vlerën neto të rreshtit (ose me totalin kur biznesi nuk ka TVSH) dhe
+  nuk bën regjistrim të veçantë: fatura e debiton tashmë 1300. Shitja nxjerr mallin me koston: Dr 5100, Cr 1300.
+  Anulimi i faturës anulon edhe dokumentin e magazinës.
+- **Kuponët fiskalë**: në POS artikulli gjendet me barkod, kod ose emër; shitja nxjerr mallin nga magazina kryesore (Dr 5100).
+- **Dokumentet me dorë** (`MG-VVVV-NNNN`): hyrje kundrejt një llogarie (p.sh. 4900, kapitali), dalje (p.sh. 5900),
+  transferim mes magazinave (pa regjistrim kontabël), inventarizim: diferencat dalin si mungesë (Dr 5900) ose tepricë (Cr 4900).
+- **Gjendja** në një datë, me koston mesatare dhe vlerën, krahasohet me saldot e llogarive 13xx në librin kryesor.
+  **Kartela e artikullit** tregon çdo lëvizje me gjendjen pas saj.
+- Baza nuk lejon stok negativ në asnjë ditë dhe magazinë (edhe për lëvizje me datë të vjetër), ndryshimin e lëvizjeve,
+  ose një regjistrim që nuk përputhet me vlerën e lëvizjeve (`drizzle/0019_inventory_rules.sql`). Anulimi kthen saktë
+  lëvizjet; një dokument që shtoi mall nuk anulohet nëse artikulli ka dalje pas tij.
+
+Kufizime: dogana dhe transporti që postohen në 1300 pa artikull nuk shpërndahen në koston e artikujve, dhe gjendja fillestare
+në 1300 nuk ka lëvizje magazine. Për këto, kontrolli me librin kryesor tregon diferencën. Stokun fillestar fute me
+një hyrje në magazinë sipas artikujve (kundrejt një llogarie kapitali 3xxx), jo si saldo të 1300 te Gjendja fillestare. Kosto mesatare llogaritet sipas radhës së postimit, jo sipas datës.
+POS-i përdor vetëm magazinën kryesore. Ende jo: FIFO, çmime blerjeje sipas furnitorit, njësi të shumëfishta, seritë/skadenca.
+
 ## Si ta nisësh lokalisht
 
 Kërkesat: Node.js 22+, pnpm 10+, Docker (ose PostgreSQL 16 lokal).
@@ -258,7 +285,9 @@ gjendjen fillestare (balancimi, faturat fillestare dhe numërimi, rihapja, pages
 (radha e viteve, draftet, regjistrimi në 3200, bllokimi i postimeve, rihapja, rregullat e bazës, lejet) dhe fiskalizimin
 (TVSH nga çmimet, Protobuf dhe nënshkrimi, CSR, regjistrimi dhe dërgimi te një ATK e rreme, kuponët në pritje dhe të refuzuar,
 anulimi, libri i shitjeve, raporti ditor, rregullat e bazës, lejet) dhe pagat (shkallët e tatimit, punëdhënësi sekondar,
-regjistrimi kontabël, një listëpagesë për muaj, anulimi në muaj të mbyllur, deklarata CSV, rregullat e bazës, rolet).
+regjistrimi kontabël, një listëpagesë për muaj, anulimi në muaj të mbyllur, deklarata CSV, rregullat e bazës, rolet) dhe inventarin
+(kosto mesatare, blerja dhe shitja me faturë e kupon, stoku jo negativ edhe për data të vjetra, transferimi, inventarizimi,
+anulimet, gjendja e barazuar me 13xx, rregullat e bazës, lejet).
 
 ## Shënime
 

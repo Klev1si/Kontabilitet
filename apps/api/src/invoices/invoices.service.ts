@@ -4,7 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
-import { accounts, businesses, invoiceLines, invoicePayments, invoices, partners, cashDocuments } from '../db/schema';
+import { accounts, businesses, items, invoiceLines, invoicePayments, invoices, partners, cashDocuments } from '../db/schema';
+import { InventoryService } from '../inventory/inventory.service';
 import { LedgerService } from '../ledger/ledger.service';
 import { CONTROL_ACCOUNTS, VAT_RATES, invoiceJournalLines, lineAccountAllowed, invoiceTotals, lineAmounts, vatBreakdown } from './invoice-math';
 
@@ -47,6 +48,8 @@ export const InvoiceLineSchema = z.object({
     .union([z.string(), z.number()])
     .transform((v) => String(Number(v)))
     .refine((v): v is (typeof VAT_RATES)[number] => (VAT_RATES as readonly string[]).includes(v), 'Norma e TVSH-së: 18, 8 ose 0'),
+  /** Artikulli i stokut: shitja nxjerr nga magazina, blerja fut në magazinë */
+  itemId: z.uuid().nullish().transform((v) => v ?? null),
 });
 
 export const InvoiceSchema = z
@@ -58,6 +61,8 @@ export const InvoiceSchema = z
     /** Vetëm për blerjet: numri i faturës së furnitorit */
     number: optionalText(50),
     notes: optionalText(2000),
+    /** Magazina për rreshtat me artikuj (përndryshe magazina kryesore) */
+    warehouseId: z.uuid().nullish().transform((v) => v ?? null),
     lines: z.array(InvoiceLineSchema).min(1, 'Fatura duhet të ketë të paktën një rresht').max(500),
   })
   .refine((v) => !v.dueDate || v.dueDate >= v.issueDate, { message: 'Afati i pagesës nuk mund të jetë para datës së faturës', path: ['dueDate'] });
@@ -78,6 +83,7 @@ export class InvoicesService {
   constructor(
     private readonly dbs: DbService,
     private readonly ledger: LedgerService,
+    private readonly inventory: InventoryService,
   ) {}
 
   // ---------- Partnerët ----------
@@ -148,7 +154,7 @@ export class InvoicesService {
       await tx.insert(invoices).values({
         id, businessId: ctx.businessId, kind: input.kind, partnerId: input.partnerId, issueDate: input.issueDate,
         dueDate: input.dueDate ?? null, number: input.kind === 'purchase' ? input.number : null, notes: input.notes,
-        createdBy: ctx.userId, ...totals,
+        warehouseId: input.warehouseId, createdBy: ctx.userId, ...totals,
       });
       await this.insertLines(tx, ctx, id, lines);
       await this.ledger.audit(tx, ctx, 'create_draft', 'invoice', id, input);
@@ -167,7 +173,7 @@ export class InvoicesService {
         .update(invoices)
         .set({
           partnerId: input.partnerId, issueDate: input.issueDate, dueDate: input.dueDate ?? null,
-          number: input.kind === 'purchase' ? input.number : null, notes: input.notes, ...totals,
+          number: input.kind === 'purchase' ? input.number : null, notes: input.notes, warehouseId: input.warehouseId, ...totals,
         })
         .where(eq(invoices.id, id));
       await this.insertLines(tx, ctx, id, lines);
@@ -212,6 +218,7 @@ export class InvoicesService {
       await tx.execute(sql`
         update journal_entries set description = ${`${KIND_LABEL[inv.kind]} nr. ${issued.number} · ${full.partner.name}`}, status = 'posted'
          where id = ${entryId}`);
+      await this.inventory.fromInvoice(tx, ctx, id);
       await this.ledger.audit(tx, ctx, 'issue', 'invoice', id, { number: issued.number, journalEntryId: entryId });
       return this.load(tx, id);
     });
@@ -228,6 +235,7 @@ export class InvoicesService {
       const reversalId = await this.ledger.reverseInTx(
         tx, ctx, inv.journalEntryId, date ?? inv.issueDate, `Anulim i faturës nr. ${inv.number}`,
       );
+      await this.inventory.cancelBySource(tx, ctx, { invoiceId: id }, date ?? inv.issueDate);
       await tx.update(invoices).set({ status: 'cancelled', reversalEntryId: reversalId }).where(eq(invoices.id, id));
       await this.ledger.audit(tx, ctx, 'cancel', 'invoice', id, { reversalEntryId: reversalId });
       return this.load(tx, id);
@@ -258,6 +266,20 @@ export class InvoicesService {
       }
     }
 
+    const itemIds = [...new Set(input.lines.flatMap((l) => (l.itemId ? [l.itemId] : [])))];
+    if (itemIds.length) {
+      const its = await tx.select({ id: items.id, name: items.name, stockAccountId: items.stockAccountId, active: items.active }).from(items).where(inArray(items.id, itemIds));
+      const byItem = new Map(its.map((i) => [i.id, i]));
+      for (const [i, l] of input.lines.entries()) {
+        if (!l.itemId) continue;
+        const it = byItem.get(l.itemId);
+        if (!it) throw new BadRequestException(`Rreshti ${i + 1}: artikulli nuk u gjet`);
+        if (input.kind === 'purchase' && l.accountId !== it.stockAccountId) {
+          throw new BadRequestException(`Rreshti ${i + 1}: blerja e "${it.name}" regjistrohet në llogarinë e stokut të artikullit`);
+        }
+      }
+    }
+
     const lines = input.lines.map((l) => ({ ...l, ...lineAmounts(l) }));
     return { lines, totals: invoiceTotals(lines) };
   }
@@ -267,7 +289,7 @@ export class InvoicesService {
       lines.map((l, i) => ({
         businessId: ctx.businessId, invoiceId, lineNo: i + 1, description: l.description, accountId: l.accountId,
         quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, discountPercent: l.discountPercent, vatRate: l.vatRate,
-        net: l.net, vat: l.vat, total: l.total,
+        net: l.net, vat: l.vat, total: l.total, itemId: l.itemId,
       })),
     );
   }
@@ -312,10 +334,11 @@ export class InvoicesService {
         accountId: invoiceLines.accountId, accountCode: accounts.code, accountName: accounts.name,
         quantity: invoiceLines.quantity, unit: invoiceLines.unit, unitPrice: invoiceLines.unitPrice,
         discountPercent: invoiceLines.discountPercent, vatRate: invoiceLines.vatRate,
-        net: invoiceLines.net, vat: invoiceLines.vat, total: invoiceLines.total,
+        net: invoiceLines.net, vat: invoiceLines.vat, total: invoiceLines.total, itemId: invoiceLines.itemId, itemCode: items.code,
       })
       .from(invoiceLines)
       .innerJoin(accounts, eq(accounts.id, invoiceLines.accountId))
+      .leftJoin(items, eq(items.id, invoiceLines.itemId))
       .where(eq(invoiceLines.invoiceId, id))
       .orderBy(asc(invoiceLines.lineNo));
     const payments = await tx

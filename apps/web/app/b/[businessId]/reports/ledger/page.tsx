@@ -7,7 +7,7 @@ import { dmy, today, yearStart, type AccountLedger } from '@/lib/reports';
 import { DateField, ErrorBox, ReportShell, useQueryParams } from '../shell';
 
 const SOURCE: Record<string, string> = {
-  manual: 'Manual', invoice: 'Faturë', customs: 'Doganë', bank: 'Bankë', cash: 'Arkë', opening: 'Fillestare', closing: 'Mbyllje', fiscal: 'Kupon fiskal', payroll: 'Paga', reversal: 'Storno',
+  manual: 'Manual', invoice: 'Faturë', customs: 'Doganë', bank: 'Bankë', cash: 'Arkë', opening: 'Fillestare', closing: 'Mbyllje', fiscal: 'Kupon fiskal', payroll: 'Paga', inventory: 'Magazinë', reversal: 'Storno',
 };
 
 /** Saldo si "1.234,50 D" ose "K", që të lexohet njësoj për çdo llogari. */

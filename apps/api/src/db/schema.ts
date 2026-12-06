@@ -229,6 +229,8 @@ export const invoices = pgTable('invoices', {
   cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
   /** Faturë e papaguar nga para fillimit, e hyrë me gjendjen fillestare: pa rreshta, nuk hyn në librat e TVSH-së */
   opening: boolean('opening').notNull().default(false),
+  /** Magazina për rreshtat me artikuj */
+  warehouseId: uuid('warehouse_id').references((): AnyPgColumn => warehouses.id),
   createdAt: createdAt(),
 }, (t) => [
   index('invoices_list_idx').on(t.businessId, t.kind, t.issueDate),
@@ -255,6 +257,8 @@ export const invoiceLines = pgTable('invoice_lines', {
   net: numeric('net', { precision: 18, scale: 2 }).notNull(),
   vat: numeric('vat', { precision: 18, scale: 2 }).notNull(),
   total: numeric('total', { precision: 18, scale: 2 }).notNull(),
+  /** Artikulli i stokut (opsional): shitja nxjerr nga magazina, blerja fut në magazinë */
+  itemId: uuid('item_id').references((): AnyPgColumn => items.id),
 }, (t) => [
   index('invoice_lines_invoice_idx').on(t.invoiceId),
   check('invoice_lines_vat_rate_ck', sql`${t.vatRate} in (0, 8, 18)`),
@@ -542,6 +546,7 @@ export const fiscalCouponItems = pgTable('fiscal_coupon_items', {
   total: numeric('total', { precision: 18, scale: 2 }).notNull(),
   /** exempt | 0 | 8 | 18 */
   tax: text('tax').notNull(),
+  itemId: uuid('item_id').references((): AnyPgColumn => items.id),
 }, (t) => [
   index('fiscal_coupon_items_coupon_idx').on(t.couponId),
   check('fiscal_coupon_items_tax_ck', sql`${t.tax} in ('exempt', '0', '8', '18')`),
@@ -622,4 +627,99 @@ export const payrollLines = pgTable('payroll_lines', {
   uniqueIndex('payroll_lines_employee_uq').on(t.runId, t.employeeId),
   check('payroll_lines_math_ck', sql`${t.gross} > 0 and ${t.pensionEmployee} >= 0 and ${t.pensionEmployer} >= 0 and ${t.tax} >= 0
     and ${t.taxable} = ${t.gross} - ${t.pensionEmployee} and ${t.net} = ${t.taxable} - ${t.tax} and ${t.net} >= 0`),
+]);
+
+// ---------- Inventari ----------
+
+export const warehouses = pgTable('warehouses', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  /** Magazina ku shkojnë shitjet nga arka fiskale dhe faturat pa magazinë të zgjedhur */
+  isDefault: boolean('is_default').notNull().default(false),
+  active: boolean('active').notNull().default(true),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('warehouses_name_uq').on(t.businessId, t.name),
+  uniqueIndex('warehouses_default_uq').on(t.businessId).where(sql`${t.isDefault}`),
+]);
+
+/** Artikulli i stokut. Çmimi i shitjes përfshin TVSH-në (si në pakicë); kosto mbahet nga lëvizjet. */
+export const items = pgTable('items', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  code: text('code').notNull(),
+  barcode: text('barcode'),
+  name: text('name').notNull(),
+  unit: text('unit').notNull().default('copë'),
+  vatRate: numeric('vat_rate', { precision: 5, scale: 2 }).notNull().default('18'),
+  salePrice: numeric('sale_price', { precision: 18, scale: 4 }).notNull().default('0'),
+  stockAccountId: uuid('stock_account_id').notNull().references(() => accounts.id),
+  revenueAccountId: uuid('revenue_account_id').notNull().references(() => accounts.id),
+  active: boolean('active').notNull().default(true),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('items_code_uq').on(t.businessId, t.code),
+  uniqueIndex('items_barcode_uq').on(t.businessId, t.barcode),
+  check('items_vat_ck', sql`${t.vatRate} in (0, 8, 18)`),
+  check('items_price_ck', sql`${t.salePrice} >= 0`),
+]);
+
+export const stockDocKind = pgEnum('stock_doc_kind', ['receipt', 'issue', 'transfer', 'count', 'sale', 'purchase', 'pos']);
+export const stockDocStatus = pgEnum('stock_doc_status', ['posted', 'cancelled']);
+
+/**
+ * Dokumenti i magazinës (MG-2026-0001). Hyrje, dalje, transferim dhe inventarizim bëhen me dorë;
+ * shitja, blerja dhe arka fiskale krijohen nga fatura ose kuponi. Anulohet me lëvizje të kundërta.
+ */
+export const stockDocuments = pgTable('stock_documents', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  kind: stockDocKind('kind').notNull(),
+  status: stockDocStatus('status').notNull().default('posted'),
+  number: text('number').notNull(),
+  date: date('date').notNull(),
+  warehouseId: uuid('warehouse_id').notNull().references(() => warehouses.id),
+  toWarehouseId: uuid('to_warehouse_id').references(() => warehouses.id),
+  description: text('description').notNull(),
+  /** Llogaria kundërparti për hyrje/dalje me dorë (p.sh. 3100, 5900) */
+  counterpartAccountId: uuid('counterpart_account_id').references(() => accounts.id),
+  invoiceId: uuid('invoice_id').references(() => invoices.id),
+  couponId: uuid('coupon_id').references(() => fiscalCoupons.id),
+  journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
+  reversalEntryId: uuid('reversal_entry_id').references(() => journalEntries.id),
+  cancelDate: date('cancel_date'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('stock_documents_number_uq').on(t.businessId, t.number),
+  uniqueIndex('stock_documents_invoice_uq').on(t.invoiceId),
+  uniqueIndex('stock_documents_coupon_uq').on(t.couponId),
+  index('stock_documents_list_idx').on(t.businessId, t.date),
+  check('stock_documents_transfer_ck', sql`(${t.kind} = 'transfer') = (${t.toWarehouseId} is not null) and ${t.toWarehouseId} is distinct from ${t.warehouseId}`),
+]);
+
+/**
+ * Lëvizja: sasia dhe vlera me shenjë (+ hyrje, − dalje). Rendi i postimit (`seq`) përcakton koston mesatare;
+ * gjendja e artikullit = shuma e lëvizjeve, kështu vlera e stokut përputhet gjithmonë me llogaritë 13xx.
+ */
+export const stockMovements = pgTable('stock_movements', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  seq: bigint('seq', { mode: 'number' }).generatedAlwaysAsIdentity(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  documentId: uuid('document_id').notNull().references(() => stockDocuments.id),
+  itemId: uuid('item_id').notNull().references(() => items.id),
+  warehouseId: uuid('warehouse_id').notNull().references(() => warehouses.id),
+  date: date('date').notNull(),
+  quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+  value: numeric('value', { precision: 18, scale: 2 }).notNull(),
+  /** Lëvizje e anulimit të dokumentit */
+  reversal: boolean('reversal').notNull().default(false),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('stock_movements_seq_uq').on(t.seq),
+  index('stock_movements_item_idx').on(t.itemId, t.warehouseId, t.date),
+  index('stock_movements_doc_idx').on(t.documentId),
+  check('stock_movements_sign_ck', sql`${t.quantity} <> 0 and (${t.value} = 0 or sign(${t.value}) = sign(${t.quantity}))`),
 ]);

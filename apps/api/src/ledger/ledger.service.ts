@@ -161,6 +161,9 @@ export class LedgerService {
       if (entry.source === 'fiscal') {
         throw new BadRequestException('Regjistrimi i një kuponi fiskal stornohet duke anuluar kuponin te Fiskalizimi');
       }
+      if (entry.source === 'inventory') {
+        throw new BadRequestException('Regjistrimi i magazinës stornohet duke anuluar dokumentin te Inventari');
+      }
       if (entry.source === 'payroll') {
         throw new BadRequestException('Regjistrimi i pagave stornohet duke anuluar listëpagesën te Pagat');
       }
