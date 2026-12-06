@@ -1,8 +1,11 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api, type Account, type CashRegister } from '@/lib/api';
 import { ENV_LABEL, KEY_STORE_LABEL, type FiscalDevice, type FiscalEnv, type FiscalSettings } from '@/lib/fiscal';
+
+type TestStep = { label: string; ok: boolean; couponId?: string; couponNo?: number; status?: string; transactionNo?: string | null; error?: string | null };
 
 export function Setup({ businessId, settings, devices, canManage, onChange }: {
   businessId: string; settings: FiscalSettings; devices: FiscalDevice[]; canManage: boolean; onChange: () => Promise<void>;
@@ -14,6 +17,7 @@ export function Setup({ businessId, settings, devices, canManage, onChange }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  const [test, setTest] = useState<{ device: string; ok: boolean; steps: TestStep[] }>();
 
   useEffect(() => setS(settings), [settings]);
   useEffect(() => {
@@ -21,6 +25,21 @@ export function Setup({ businessId, settings, devices, canManage, onChange }: {
     api<Account[]>(`/businesses/${businessId}/accounts`).then(setAccounts, () => undefined);
   }, [businessId]);
   const revenue = accounts.filter((a) => a.type === 'revenue' && a.isPostable && a.isActive);
+
+  async function selfTest(d: FiscalDevice) {
+    if (!confirm(`Prova me ATK me pajisjen "${d.name}": lëshohen 4 kuponë prove (shitje, kthim, shitje, anulim) në mjedisin Test. Efekti në libra është zero. Vazhdo?`)) return;
+    setBusy(true);
+    setError(undefined);
+    setTest(undefined);
+    try {
+      const r = await api<{ ok: boolean; steps: TestStep[] }>(`/businesses/${businessId}/fiscal/self-test`, { method: 'POST', json: { deviceId: d.id } });
+      setTest({ device: d.name, ...r });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function run(fn: () => Promise<unknown>, ok: string) {
     setBusy(true);
@@ -149,6 +168,24 @@ export function Setup({ businessId, settings, devices, canManage, onChange }: {
           </div>
         )}
 
+        {test && (
+          <div className={`card space-y-2 ${test.ok ? 'border-green-300 bg-green-50' : 'border-red-300 bg-red-50'}`}>
+            <h3 className="font-semibold">{test.ok ? '✓ ATK i pranoi të katër kuponët' : '✗ Prova me ATK nuk kaloi'} · {test.device}</h3>
+            <ol className="space-y-1 text-sm">
+              {test.steps.map((x, k) => (
+                <li key={k} className={x.ok ? 'text-green-900' : 'text-red-800'}>
+                  {x.ok ? '✓' : '✗'} {x.label}
+                  {x.couponId && <> · <Link className="underline" href={`/b/${businessId}/fiscal/${x.couponId}`}>kuponi nr. {x.couponNo}</Link></>}
+                  {x.transactionNo && <> · ATK #{x.transactionNo}</>}
+                  {!x.ok && x.status && <> · {x.status === 'pending' ? 'në pritje (pa lidhje)' : 'refuzuar'}</>}
+                  {!x.ok && x.error && <div className="ml-4 text-xs">{x.error}</div>}
+                </li>
+              ))}
+            </ol>
+            {!test.ok && <p className="text-xs text-slate-600">Hapat pas një dështimi nuk provohen. Kontrollo NUI-në, numrin e fiskalizimit dhe ID e aplikacionit, pastaj provo sërish.</p>}
+          </div>
+        )}
+
         <div className="card overflow-x-auto p-0">
           <table className="table min-w-[760px]">
             <thead><tr><th>Pajisja</th><th className="w-24">Dega / POS</th><th>Vendi</th><th>Arka</th><th className="w-20">Të hyrat</th><th className="w-36">Mjedisi</th><th className="w-28" /></tr></thead>
@@ -162,7 +199,12 @@ export function Setup({ businessId, settings, devices, canManage, onChange }: {
                   <td>{d.revenueAccountCode}</td>
                   <td>{ENV_LABEL[d.environment]}{d.hasCertificate && <span className="ml-1 text-xs text-green-700" title="Certifikata nga ATK">✓ cert.</span>}
                     <div className={`text-xs ${d.keyStore === 'aws-kms' ? 'text-green-700' : 'text-slate-500'}`}>{KEY_STORE_LABEL[d.keyStore]}</div></td>
-                  <td className="text-right">{canManage && <button className="text-xs text-slate-500 hover:text-slate-900" disabled={busy} onClick={() => toggle(d)}>{d.active ? 'Çaktivizo' : 'Aktivizo'}</button>}</td>
+                  <td className="space-x-3 whitespace-nowrap text-right">
+                    {canManage && d.active && d.environment === 'test' && settings.environment === 'test' && (
+                      <button className="text-xs text-blue-700 hover:underline" disabled={busy} onClick={() => selfTest(d)}>Prova me ATK</button>
+                    )}
+                    {canManage && <button className="text-xs text-slate-500 hover:text-slate-900" disabled={busy} onClick={() => toggle(d)}>{d.active ? 'Çaktivizo' : 'Aktivizo'}</button>}
+                  </td>
                 </tr>
               ))}
               {devices.length === 0 && <tr><td colSpan={7} className="text-center text-slate-500">Nuk ka ende pajisje.</td></tr>}

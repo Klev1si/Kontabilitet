@@ -252,6 +252,27 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     expect(bad.body.issues).toEqual([{ path: 'items.0.discountPercent', message: 'Zbritja duhet të jetë nën 100%' }]);
   });
 
+  it('prova me ATK: shitje, kthim, shitje, anulim; raporton përgjigjen për secilin hap', async () => {
+    const n = atk.received.length;
+    const r = await http.post(`/businesses/${b}/fiscal/self-test`).send({ deviceId: testDevice });
+    expect(r.status).toBe(200);
+    expect(r.body.ok).toBe(true);
+    expect(r.body.steps.map((x: { type: string; ok: boolean }) => [x.type, x.ok])).toEqual([['sale', true], ['return', true], ['sale', true], ['cancel', true]]);
+    const got = atk.received.slice(n);
+    expect(got.map((c) => [c.Type, c.ReferenceNo ?? '0'])).toEqual([[1, '0'], [3, got[0].CouponId], [1, '0'], [2, got[2].CouponId]]);
+    expect(got[0]).toMatchObject({ Total: '190', TotalDiscount: '10' });
+    expect(got[1]).toMatchObject({ Total: '190', TotalDiscount: '10' });
+
+    atk.mode = 'reject';
+    const bad = await http.post(`/businesses/${b}/fiscal/self-test`).send({ deviceId: testDevice });
+    atk.mode = 'up';
+    expect(bad.body.ok).toBe(false);
+    expect(bad.body.steps).toMatchObject([
+      { type: 'sale', ok: false, status: 'rejected', error: "ATK: details and signature don't match" },
+      { type: 'sale', ok: false, status: 'rejected' },
+    ]);
+  });
+
   it('baza: kuponi nuk ndryshohet e nuk fshihet; artikujt nuk shtohen më vonë', async () => {
     const pg = new Client({ connectionString: process.env.DATABASE_URL });
     await pg.connect();

@@ -265,6 +265,17 @@ Faqja **Fiskalizimi** lëshon kuponë fiskalë sipas protokollit të ATK-së (UA
 - **Raporti ditor** për çdo pajisje: kuponët nga–deri, shitjet, anulimet, kthimet, grupet e TVSH-së dhe mënyrat e pagesës.
 - Lejet: arkëtari lëshon, anulon dhe kthen kuponë; vetëm kontabilisti ndryshon mjedisin dhe pajisjet.
 
+**Hapat për kalimin te ATK** (Fiskalizimi → Pajisjet dhe cilësimet):
+1. Biznesi ka NUI numerik te të dhënat e biznesit; nga EDI merret **numri i fiskalizimit**, nga ATK **ID e aplikacionit**.
+2. Në server: `FISCAL_KEY_STORE=aws-kms` me `AWS_REGION` dhe rol/kredenciale me `kms:CreateKey`, `kms:GetPublicKey`,
+   `kms:Sign`, `kms:ScheduleKeyDeletion` (për prova mjafton `local`).
+3. Zgjidh mjedisin **Test (ATK)**, shëno numrin e fiskalizimit dhe ID e aplikacionit, ruaj; shto pajisjen (dega, POS-i):
+   ATK verifikon biznesin dhe nënshkruan CSR-në ("✓ cert.").
+4. Te pajisja kliko **Prova me ATK**: lëshohen katër kuponë prove (shitje me dy norma TVSH dhe zbritje, kthimi i plotë i saj,
+   shitje me kartelë, anulimi i saj) dhe tregohet përgjigjja e ATK-së për secilin; efekti në libra është zero.
+   Nëse një hap refuzohet, mesazhi i ATK-së tregohet aty (p.sh. formati i zbritjes) dhe hapat e tjerë ndalen.
+5. Pas certifikimit nga ATK: mjedisi **Prodhim (ATK)** dhe pajisje e re në prodhim (çelës i ri, certifikatë e re).
+
 Kufizime të njohura: provuar vetëm me një ATK të rreme (në teste), jo ende me mjedisin test të ATK-së; softueri duhet
 certifikuar nga ATK para përdorimit me kuponë të vërtetë. Në prodhim përdor `FISCAL_KEY_STORE=aws-kms`. Puna në sfond
 supozon një instancë të API-së (me disa instanca, vetëm njëra duhet ta ketë `FISCAL_RESEND_ENABLED=true`).

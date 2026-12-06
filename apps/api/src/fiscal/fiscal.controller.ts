@@ -69,6 +69,13 @@ export class FiscalController {
     return this.fiscal.returnItems(ctx, id, body);
   }
 
+  @Post('self-test')
+  @HttpCode(200)
+  @RequirePermission('fiscal.manage')
+  selfTest(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(z.object({ deviceId: z.uuid() }))) body: { deviceId: string }) {
+    return this.fiscal.selfTest(ctx, body.deviceId);
+  }
+
   @Post('send-pending')
   @HttpCode(200)
   @RequirePermission('fiscal.issue')

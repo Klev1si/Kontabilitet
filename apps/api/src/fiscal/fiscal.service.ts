@@ -351,6 +351,41 @@ export class FiscalService {
     }));
   }
 
+  /**
+   * Prova me ATK (vetëm mjedisi Test): lëshon me pajisjen e zgjedhur një shitje me dy norma TVSH dhe zbritje, e kthen të tërën
+   * me kupon kthimi, pastaj një shitje me kartelë që anulohet. Kështu provohen të katër rastet (Sale, Return, Sale, Cancel)
+   * dhe efekti në libra është zero. Kthen përgjigjen e ATK-së për secilin hap.
+   */
+  async selfTest(ctx: BusinessContext, deviceId: string) {
+    const s = await this.getSettings(ctx);
+    if (s.environment !== 'test') throw new BadRequestException('Prova me ATK bëhet vetëm në mjedisin Test (ATK)');
+    type Step = { label: string; ok: boolean; couponId?: string; couponNo?: number; type?: string; status?: string; transactionNo?: string | null; error?: string | null };
+    const steps: Step[] = [];
+    const step = async (label: string, fn: () => Promise<Awaited<ReturnType<FiscalService['get']>>>) => {
+      try {
+        const c = await fn();
+        steps.push({ label, ok: c.status === 'sent', couponId: c.id, couponNo: c.couponNo, type: c.type, status: c.status, transactionNo: c.transactionNo, error: c.lastError });
+        return c.status === 'sent' ? c : null;
+      } catch (e) {
+        steps.push({ label, ok: false, error: (e as Error).message });
+        return null;
+      }
+    };
+    const a = await step('Shitje: dy norma TVSH (8% me zbritje 10%, 18%), para në dorë', () => this.issue(ctx, {
+      deviceId, payments: [{ kind: 'cash', amount: '1.90' }],
+      items: [
+        { name: 'PROVË ATK - Ujë', unit: 'copë', quantity: '2', unitPrice: '0.50', tax: '8', discountPercent: '10' },
+        { name: 'PROVË ATK - Çokollatë', unit: 'copë', quantity: '1', unitPrice: '1.00', tax: '18' },
+      ],
+    }));
+    if (a) await step('Kthim: të gjithë artikujt e shitjes (Return me ReferenceNo)', () => this.returnItems(ctx, a.id, { items: [{ lineNo: 1, quantity: '2' }, { lineNo: 2, quantity: '1' }], refundKind: 'cash' }));
+    const b = await step('Shitje me kartelë', () => this.issue(ctx, {
+      deviceId, payments: [{ kind: 'card', amount: '0.20' }], items: [{ name: 'PROVË ATK - Çamçakëz', unit: 'copë', quantity: '1', unitPrice: '0.20', tax: '18' }],
+    }));
+    if (b) await step('Anulim i shitjes me kartelë (Cancel me ReferenceNo)', () => this.cancel(ctx, b.id));
+    return { environment: s.environment, ok: steps.length === 4 && steps.every((x) => x.ok), steps };
+  }
+
   private async device(tx: Tx, id: string) {
     const [d] = await tx.select({
       id: fiscalDevices.id, environment: fiscalDevices.environment, branchId: fiscalDevices.branchId, posId: fiscalDevices.posId,

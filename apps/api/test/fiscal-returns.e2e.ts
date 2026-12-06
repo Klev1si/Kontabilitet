@@ -159,6 +159,11 @@ describe('Kthimet në arkën fiskale: kupon kthimi, TVSH, arka dhe magazina', ()
     expect(await valuationOk()).toBe(true);
   });
 
+  it('prova me ATK nuk bëhet në simulim', async () => {
+    const r = await http.post(`/businesses/${b}/fiscal/self-test`).send({ deviceId: device });
+    expect(r.body.message).toContain('vetëm në mjedisin Test');
+  });
+
   it('baza: rreshti i kthimit nuk mund të ketë çmim tjetër nga shitja', async () => {
     const c = new Client({ connectionString: process.env.DATABASE_URL });
     await c.connect();

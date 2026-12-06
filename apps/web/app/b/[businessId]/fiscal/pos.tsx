@@ -5,7 +5,7 @@ import { api, eur } from '@/lib/api';
 import type { Item } from '@/lib/inventory';
 import { TAX_LABEL, type Coupon, type FiscalDevice, type PaymentKind, type TaxCode } from '@/lib/fiscal';
 
-type Line = { key: number; itemId?: string; code?: string; name: string; quantity: string; unitPrice: string; tax: TaxCode; discount: string };
+type Line = { key: number; itemId?: string; code?: string; unit?: string; name: string; quantity: string; unitPrice: string; tax: TaxCode; discount: string };
 
 /** Numër i shkruar me presje ose pikë → njësi të plota (p.sh. 4 decimale → ×10⁴); null nëse s'është numër i vlefshëm. */
 function units(v: string, decimals: number): bigint | null {
@@ -61,7 +61,7 @@ export function Pos({ businessId, devices, vatRegistered, onIssued }: {
     setLines((ls) => {
       const same = ls.find((l) => l.itemId === it.id);
       if (same) return ls.map((l) => (l === same ? { ...l, quantity: String(Number(l.quantity.replace(',', '.') || '0') + 1) } : l));
-      const line: Line = { key: nextKey++, itemId: it.id, code: it.code, name: it.name, quantity: '1', unitPrice: String(Number(it.salePrice) || ''), tax, discount: '' };
+      const line: Line = { key: nextKey++, itemId: it.id, code: it.code, unit: it.unit, name: it.name, quantity: '1', unitPrice: String(Number(it.salePrice) || ''), tax, discount: '' };
       const rest = ls.filter((l) => l.name.trim() || l.unitPrice.trim());
       return [...rest, line];
     });
@@ -102,7 +102,7 @@ export function Pos({ businessId, devices, vatRegistered, onIssued }: {
         json: {
           deviceId, payments,
           items: filled.map((l) => ({
-            itemId: l.itemId ?? null, name: l.name.trim(), quantity: l.quantity, unitPrice: l.unitPrice, tax: l.tax,
+            itemId: l.itemId ?? null, name: l.name.trim(), ...(l.unit ? { unit: l.unit } : {}), quantity: l.quantity, unitPrice: l.unitPrice, tax: l.tax,
             ...(l.discount.trim() ? { discountPercent: l.discount.trim().replace(',', '.') } : {}),
           })),
         },
