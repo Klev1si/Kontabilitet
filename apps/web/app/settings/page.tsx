@@ -1,21 +1,38 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { api, type Me } from '@/lib/api';
 import { TopBar } from '@/components/top-bar';
+import { FirmTwoFactor, TwoFactorSettings } from '@/components/two-factor-settings';
 
 type Prefs = { deadlineDigest: boolean; digestDays: number[] };
 
 export default function SettingsPage() {
+  return (
+    <Suspense>
+      <Settings />
+    </Suspense>
+  );
+}
+
+function Settings() {
+  const params = useSearchParams();
+  const recoveryLeft = params.get('recovery');
   const [me, setMe] = useState<Me>();
   const [prefs, setPrefs] = useState<Prefs>();
   const [msg, setMsg] = useState<string>();
   const [error, setError] = useState<string>();
 
+  const loadMe = useCallback(() => api<Me>('/auth/me').then((m) => {
+    setMe(m);
+    // Me sesion të kufizuar (zyra kërkon 2FA) lejohet vetëm aktivizimi.
+    if (!m.twoFactorSetupRequired) api<Prefs>('/me/notifications').then(setPrefs, (e) => setError(e.message));
+  }, (e) => setError(e.message)), []);
+
   useEffect(() => {
-    api<Me>('/auth/me').then(setMe, (e) => setError(e.message));
-    api<Prefs>('/me/notifications').then(setPrefs, (e) => setError(e.message));
-  }, []);
+    loadMe();
+  }, [loadMe]);
 
   async function toggle(v: boolean) {
     setMsg(undefined);
@@ -39,6 +56,15 @@ export default function SettingsPage() {
             <div className="text-slate-500">{me.email}</div>
           </div>
         )}
+        {recoveryLeft !== null && (
+          <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+            U kyçe me një kod rezervë. Të kanë mbetur {recoveryLeft}. Nëse e ke humbur telefonin, krijo kode të reja ose çaktivizo dhe riaktivizo verifikimin me telefonin e ri.
+          </p>
+        )}
+        {me && <TwoFactorSettings me={me} onChanged={loadMe} />}
+        {me && !me.twoFactorSetupRequired && me.firms.filter((f) => f.role === 'owner' || f.role === 'admin').map((f) => (
+          <FirmTwoFactor key={f.id} firm={f} meEnabled={me.twoFactorEnabled} onChanged={loadMe} />
+        ))}
         {prefs && (
           <div className="card space-y-3">
             <h2 className="font-semibold">Njoftimet me email</h2>

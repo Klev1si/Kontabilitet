@@ -239,6 +239,20 @@
       "when": 1796571019508,
       "tag": "0033_fiscal_discounts_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796586663215,
+      "tag": "0034_two_factor",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796586667362,
+      "tag": "0035_two_factor_rules",
+      "breakpoints": true
     }
   ]
 }

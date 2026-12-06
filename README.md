@@ -31,6 +31,8 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Inventari: artikujt, magazinat, kosto mesatare, hyrje/dalje/transferim/inventarizim, lidhja me faturat dhe kuponët
 - Asetet fikse: regjistri, amortizimi linear mujor, nxjerrja nga përdorimi, amortizimi tatimor sipas kategorive
 - Eksporti i raporteve në Excel (.xlsx) dhe PDF
+- Verifikimi me dy hapa (kod nga aplikacioni në telefon, kode rezervë) dhe kërkesa e zyrës që ta kenë të gjithë anëtarët
+- Kufiri 2.000 € për pagesat me para në dorë me partnerët (Vendimi Nr. 19/2026), në arkë dhe në kuponin fiskal
 - Kthimet: nota krediti për faturën e shitjes (te blerësi), nota e furnitorit për faturën e blerjes dhe kuponi i kthimit në arkën fiskale, me TVSH, magazinë dhe kthim parash
 
 ### Faturat dhe libri kryesor
@@ -213,6 +215,31 @@ Te **Përdoruesit** (menyja e biznesit, vetëm për pronarin/administratorin e z
 - Ftesat ridërgohen (lidhja e vjetër nuk vlen më) ose anulohen; rolet ndryshohen dhe qasja hiqet nga e njëjta faqe.
 - Menyja, paneli dhe butonat e veprimeve shfaqin vetëm atë që lejon roli; një faqe pa leje (edhe me lidhje direkte) tregon "Nuk keni qasje në këtë faqe". Lejet i zbaton edhe API-ja (me mesazh si "Roli juaj nuk lejon krijimin dhe ndryshimin e faturave") dhe baza (RLS).
 - Në bazë ruhet vetëm hash-i i tokenit. Ftesat i sheh vetëm zyra; pranimi bëhet me funksionin `app_accept_invitation`, që kontrollon afatin, statusin dhe email-in (`drizzle/0023_invitations_rules.sql`).
+
+### Verifikimi me dy hapa
+
+Te **Cilësimet** çdo përdorues e aktivizon: konfirmon fjalëkalimin, skanon kodin QR me Google Authenticator, Microsoft
+Authenticator, 1Password ose ndonjë aplikacion tjetër TOTP, dhe shkruan kodin e parë. Merr 10 kode rezervë, që shfaqen vetëm një herë.
+
+- Në kyçje, pas fjalëkalimit kërkohet kodi 6-shifror. Pa telefon, hyhet me një kod rezervë (secili vlen një herë) dhe pastaj krijohen kode të reja.
+- I njëjti kod nuk pranohet dy herë. Pas 5 kodeve të gabuara, verifikimi bllokohet për 15 minuta.
+- Çaktivizimi kërkon fjalëkalimin dhe një kod.
+- Pronari ose administratori i zyrës mund ta bëjë të detyrueshëm për të gjithë anëtarët e zyrës. Kush s'e ka, në kyçjen e radhës
+  mund vetëm ta aktivizojë, pa qasje në biznese derisa ta bëjë. Sesionet e hapura vazhdojnë deri në skadim (12 orë).
+  Kërkesa vlen për anëtarët e zyrës, jo për përdoruesit e ftuar në një biznes (pronari i biznesit, arkëtari).
+- Sekreti ruhet i enkriptuar (AES-256-GCM me `TWO_FACTOR_SECRET`, ose `JWT_SECRET`); nga kodet rezervë ruhet vetëm hash-i.
+
+### Kufiri i parave në dorë
+
+Nga 1 qershori 2026 pagesat me para në dorë mbi 2.000 € me një partner nuk lejohen (Vendimi Nr. 19/2026). Aplikacioni refuzon:
+
+- mandatin e arkës me partner mbi 2.000 €;
+- mandatet me të njëjtin partner në të njëjtën ditë që bashkë kalojnë 2.000 €;
+- pagesën me arkë të një fature kur bashkë me pagesat e mëparshme me arkë kalon 2.000 € (ndarja e pagesës);
+- kuponin fiskal (shitje ose kthim) me më shumë se 2.000 € me para në dorë; pjesa tjetër paguhet me kartelë ose transfer.
+
+Mandatet pa partner (kapitali, tërheqjet e pronarit, shpenzimet e vogla) nuk preken. Kufiri ruhet me datë fillimi në
+`apps/api/src/common/cash-limit.ts`, që një ndryshim ligjor të shtohet aty.
 
 ## Struktura
 
@@ -459,7 +486,9 @@ faturën dhe kthimi në 2120, kthimi në magazinë me koston e shitjes, kufijtë
 (numri i furnitorit, 2100/1400/1210, dalja me koston mesatare dhe diferenca në 5100, libri i blerjeve, anulimi, stoku = 13xx)
 dhe kthimet në arkën fiskale (CouponType Return me referencë, sasia e mbetur, kthimi në kartelë te 1260, malli me koston e shitjes,
 raporti ditor dhe libri me minus, shitja me kthime nuk anulohet) dhe zbritjet në kupon (TotalDiscount te ATK, kthimi pas zbritjes),
-ridërgimin në sfond dhe çelësat në AWS KMS (një KMS e rreme me ECDSA P-256: nënshkrimi i digest-it, CSR, fshirja e çelësit të papërdorur).
+ridërgimin në sfond dhe çelësat në AWS KMS (një KMS e rreme me ECDSA P-256: nënshkrimi i digest-it, CSR, fshirja e çelësit të papërdorur)
+dhe verifikimin me dy hapa (shembujt e RFC 6238, kodi i përdorur dy herë, kodet rezervë, bllokimi pas 5 gabimeve, tokeni i hapit të dytë
+që s'është sesion, kërkesa e zyrës dhe sesioni i kufizuar) dhe kufirin 2.000 € (data e hyrjes në fuqi, e njëjta ditë, ndarja e faturës, kuponi fiskal).
 
 ## Shënime
 

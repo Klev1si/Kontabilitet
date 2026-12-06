@@ -66,6 +66,8 @@ export function CashDocForm({ businessId, register, kind, accounts, partners, op
   const invalid = [...allocs, ...lines].some((x) => !(cents(x.amount) > 0)) || lines.some((l) => !l.accountId)
     || allocs.some((a) => cents(a.amount) > Math.round(Number(byId.get(a.invoiceId)?.remaining ?? 0) * 100));
   const overdraw = kind === 'payment' && total > balance;
+  // Kufiri i parave në dorë me partner (Vendimi Nr. 19/2026, nga 1 qershori 2026); kontrolli i plotë bëhet në server.
+  const overLimit = !!partnerId && date >= '2026-06-01' && total > 200000;
 
   async function save() {
     setBusy(true);
@@ -182,9 +184,10 @@ export function CashDocForm({ businessId, register, kind, accounts, partners, op
         {kind === 'payment' && (
           <span className={overdraw ? 'text-red-700' : 'text-slate-500'}>Në arkë: {eur(register.balance)} €{overdraw && ' — nuk mjafton'}</span>
         )}
+        {overLimit && <span className="text-red-700">Mbi 2.000 € me partner nuk lejohet me para në dorë (Vendimi Nr. 19/2026): paguaj përmes bankës</span>}
         <span className="ml-auto flex gap-2">
           <button className="btn-secondary" onClick={onCancel}>Mbyll</button>
-          <button className="btn" disabled={busy || !total || invalid || overdraw || description.trim().length < 2 || !date} onClick={save}>
+          <button className="btn" disabled={busy || !total || invalid || overdraw || overLimit || description.trim().length < 2 || !date} onClick={save}>
             Regjistro mandatin
           </button>
         </span>

@@ -129,6 +129,19 @@ class Biz {
   payInvoiceByBank(inv: { id: string; number: string }, date: string, amount: number, party: string, incoming: boolean) {
     this.tx({ date, text: `${incoming ? 'Pagesë për faturën' : 'Pagesë e faturës'} ${inv.number}`, party, amount: incoming ? amount : -amount, match: { allocations: [{ invoiceId: inv.id, amount: money(amount) }] } });
   }
+  /** Pagesa e faturës së shitjes sipas planit; me arkë kur lejohet, përndryshe me bankë (kufiri 2.000 € në ditë me një partner). */
+  async payInvoice(inv: { id: string; number: string }, plan: { how: 'cash' | 'bank'; date: string; amount: number }, party: string) {
+    if (plan.how === 'cash') {
+      try {
+        await this.cash({ kind: 'receipt', date: plan.date, description: `Pagesë në dorë, fatura ${inv.number}`, allocations: [{ invoiceId: inv.id, amount: money(plan.amount) }] });
+        return;
+      } catch (e) {
+        if (!String((e as Error).message).includes('Vendimi Nr. 19/2026')) throw e;
+        this.stats.cashDocs--;
+      }
+    }
+    this.payInvoiceByBank(inv, plan.date, plan.amount, party, true);
+  }
   async cash(body: J) {
     this.stats.cashDocs++;
     const r = await this.api.post(this.p('/cash/documents'), { cashRegisterId: this.cashId, ...body });
@@ -216,7 +229,8 @@ function salesPaymentPlan(inv: { issueDate: string; dueDate: string | null; tota
     return { how: 'bank' as const, date: addDays(due, int(10, 45)), amount: inv.total };
   }
   if (x < 0.7) return { how: 'bank' as const, date: addDays(due, int(-6, 4)), amount: inv.total };
-  if (x < 0.82) return { how: 'cash' as const, date: addDays(inv.issueDate, int(0, 3)), amount: inv.total };
+  // Me para në dorë vetëm deri në 2.000 € (Vendimi Nr. 19/2026); mbi këtë paguhet me bankë.
+  if (x < 0.82) return { how: inv.total <= 2000 ? 'cash' as const : 'bank' as const, date: addDays(inv.issueDate, int(0, 3)), amount: inv.total };
   if (x < 0.87) return { how: 'bank' as const, date: addDays(due, int(0, 10)), amount: r2(inv.total * pick([0.3, 0.5, 0.6])) };
   if (x < 0.97) return { how: 'bank' as const, date: addDays(due, int(8, 30)), amount: inv.total };
   return recent ? null : { how: 'bank' as const, date: addDays(due, int(30, 60)), amount: inv.total };
@@ -380,8 +394,7 @@ async function market(api: Api, firmId: string) {
       const inv = await b.invoice({ kind: 'sales', partnerId: c.id, issueDate: date, dueDate: addDays(date, 15), warehouseId: main, lines });
       const plan = salesPaymentPlan(inv, c.late);
       if (!plan || plan.date > TODAY) continue;
-      if (plan.how === 'cash') await b.cash({ kind: 'receipt', date: plan.date, description: `Pagesë në dorë, fatura ${inv.number}`, allocations: [{ invoiceId: inv.id, amount: money(plan.amount) }] });
-      else b.payInvoiceByBank(inv, plan.date, plan.amount, c.name, true);
+      await b.payInvoice(inv, plan, c.name);
     }
 
     // Shpenzime të vogla nga arka
@@ -567,8 +580,7 @@ async function studio(api: Api, firmId: string) {
       const inv = await b.invoice({ kind: 'sales', partnerId: c.id, issueDate: date, dueDate: addDays(date, 30), lines: [{ description: pick(services), accountId: b.acc['4200'], quantity: 1, unitPrice: r2(between(600, 3200) * c.size), vatRate: 18 }] });
       const plan = salesPaymentPlan(inv, c.late);
       if (!plan || plan.date > TODAY) continue;
-      if (plan.how === 'cash') await b.cash({ kind: 'receipt', date: plan.date, description: `Pagesë në dorë, fatura ${inv.number}`, allocations: [{ invoiceId: inv.id, amount: money(plan.amount) }] });
-      else b.payInvoiceByBank(inv, plan.date, plan.amount, c.name, true);
+      await b.payInvoice(inv, plan, c.name);
     }
     b.deposit(day(m, 28), 500);
   }

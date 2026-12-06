@@ -23,6 +23,10 @@ export async function api<T = unknown>(path: string, init?: RequestInit & { json
     if (res.status === 401 && typeof window !== 'undefined' && !path.startsWith('/auth/')) {
       window.location.href = '/login';
     }
+    // Zyra kërkon verifikimin me dy hapa dhe përdoruesi s'e ka aktivizuar: te Cilësimet.
+    if (res.status === 403 && body.code === 'two_factor_setup_required' && typeof window !== 'undefined' && window.location.pathname !== '/settings') {
+      window.location.href = '/settings?2fa=required';
+    }
     const issues = body.issues as { path: string; message: string }[] | undefined;
     const msg = issues?.length ? issues.map((i) => `${i.path}: ${i.message}`).join('; ') : body.message;
     throw new ApiError(res.status, msg ?? 'Diçka shkoi keq', issues);
@@ -70,7 +74,15 @@ export type EntrySummary = {
   reversalOf: string | null;
   total: string;
 };
-export type Me = { id: string; email: string; fullName: string; firms: { id: string; name: string; role: string }[] };
+export type Me = {
+  id: string;
+  email: string;
+  fullName: string;
+  twoFactorEnabled: boolean;
+  /** Zyra e kërkon verifikimin me dy hapa dhe ky përdorues s'e ka ende: sesioni lejon vetëm aktivizimin */
+  twoFactorSetupRequired: boolean;
+  firms: { id: string; name: string; role: string; requireTwoFactor: boolean }[];
+};
 
 export type Partner = {
   id: string;

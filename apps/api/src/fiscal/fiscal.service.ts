@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from '@nes
 import Decimal from 'decimal.js';
 import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { cashLimitOn, fmtEur } from '../common/cash-limit';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
 import {
@@ -417,6 +418,16 @@ export class FiscalService {
     const nui = biz.nui && /^\d+$/.test(biz.nui) ? BigInt(biz.nui) : 0n;
     if (device.environment !== 'simulation' && nui === 0n) throw new BadRequestException('Biznesi duhet të ketë NUI numerik');
 
+    // Kufiri i parave në dorë vlen për shitjen dhe kthimin; anulimi vetëm pasqyron kuponin e lëshuar.
+    if (c.type !== 'cancel') {
+      const limit = cashLimitOn(date);
+      const cashPaid = c.payments.filter((p) => p.kind === 'cash').reduce((a, p) => a + p.amountCents, 0n);
+      if (limit && cashPaid > toUnits(limit.amount, 2)) {
+        throw new BadRequestException(
+          `Pagesa me para në dorë mbi ${fmtEur(limit.amount)} nuk lejohet (${limit.basis}): ${fmtEur(cents(cashPaid))} me para në dorë. Pjesa tjetër me kartelë ose transfer.`,
+        );
+      }
+    }
     const built = buildCoupons({
       businessId: nui, couponId: BigInt(couponNo), branchId: BigInt(device.branchId), posId: BigInt(device.posId),
       applicationId: BigInt(s.applicationId ?? 0), location: device.location, operatorId: user.name, verificationNo: vno,

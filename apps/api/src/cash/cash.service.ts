@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
 import { accounts, cashDocuments, cashRegisters, invoicePayments, invoices, partners } from '../db/schema';
+import { cashLimitOn, fmtEur } from '../common/cash-limit';
 import { CONTROL_ACCOUNTS } from '../invoices/invoice-math';
 import { LedgerService } from '../ledger/ledger.service';
 
@@ -166,6 +167,7 @@ export class CashService {
           journal.push({ accountId: a.id, ...side(D(l.amount), !receipt), memo: l.memo || input.description.slice(0, 200) });
         }
       }
+      if (partnerId) await this.assertCashLimit(tx, partnerId, input.kind, input.date, amount, input.allocations);
       journal.unshift({ accountId: reg.ledgerAccountId, ...side(amount, receipt), memo: input.person ?? undefined });
 
       const entryId = await this.ledger.insertEntry(tx, ctx, {
@@ -188,6 +190,36 @@ export class CashService {
       await this.ledger.audit(tx, ctx, 'create', 'cash_document', id, { ...input, number: doc.number, journalEntryId: entryId });
       return this.load(tx, id);
     });
+  }
+
+  /**
+   * Kufiri i parave në dorë me një partner (biznes ose individ): mandati vetë, mandatet e së njëjtës ditë
+   * me të njëjtin partner, dhe pagesat me arkë të së njëjtës faturë (ndarja e pagesës për ta shmangur kufirin).
+   */
+  private async assertCashLimit(tx: Tx, partnerId: string, kind: 'receipt' | 'payment', date: string, amount: Decimal, allocations: { invoiceId: string; amount: string }[]) {
+    const limit = cashLimitOn(date);
+    if (!limit) return;
+    const max = D(limit.amount);
+    const why = `Pagesat me para në dorë mbi ${fmtEur(max)} me një partner nuk lejohen (${limit.basis}); paguaj përmes bankës.`;
+    if (amount.gt(max)) throw new BadRequestException(`${why} Ky mandat është ${fmtEur(amount)}.`);
+    const [{ sameDay }] = (await tx.execute<{ sameDay: string }>(sql`
+      select coalesce(sum(amount), 0)::text as "sameDay" from cash_documents
+       where partner_id = ${partnerId} and kind = ${kind} and date = ${date} and status = 'posted'`)).rows;
+    if (D(sameDay).plus(amount).gt(max)) {
+      throw new BadRequestException(`${why} Me këtë partner këtë ditë janë ${kind === 'receipt' ? 'arkëtuar' : 'paguar'} tashmë ${fmtEur(sameDay)} me arkë.`);
+    }
+    if (!allocations.length) return;
+    const prior = (await tx.execute<{ invoiceId: string; number: string; cash: string }>(sql`
+      select i.id as "invoiceId", i.number, coalesce(sum(p.amount) filter (where p.cash_document_id is not null), 0)::text as cash
+        from invoices i left join invoice_payments p on p.invoice_id = i.id
+       where i.id in (${sql.join(allocations.map((a) => sql`${a.invoiceId}`), sql`, `)})
+       group by i.id, i.number`)).rows;
+    for (const a of allocations) {
+      const p = prior.find((x) => x.invoiceId === a.invoiceId);
+      if (p && D(p.cash).plus(a.amount).gt(max)) {
+        throw new BadRequestException(`${why} Fatura ${p.number} është paguar tashmë ${fmtEur(p.cash)} me arkë; ndarja e pagesës nuk e shmang kufirin.`);
+      }
+    }
   }
 
   cancel(ctx: BusinessContext, id: string, date?: string) {

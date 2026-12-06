@@ -38,12 +38,35 @@ export const users = pgTable('users', {
   email: text('email').notNull(),
   passwordHash: text('password_hash').notNull(),
   fullName: text('full_name').notNull(),
+  /** Verifikimi me dy hapa (TOTP): sekreti i enkriptuar, aktiv kur `twoFactorEnabledAt` ka vlerë */
+  twoFactorSecret: text('two_factor_secret'),
+  /** Sekreti i ri që pret konfirmimin me kodin e parë */
+  twoFactorPending: text('two_factor_pending'),
+  twoFactorEnabledAt: timestamp('two_factor_enabled_at', { withTimezone: true }),
+  /** Hapi i fundit TOTP i pranuar, që i njëjti kod të mos përdoret dy herë */
+  twoFactorLastStep: bigint('two_factor_last_step', { mode: 'number' }),
+  twoFactorFailures: integer('two_factor_failures').notNull().default(0),
+  twoFactorLockedUntil: timestamp('two_factor_locked_until', { withTimezone: true }),
   createdAt: createdAt(),
-}, (t) => [uniqueIndex('users_email_uq').on(sql`lower(${t.email})`)]);
+}, (t) => [
+  uniqueIndex('users_email_uq').on(sql`lower(${t.email})`),
+  check('users_two_factor_ck', sql`${t.twoFactorEnabledAt} is null or ${t.twoFactorSecret} is not null`),
+]);
+
+/** Kodet rezervë të verifikimit me dy hapa (ruhet vetëm hash-i; secili përdoret një herë) */
+export const userRecoveryCodes = pgTable('user_recovery_codes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  codeHash: text('code_hash').notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('user_recovery_codes_uq').on(t.userId, t.codeHash)]);
 
 export const firms = pgTable('firms', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: text('name').notNull(),
+  /** Anëtarët e zyrës duhet të kenë verifikimin me dy hapa */
+  requireTwoFactor: boolean('require_two_factor').notNull().default(false),
   createdAt: createdAt(),
 });
 

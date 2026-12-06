@@ -5,8 +5,9 @@ import { SESSION_COOKIE } from './auth.guard';
 export const SESSION_HOURS = 12;
 
 /** Vendos cookie-n e sesionit (httpOnly) për përdoruesin. */
-export async function setSession(jwt: JwtService, res: Response, userId: string) {
-  const token = await jwt.signAsync({ sub: userId }, { expiresIn: `${SESSION_HOURS}h` });
+/** `setupOnly`: sesion i kufizuar që lejon vetëm aktivizimin e verifikimit me dy hapa. */
+export async function setSession(jwt: JwtService, res: Response, userId: string, setupOnly = false) {
+  const token = await jwt.signAsync(setupOnly ? { sub: userId, scope: 'setup' } : { sub: userId }, { expiresIn: `${SESSION_HOURS}h` });
   res.cookie(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
