@@ -149,6 +149,9 @@ export class LedgerService {
       if (entry.source === 'invoice') {
         throw new BadRequestException('Regjistrimi i një fature stornohet duke anuluar faturën');
       }
+      if (entry.source === 'credit_note') {
+        throw new BadRequestException('Regjistrimi i një note krediti stornohet duke anuluar notën');
+      }
       if (entry.source === 'bank') {
         throw new BadRequestException('Regjistrimi bankar stornohet duke hequr përputhjen te faqja e bankës');
       }

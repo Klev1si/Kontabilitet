@@ -8,23 +8,23 @@ export type Item = {
   quantity: string;
 };
 
-export type StockKind = 'receipt' | 'issue' | 'transfer' | 'count' | 'sale' | 'purchase' | 'pos';
+export type StockKind = 'receipt' | 'issue' | 'transfer' | 'count' | 'sale' | 'purchase' | 'pos' | 'sale_return';
 export const KIND_LABEL: Record<StockKind, string> = {
   receipt: 'Hyrje në magazinë', issue: 'Dalje nga magazina', transfer: 'Transferim', count: 'Inventarizim',
-  sale: 'Shitje me faturë', purchase: 'Blerje me faturë', pos: 'Shitje me kupon fiskal',
+  sale: 'Shitje me faturë', purchase: 'Blerje me faturë', pos: 'Shitje me kupon fiskal', sale_return: 'Kthim nga blerësi',
 };
 /** Llojet që krijohen me dorë te Inventari */
 export const MANUAL_KINDS = ['receipt', 'issue', 'transfer', 'count'] as const;
 
 export type StockDocSummary = {
   id: string; number: string; kind: StockKind; status: 'posted' | 'cancelled'; date: string; description: string;
-  warehouseName: string; toWarehouseName: string | null; invoiceId: string | null; couponId: string | null; value: string; lines: number;
+  warehouseName: string; toWarehouseName: string | null; invoiceId: string | null; couponId: string | null; creditNoteId: string | null; value: string; lines: number;
 };
 
 export type StockDoc = {
   id: string; number: string; kind: StockKind; kindLabel: string; status: 'posted' | 'cancelled'; date: string; description: string;
   warehouseId: string; warehouseName: string; toWarehouseId: string | null; toWarehouseName: string | null;
-  invoiceId: string | null; couponId: string | null; journalEntryId: string | null; reversalEntryId: string | null;
+  invoiceId: string | null; couponId: string | null; creditNoteId: string | null; journalEntryId: string | null; reversalEntryId: string | null;
   cancelDate: string | null; createdAt: string;
   counterpart: { code: string; name: string } | null;
   lines: { itemId: string; code: string; name: string; unit: string; warehouseId: string; warehouseName: string; quantity: string; value: string; unitCost: string; reversal: boolean; date: string }[];

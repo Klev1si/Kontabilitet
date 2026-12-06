@@ -222,7 +222,8 @@ export class ExportsService {
     const book = (b: typeof v.sales): Row[] => [
       ...b.rows.map((r, i): Row => ({
         style: r.event === 'cancelled' ? 'muted' : undefined,
-        cells: [i + 1, r.bookDate, `${r.number}${r.event === 'cancelled' ? ' (anulim)' : r.documentType === 'customs' ? ' (doganë)' : ''}`,
+        cells: [i + 1, r.bookDate,
+          `${r.number}${r.documentType === 'credit_note' ? (r.event === 'cancelled' ? ' (anulim NK)' : ' (NK)') : r.event === 'cancelled' ? ' (anulim)' : r.documentType === 'customs' ? ' (doganë)' : ''}`,
           r.partnerName, r.partnerNui, r.net18, r.vat18, r.net8, r.vat8, r.net0, r.total],
       })),
       { style: 'total', cells: [null, null, null, 'Gjithsej', null, b.totals.net18, b.totals.vat18, b.totals.net8, b.totals.vat8, b.totals.net0, b.totals.total] },

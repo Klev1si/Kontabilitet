@@ -19,6 +19,8 @@ import { CustomsService } from './customs/customs.service';
 import { DbModule } from './db/db.module';
 import { InvoicesController } from './invoices/invoices.controller';
 import { InvoicesService } from './invoices/invoices.service';
+import { CreditNotesController } from './invoices/credit-notes.controller';
+import { CreditNotesService } from './invoices/credit-notes.service';
 import { LedgerController } from './ledger/ledger.controller';
 import { LedgerService } from './ledger/ledger.service';
 import { OpeningController } from './opening/opening.controller';
@@ -43,7 +45,7 @@ import { VatService } from './vat/vat.service';
 
 @Module({
   imports: [DbModule, AuthModule],
-  controllers: [BusinessesController, LedgerController, InvoicesController, CustomsController, BankController, VatController, OpeningController, CashController, ReportsController, YearsController, FiscalController, PayrollController, InventoryController, DashboardController, RemindersController, NotificationsController, MembersController, InvitationsController, AssetsController, ExportsController],
-  providers: [LedgerService, InvoicesService, CustomsService, BankService, VatService, OpeningService, CashService, ReportsService, YearsService, FiscalService, AtkClient, PayrollService, InventoryService, DashboardService, Mailer, RemindersService, RemindersScheduler, MembersService, AssetsService, ExportsService, BusinessGuard],
+  controllers: [BusinessesController, LedgerController, InvoicesController, CreditNotesController, CustomsController, BankController, VatController, OpeningController, CashController, ReportsController, YearsController, FiscalController, PayrollController, InventoryController, DashboardController, RemindersController, NotificationsController, MembersController, InvitationsController, AssetsController, ExportsController],
+  providers: [LedgerService, InvoicesService, CreditNotesService, CustomsService, BankService, VatService, OpeningService, CashService, ReportsService, YearsService, FiscalService, AtkClient, PayrollService, InventoryService, DashboardService, Mailer, RemindersService, RemindersScheduler, MembersService, AssetsService, ExportsService, BusinessGuard],
 })
 export class AppModule {}

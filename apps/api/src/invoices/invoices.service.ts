@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
-import { accounts, businesses, items, invoiceLines, invoicePayments, invoices, partners, cashDocuments } from '../db/schema';
+import { accounts, businesses, creditNoteLines, creditNotes, items, invoiceLines, invoicePayments, invoices, partners, cashDocuments } from '../db/schema';
 import { InventoryService } from '../inventory/inventory.service';
 import { LedgerService } from '../ledger/ledger.service';
 import { CONTROL_ACCOUNTS, VAT_RATES, invoiceJournalLines, lineAccountAllowed, invoiceTotals, lineAmounts, vatBreakdown } from './invoice-math';
@@ -345,14 +345,36 @@ export class InvoicesService {
       .select({
         id: invoicePayments.id, amount: invoicePayments.amount, date: invoicePayments.date,
         bankTransactionId: invoicePayments.bankTransactionId, cashDocumentId: invoicePayments.cashDocumentId, cashNumber: cashDocuments.number,
+        creditNoteId: invoicePayments.creditNoteId, creditNoteNumber: creditNotes.number,
       })
       .from(invoicePayments)
       .leftJoin(cashDocuments, eq(cashDocuments.id, invoicePayments.cashDocumentId))
+      .leftJoin(creditNotes, eq(creditNotes.id, invoicePayments.creditNoteId))
       .where(eq(invoicePayments.invoiceId, id))
       .orderBy(asc(invoicePayments.date));
     const paid = payments.reduce((s, p) => s + Math.round(Number(p.amount) * 100), 0);
+    const notes = await tx
+      .select({
+        id: creditNotes.id, number: creditNotes.number, status: creditNotes.status, issueDate: creditNotes.issueDate, reason: creditNotes.reason,
+        returnGoods: creditNotes.returnGoods, total: creditNotes.total, applied: creditNotes.applied, refund: creditNotes.refund,
+      })
+      .from(creditNotes).where(eq(creditNotes.invoiceId, id)).orderBy(asc(creditNotes.issueDate), asc(creditNotes.sequence));
+    // Sa është kredituar dhe kthyer nga çdo rresht (notat e lëshuara)
+    const credited = await tx
+      .select({
+        invoiceLineId: creditNoteLines.invoiceLineId,
+        net: sql<string>`sum(${creditNoteLines.net})::numeric(18,2)::text`,
+        quantity: sql<string>`coalesce(sum(${creditNoteLines.quantity}) filter (where ${creditNotes.returnGoods}), 0)::numeric(18,3)::text`,
+      })
+      .from(creditNoteLines).innerJoin(creditNotes, eq(creditNotes.id, creditNoteLines.creditNoteId))
+      .where(and(eq(creditNotes.invoiceId, id), eq(creditNotes.status, 'issued')))
+      .groupBy(creditNoteLines.invoiceLineId);
+    const cr = new Map(credited.map((c) => [c.invoiceLineId, c]));
+    const creditedTotal = notes.filter((n) => n.status === 'issued').reduce((s, n) => s + Math.round(Number(n.total) * 100), 0);
     return {
-      ...inv, partner, lines, vatBreakdown: vatBreakdown(lines), payments,
+      ...inv, partner, payments, vatBreakdown: vatBreakdown(lines),
+      lines: lines.map((l) => ({ ...l, creditedNet: cr.get(l.id)?.net ?? '0.00', returnedQuantity: cr.get(l.id)?.quantity ?? '0.000' })),
+      creditNotes: notes, creditedTotal: (creditedTotal / 100).toFixed(2),
       paid: (paid / 100).toFixed(2), remaining: ((Math.round(Number(inv.total) * 100) - paid) / 100).toFixed(2),
     };
   }

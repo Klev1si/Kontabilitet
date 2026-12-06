@@ -32,7 +32,7 @@ export default function StockDocPage() {
 
   if (!doc) return error ? <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p> : <p className="text-sm text-slate-500">Duke ngarkuar…</p>;
   const posted = doc.status === 'posted';
-  const manual = !doc.invoiceId && !doc.couponId;
+  const manual = !doc.invoiceId && !doc.couponId && !doc.creditNoteId;
   const lines = doc.lines.filter((l) => !l.reversal && (doc.kind !== 'transfer' || Number(l.quantity) < 0));
   const total = lines.reduce((s, l) => s + Math.abs(Number(l.value)), 0);
 
@@ -43,13 +43,14 @@ export default function StockDocPage() {
         <div className="flex gap-2">
           {doc.invoiceId && <Link className="btn-secondary" href={`/b/${businessId}/invoices/${doc.invoiceId}`}>Fatura</Link>}
           {doc.couponId && <Link className="btn-secondary" href={`/b/${businessId}/fiscal/${doc.couponId}`}>Kuponi</Link>}
+          {doc.creditNoteId && <Link className="btn-secondary" href={`/b/${businessId}/credit-notes/${doc.creditNoteId}`}>Nota e kreditit</Link>}
           <button className="btn-secondary" onClick={() => window.print()}>Printo</button>
           {posted && manual && canManage && <button className="btn-secondary text-red-700!" onClick={cancel}>Anulo</button>}
         </div>
       </div>
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700 print:hidden">{error}</p>}
       {!posted && <p className="rounded-md bg-slate-100 p-3 text-sm text-slate-700">Ky dokument është anuluar më {doc.cancelDate} (lëvizjet u kthyen, regjistrimi u stornua).</p>}
-      {posted && !manual && <p className="text-sm text-slate-500 print:hidden">Krijuar nga {doc.invoiceId ? 'fatura' : 'kuponi fiskal'}; anulohet bashkë me {doc.invoiceId ? 'faturën' : 'kuponin'}.</p>}
+      {posted && !manual && <p className="text-sm text-slate-500 print:hidden">Krijuar nga {doc.invoiceId ? 'fatura' : doc.creditNoteId ? 'nota e kreditit' : 'kuponi fiskal'}; anulohet bashkë me {doc.invoiceId ? 'faturën' : doc.creditNoteId ? 'notën' : 'kuponin'}.</p>}
 
       <header>
         <p className="text-sm text-slate-600">{business?.name}{business?.nui && ` · NUI ${business.nui}`}</p>

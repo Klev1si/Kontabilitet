@@ -4,7 +4,7 @@ import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
-import { accounts, businesses, invoiceLines, invoices, items, partners, stockDocuments, stockMovements, warehouses } from '../db/schema';
+import { accounts, businesses, creditNoteLines, creditNotes, invoiceLines, invoices, items, partners, stockDocuments, stockMovements, warehouses } from '../db/schema';
 import { CONTROL_ACCOUNTS, CUSTOMS_PAYABLE } from '../invoices/invoice-math';
 import { LedgerService } from '../ledger/ledger.service';
 
@@ -49,11 +49,11 @@ export const DocumentSchema = z.discriminatedUnion('kind', [
 ]);
 export type DocumentInput = z.infer<typeof DocumentSchema>;
 
-export const DocumentQuery = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional(), kind: z.enum(['receipt', 'issue', 'transfer', 'count', 'sale', 'purchase', 'pos']).optional() });
+export const DocumentQuery = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional(), kind: z.enum(['receipt', 'issue', 'transfer', 'count', 'sale', 'purchase', 'pos', 'sale_return']).optional() });
 
 export const KIND_LABEL = {
   receipt: 'Hyrje në magazinë', issue: 'Dalje nga magazina', transfer: 'Transferim', count: 'Inventarizim',
-  sale: 'Shitje me faturë', purchase: 'Blerje me faturë', pos: 'Shitje me kupon fiskal',
+  sale: 'Shitje me faturë', purchase: 'Blerje me faturë', pos: 'Shitje me kupon fiskal', sale_return: 'Kthim nga blerësi',
 } as const;
 type Kind = keyof typeof KIND_LABEL;
 
@@ -266,6 +266,42 @@ export class InventoryService {
     });
   }
 
+  /**
+   * Kthimi i mallit me notë krediti: malli hyn me koston me të cilën doli me faturën origjinale
+   * (jo me koston mesatare të sotme), kështu kosto e mallrave të shitura ulet saktësisht sa u rrit.
+   */
+  async fromCreditNote(tx: Tx, ctx: BusinessContext, creditNoteId: string) {
+    const [n] = await tx.select().from(creditNotes).where(eq(creditNotes.id, creditNoteId));
+    const lines = await tx.select().from(creditNoteLines)
+      .where(and(eq(creditNoteLines.creditNoteId, creditNoteId), sql`${creditNoteLines.itemId} is not null`)).orderBy(asc(creditNoteLines.lineNo));
+    if (!n.returnGoods || !lines.length) return null;
+    await this.lock(tx, ctx);
+    const [orig] = await tx.select({ id: stockDocuments.id, warehouseId: stockDocuments.warehouseId }).from(stockDocuments)
+      .where(and(eq(stockDocuments.invoiceId, n.invoiceId), eq(stockDocuments.kind, 'sale')));
+    const cost = new Map<string, { q: Decimal; v: Decimal }>();
+    if (orig) {
+      const rows = await tx.select({ itemId: stockMovements.itemId, q: sql<string>`sum(${stockMovements.quantity})`, v: sql<string>`sum(${stockMovements.value})` })
+        .from(stockMovements).where(and(eq(stockMovements.documentId, orig.id), eq(stockMovements.reversal, false))).groupBy(stockMovements.itemId);
+      for (const r of rows) cost.set(r.itemId, { q: new Decimal(r.q).neg(), v: new Decimal(r.v).neg() });
+    }
+    const whId = n.warehouseId ?? orig?.warehouseId ?? (await this.defaultWarehouse(tx, ctx)).id;
+    const wh = await this.warehouse(tx, whId);
+    const [inv] = await tx.select({ number: invoices.number }).from(invoices).where(eq(invoices.id, n.invoiceId));
+    const [p] = await tx.select({ name: partners.name }).from(partners).where(eq(partners.id, n.partnerId));
+    return this.post(tx, ctx, {
+      kind: 'sale_return', date: n.issueDate, warehouseId: wh.id, creditNoteId,
+      description: `Nota e kreditit nr. ${n.number} (fatura ${inv.number}) · ${p.name}`,
+      moves: lines.map((l) => {
+        const c = cost.get(l.itemId!);
+        const q = new Decimal(l.quantity);
+        return {
+          itemId: l.itemId!, warehouseId: wh.id, quantity: q,
+          value: c && c.q.gt(0) ? c.v.mul(q).div(c.q).toDecimalPlaces(2, Decimal.ROUND_HALF_UP) : undefined,
+        };
+      }),
+    });
+  }
+
   /** Shitja me kupon fiskal nga magazina kryesore. */
   async fromCoupon(tx: Tx, ctx: BusinessContext, couponId: string, couponNo: number, date: string, lines: { itemId?: string | null; quantity: string }[]) {
     const withItems = lines.filter((l) => l.itemId);
@@ -285,7 +321,7 @@ export class InventoryService {
    */
   private async post(tx: Tx, ctx: BusinessContext, d: {
     kind: Kind; date: string; warehouseId: string; toWarehouseId?: string | null; description: string; counterpartAccountId?: string | null;
-    invoiceId?: string; couponId?: string; moves: { itemId: string; warehouseId: string; quantity: Decimal; value?: Decimal }[];
+    invoiceId?: string; couponId?: string; creditNoteId?: string; moves: { itemId: string; warehouseId: string; quantity: Decimal; value?: Decimal }[];
   }) {
     const ids = [...new Set(d.moves.map((m) => m.itemId))];
     const its = await tx.select({ id: items.id, name: items.name, active: items.active, stockAccountId: items.stockAccountId }).from(items).where(inArray(items.id, ids));
@@ -331,7 +367,7 @@ export class InventoryService {
         const acc = byId.get(m.itemId)!.stockAccountId;
         byStock.set(acc, (byStock.get(acc) ?? new Decimal(0)).plus(m.value));
       }
-      const other = d.kind === 'sale' || d.kind === 'pos' ? await this.accountId(tx, COGS) : d.counterpartAccountId ?? null;
+      const other = d.kind === 'sale' || d.kind === 'pos' || d.kind === 'sale_return' ? await this.accountId(tx, COGS) : d.counterpartAccountId ?? null;
       const lines: { accountId: string; debit: string; credit: string; memo?: string }[] = [];
       for (const [acc, v] of byStock) if (!v.isZero()) lines.push({ accountId: acc, debit: v.gt(0) ? v.toFixed(2) : '0', credit: v.lt(0) ? v.neg().toFixed(2) : '0' });
       if (d.kind === 'count') {
@@ -355,7 +391,7 @@ export class InventoryService {
     const [doc] = await tx.insert(stockDocuments).values({
       businessId: ctx.businessId, kind: d.kind, number, date: d.date, warehouseId: d.warehouseId, toWarehouseId: d.toWarehouseId ?? null,
       description: d.description, counterpartAccountId: d.counterpartAccountId ?? null, invoiceId: d.invoiceId ?? null, couponId: d.couponId ?? null,
-      journalEntryId: entryId, createdBy: ctx.userId,
+      creditNoteId: d.creditNoteId ?? null, journalEntryId: entryId, createdBy: ctx.userId,
     }).returning({ id: stockDocuments.id });
     await tx.insert(stockMovements).values(moves.map((m) => ({
       businessId: ctx.businessId, documentId: doc.id, itemId: m.itemId, warehouseId: m.warehouseId, date: d.date,
@@ -372,14 +408,16 @@ export class InventoryService {
       if (!d) throw new NotFoundException('Dokumenti nuk u gjet');
       if (d.invoiceId) throw new BadRequestException('Dokumenti i një fature anulohet duke anuluar faturën');
       if (d.couponId) throw new BadRequestException('Dokumenti i një kuponi anulohet duke anuluar kuponin te Fiskalizimi');
+      if (d.creditNoteId) throw new BadRequestException('Dokumenti i një kthimi anulohet duke anuluar notën e kreditit');
       await this.cancelInTx(tx, ctx, id, date);
       return this.load(tx, id);
     });
   }
 
-  async cancelBySource(tx: Tx, ctx: BusinessContext, source: { invoiceId?: string; couponId?: string }, date: string) {
+  async cancelBySource(tx: Tx, ctx: BusinessContext, source: { invoiceId?: string; couponId?: string; creditNoteId?: string }, date: string) {
     const [d] = await tx.select({ id: stockDocuments.id }).from(stockDocuments).where(and(
-      source.invoiceId ? eq(stockDocuments.invoiceId, source.invoiceId) : eq(stockDocuments.couponId, source.couponId!),
+      source.invoiceId ? eq(stockDocuments.invoiceId, source.invoiceId)
+        : source.creditNoteId ? eq(stockDocuments.creditNoteId, source.creditNoteId) : eq(stockDocuments.couponId, source.couponId!),
       eq(stockDocuments.status, 'posted'),
     ));
     if (d) await this.cancelInTx(tx, ctx, d.id, date);
@@ -423,6 +461,7 @@ export class InventoryService {
       tx.select({
         id: stockDocuments.id, number: stockDocuments.number, kind: stockDocuments.kind, status: stockDocuments.status, date: stockDocuments.date,
         description: stockDocuments.description, warehouseName: warehouses.name, invoiceId: stockDocuments.invoiceId, couponId: stockDocuments.couponId,
+        creditNoteId: stockDocuments.creditNoteId,
         toWarehouseName: sql<string | null>`(select w2.name from warehouses w2 where w2.id = ${stockDocuments.toWarehouseId})`,
         value: sql<string>`(select coalesce(sum(abs(m.value)), 0)::numeric(18,2)::text from stock_movements m
           where m.document_id = ${stockDocuments.id} and not m.reversal and (${stockDocuments.kind} <> 'transfer' or m.quantity < 0))`,

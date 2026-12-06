@@ -133,10 +133,16 @@ export type Invoice = Omit<InvoiceSummary, 'partnerName'> & {
   issuedAt: string | null;
   cancelledAt: string | null;
   partner: Partner;
-  lines: InvoiceLine[];
   vatBreakdown: { rate: string; net: string; vat: string }[];
-  payments: { id: string; amount: string; date: string; bankTransactionId: string | null; cashDocumentId: string | null; cashNumber: string | null }[];
+  payments: {
+    id: string; amount: string; date: string; bankTransactionId: string | null; cashDocumentId: string | null; cashNumber: string | null;
+    creditNoteId: string | null; creditNoteNumber: string | null;
+  }[];
   remaining: string;
+  lines: (InvoiceLine & { creditedNet: string; returnedQuantity: string })[];
+  creditNotes: { id: string; number: string; status: 'issued' | 'cancelled'; issueDate: string; reason: string; returnGoods: boolean; total: string; applied: string; refund: string }[];
+  /** Totali i notave të kreditit të lëshuara */
+  creditedTotal: string;
 };
 
 export const INVOICE_STATUS: Record<InvoiceStatus, { label: string; cls: string }> = {

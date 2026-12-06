@@ -31,6 +31,7 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Inventari: artikujt, magazinat, kosto mesatare, hyrje/dalje/transferim/inventarizim, lidhja me faturat dhe kuponët
 - Asetet fikse: regjistri, amortizimi linear mujor, nxjerrja nga përdorimi, amortizimi tatimor sipas kategorive
 - Eksporti i raporteve në Excel (.xlsx) dhe PDF
+- Kthimet nga blerësit: nota krediti për faturën e shitjes (kthim malli ose zbritje), me TVSH, magazinë dhe kthim parash
 
 ### Faturat dhe libri kryesor
 
@@ -349,6 +350,28 @@ pnpm dev                        # API në :4000, web në :3000
 
 Hap http://localhost:3000/register, krijo zyrën, pastaj shto biznesin e parë.
 
+### Kthimet nga blerësit (nota krediti)
+
+Kur blerësi kthen mallin ose merr zbritje pas faturës, fatura e lëshuar nuk ndryshohet: lëshohet një **notë krediti**
+(`NK-2026-0001`, seri e veçantë pa boshllëqe) për faturën origjinale, nga butoni **Kthim / notë krediti** te fatura.
+Lista është te Shitjet → Kthimet (nota krediti).
+
+- Nota merr rreshtat e faturës: llogarinë e të hyrave, normën e TVSH-së, artikullin dhe zbritjen e rreshtit. Për **kthim malli**
+  zgjidhet sasia që kthehet (jo më shumë se ç'është shitur dhe kthyer më parë); për **zbritje** zgjidhet sasia dhe shuma për njësi
+  (jo më e lartë se çmimi i faturës). Gjithsej notat nuk kalojnë vlerën e asnjë rreshti.
+- Regjistrimi: Dt të hyrat (neto) dhe Dt 2200 TVSH / Kr 1200 Klientët sa borxhi i mbetur i faturës, dhe Kr **2120 Detyrimet
+  për kthime klientëve** për pjesën që e kalon (fatura ishte paguar). Pjesa në 1200 regjistrohet si pagesë e faturës
+  ("me notë krediti"), kështu borxhet, mosha e borxheve, kujtesat dhe kartela e klientit përditësohen. Kthimi i parave paguhet
+  me mandat arke ose dalje bankare në llogarinë 2120.
+- **TVSH**: nota hyn në librin e shitjeve me minus në muajin e datës së saj (ul bazën dhe TVSH-në dalëse të atij muaji);
+  muaji i faturës origjinale nuk ndryshon. Anulimi i notës e kthen me plus në muajin e anulimit.
+- **Magazina**: malli i kthyer hyn me koston me të cilën doli me faturën (Dt 13xx / Kr 5100), në magazinën e shitjes ose në
+  një tjetër të zgjedhur.
+- Nota nuk ndryshon dhe nuk fshihet; anulimi bën storno, heq uljen e borxhit dhe anulon kthimin në magazinë. Fatura me
+  nota krediti të lëshuara nuk anulohet. Leja: `invoices.issue` për lëshim/anulim, `invoices.read` për shikim.
+- Rregullat zbatohen edhe nga baza (`drizzle/0027_credit_notes_rules.sql`).
+- Ende jo: kthimet në arkën fiskale (kupon kthimi te ATK) dhe notat e kreditit nga furnitorët (anën e blerjeve).
+
 ### Të dhëna demo
 
 ```bash
@@ -357,7 +380,7 @@ pnpm db:seed
 
 Krijon zyrën "Zyra e Kontabilitetit Demo" me tre biznese dhe veprimtari nga 1 janari i vitit aktual deri sot. Hyrja: `demo@kontabilist.test` / `demo-kontabilist`.
 
-- **Market Dardania Sh.p.k.** (pakicë, TVSH): 10 artikuj në dy magazina, blerje dhe shitje me faturë çdo muaj, transferime, mall i skaduar, inventarizim, import nga Italia me deklaratë doganore (makina e kafesë në regjistrin e aseteve, e amortizuar çdo muaj), 3 punonjës, ekstrakti bankar i vitit i përputhur me faturat, pagat, TVSH-në dhe tarifat, mandate arke, derdhje në bankë, kuponë fiskalë të sotëm, dy lëvizje pa përputhje dhe dy drafte.
+- **Market Dardania Sh.p.k.** (pakicë, TVSH): 10 artikuj në dy magazina, blerje dhe shitje me faturë çdo muaj, transferime, mall i skaduar, inventarizim, import nga Italia me deklaratë doganore (makina e kafesë në regjistrin e aseteve, e amortizuar çdo muaj), 3 punonjës, ekstrakti bankar i vitit i përputhur me faturat, pagat, TVSH-në dhe tarifat, mandate arke, derdhje në bankë, kuponë fiskalë të sotëm, një kthim malli dhe një zbritje pas faturës me nota krediti (kthimi i parave nga arka), dy lëvizje pa përputhje dhe dy drafte.
 - **Studio Arkitekture Bardhi** (shërbime, TVSH): fatura shërbimesh, qira, licenca, 3 punonjës, banka, tre asete fikse (dy nga gjendja fillestare, një laptop i blerë në mars) me amortizimin mujor.
 - **Berberi Ardi** (individual, pa TVSH): vetëm arkë, me tërheqje të pronarit.
 
@@ -389,7 +412,8 @@ afatet e TVSH-së dhe pagave, detyrat, paneli i zyrës, pjesët sipas rolit) dhe
 ditët e qetësisë, kujtesa me dorë, SMTP i vërtetë dhe dështimi, rregullat e bazës, njoftimet për afatet) dhe asetet fikse
 (plani linear dhe rrumbullakimi, kapja e muajve, një amortizim për muaj, anulimi i të fundit, nxjerrja nga përdorimi,
 amortizimi tatimor, barazimi me 16xx/1690, rregullat e bazës, lejet) dhe eksportin (Excel me numra dhe data të vërteta,
-disa fletë, PDF për çdo raport, emrat e skedarëve, lejet).
+disa fletë, PDF për çdo raport, emrat e skedarëve, lejet) dhe notat e kreditit (TVSH me minus në muajin e notës, kompensimi me
+faturën dhe kthimi në 2120, kthimi në magazinë me koston e shitjes, kufijtë e sasisë dhe vlerës, anulimi, rregullat e bazës, lejet).
 
 ## Shënime
 

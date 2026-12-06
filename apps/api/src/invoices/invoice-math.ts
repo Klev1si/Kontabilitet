@@ -15,13 +15,16 @@ export const CONTROL_ACCOUNTS = {
 /** Detyrimi ndaj doganës kur TVSH dhe dogana nuk paguhen menjëherë nga banka. */
 export const CUSTOMS_PAYABLE = '2150';
 
+/** Detyrimi për t'ia kthyer klientit paratë kur nota e kreditit kalon borxhin e mbetur të faturës. */
+export const CUSTOMER_REFUNDS = '2120';
+
 /**
  * Llogaritë që lejohen në rreshtat e faturës.
  * Shitje: të hyrat. Blerje: shpenzimet, ose asetet që blihen (stoqe 13xx, parapagime 15xx, pajisje 16xx).
  * Paraja (11xx), klientët, TVSH dhe amortizimi i akumuluar nuk zgjidhen kurrë në rresht.
  */
 export function lineAccountAllowed(kind: 'sales' | 'purchase', a: { code: string; type: string }) {
-  if ((Object.values(CONTROL_ACCOUNTS) as string[]).includes(a.code) || a.code === CUSTOMS_PAYABLE) return false;
+  if ((Object.values(CONTROL_ACCOUNTS) as string[]).includes(a.code) || a.code === CUSTOMS_PAYABLE || a.code === CUSTOMER_REFUNDS) return false;
   if (kind === 'sales') return a.type === 'revenue';
   if (a.type === 'expense') return true;
   return a.type === 'asset' && /^1[356]/.test(a.code) && a.code !== '1690';
@@ -137,5 +140,32 @@ export function customsJournalLines(args: {
   }
   if (!cost.isZero()) out.push({ accountId: args.costAccountId, debit: cost.toFixed(2), credit: '0', memo: `Doganë · ${args.memo}` });
   out.push({ accountId: args.creditAccountId, debit: '0', credit: total.toFixed(2), memo: args.memo });
+  return out;
+}
+
+/**
+ * Regjistrimi i notës së kreditit për shitjen (e kundërta e faturës):
+ *  Dt të hyrat (neto, sipas llogarisë) / Dt 2200 TVSH e pagueshme /
+ *  Kr 1200 Klientët (sa ul borxhin e faturës) / Kr 2120 Kthime klientëve (pjesa që i kthehet klientit).
+ */
+export function creditNoteJournalLines(args: {
+  lines: (LineAmounts & { accountId: string })[];
+  applied: string;
+  refund: string;
+  accounts: { receivables: string; vatPayable: string; refunds: string };
+  memo: string;
+}): JournalLine[] {
+  const { lines, applied, refund, accounts, memo } = args;
+  const byAccount = new Map<string, Decimal>();
+  let vat = new Decimal(0);
+  for (const l of lines) {
+    byAccount.set(l.accountId, (byAccount.get(l.accountId) ?? new Decimal(0)).plus(l.net));
+    vat = vat.plus(l.vat);
+  }
+  const out: JournalLine[] = [];
+  for (const [accountId, amount] of byAccount) if (!amount.isZero()) out.push({ accountId, debit: amount.toFixed(2), credit: '0', memo });
+  if (!vat.isZero()) out.push({ accountId: accounts.vatPayable, debit: vat.toFixed(2), credit: '0', memo: `TVSH · ${memo}` });
+  if (new Decimal(applied).gt(0)) out.push({ accountId: accounts.receivables, debit: '0', credit: new Decimal(applied).toFixed(2), memo });
+  if (new Decimal(refund).gt(0)) out.push({ accountId: accounts.refunds, debit: '0', credit: new Decimal(refund).toFixed(2), memo: `Për t'u kthyer · ${memo}` });
   return out;
 }

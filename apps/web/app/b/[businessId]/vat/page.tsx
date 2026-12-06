@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { api, eur } from '@/lib/api';
 
 type BookRow = {
-  documentType: 'invoice' | 'customs' | 'fiscal';
+  documentType: 'invoice' | 'customs' | 'fiscal' | 'credit_note';
   documentId: string;
   event: 'issued' | 'cancelled';
   bookDate: string;
@@ -193,8 +193,9 @@ export default function VatPage() {
                   <tr key={`${r.documentId}-${r.event}`} className={r.event === 'cancelled' ? 'text-red-700' : ''}>
                     <td className="tabular-nums">{r.bookDate}</td>
                     <td className="tabular-nums">
-                      <Link className="hover:underline" href={r.documentType === 'customs' ? `/b/${businessId}/imports` : r.documentType === 'fiscal' ? `/b/${businessId}/fiscal?tab=daily&date=${r.documentId}` : `/b/${businessId}/invoices/${r.documentId}`}>{r.number}</Link>
+                      <Link className="hover:underline" href={r.documentType === 'customs' ? `/b/${businessId}/imports` : r.documentType === 'fiscal' ? `/b/${businessId}/fiscal?tab=daily&date=${r.documentId}` : r.documentType === 'credit_note' ? `/b/${businessId}/credit-notes/${r.documentId}` : `/b/${businessId}/invoices/${r.documentId}`}>{r.number}</Link>
                       {r.documentType === 'customs' && <span className="ml-1 rounded bg-violet-50 px-1.5 py-0.5 text-xs text-violet-800">DUD</span>}
+                      {r.documentType === 'credit_note' && <span className="ml-1 rounded bg-orange-50 px-1.5 py-0.5 text-xs text-orange-800" title="Notë krediti: ul shitjen dhe TVSH-në">NK</span>}
                       {r.event === 'cancelled' && <span className="ml-1 text-xs">(anulim i {r.invoiceDate})</span>}
                     </td>
                     <td>{r.partnerName}</td>
@@ -227,7 +228,8 @@ export default function VatPage() {
 
           <p className="text-xs text-slate-500">
             Fatura hyn në muajin e lëshimit. Fatura e anuluar në një muaj të mëvonshëm del me minus në muajin e anulimit,
-            kështu muajt e deklaruar nuk ndryshojnë. CSV-ja ka kolonat e zakonshme të librave; para ngarkimit në EDI
+            kështu muajt e deklaruar nuk ndryshojnë. Nota e kreditit (NK: kthim malli ose zbritje pas faturës) ul shitjen dhe TVSH-në
+            në muajin e lëshimit të saj. CSV-ja ka kolonat e zakonshme të librave; para ngarkimit në EDI
             krahasoje me shabllonin aktual të ATK-së.
           </p>
         </>

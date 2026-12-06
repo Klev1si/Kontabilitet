@@ -74,8 +74,11 @@ export default function InvoicePage() {
             {inv.kind === 'sales' ? 'Lësho faturën' : 'Regjistro faturën'}
           </button>
         )}
-        {inv.status === 'issued' && can('invoices.issue') && inv.payments.length === 0 && !inv.opening && (
+        {inv.status === 'issued' && can('invoices.issue') && inv.payments.length === 0 && !inv.opening && !inv.creditNotes.some((n) => n.status === 'issued') && (
           <button className="btn-secondary" onClick={() => setCancelling((c) => !c)}>Anulo faturën</button>
+        )}
+        {inv.kind === 'sales' && inv.status === 'issued' && !inv.opening && can('invoices.issue') && Number(inv.creditedTotal) < Number(inv.total) && (
+          <Link className="btn-secondary" href={`/b/${businessId}/credit-notes/new?invoice=${inv.id}`}>Kthim / notë krediti</Link>
         )}
         {inv.kind === 'purchase' && inv.status === 'issued' && can('invoices.issue') && !inv.opening && (
           <Link className="btn-secondary" href={`/b/${businessId}/imports?invoice=${inv.id}`}>Shto deklaratën doganore</Link>
@@ -214,15 +217,38 @@ export default function InvoicePage() {
                     {p.date} ·{' '}
                     {p.cashDocumentId
                       ? <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/cash/${p.cashDocumentId}`}>me arkë · {p.cashNumber}</Link>
-                      : 'me bankë'}
+                      : p.creditNoteId
+                        ? <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/credit-notes/${p.creditNoteId}`}>me notë krediti · {p.creditNoteNumber}</Link>
+                        : 'me bankë'}
                     {' '}· {eur(p.amount)} €
                   </li>
                 ))}
               </ul>
             )}
             {inv.payments.length > 0 && can('invoices.issue') && (
-              <p className="mt-2 text-xs text-slate-500">Fatura me pagesa nuk anulohet. Për ta anuluar, hiq më parë pagesën (përputhjen te Banka ose mandatin te Arka).</p>
+              <p className="mt-2 text-xs text-slate-500">
+                Fatura me pagesa nuk anulohet. Për ta anuluar, hiq më parë pagesën (përputhjen te Banka ose mandatin te Arka).
+                {inv.kind === 'sales' && ' Për kthim malli ose zbritje pas lëshimit, lësho notë krediti.'}
+              </p>
             )}
+          </section>
+        )}
+
+        {inv.creditNotes.length > 0 && (
+          <section className="rounded-md border border-orange-200 bg-orange-50/50 p-3 text-sm print:hidden">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+              <span className="font-medium">Kthimet dhe notat e kreditit</span>
+              <span>Kredituar: <span className="tabular-nums">{eur(inv.creditedTotal)} €</span></span>
+            </div>
+            <ul className="mt-2 space-y-0.5 text-slate-700">
+              {inv.creditNotes.map((n) => (
+                <li key={n.id} className={`tabular-nums ${n.status === 'cancelled' ? 'text-slate-400 line-through' : ''}`}>
+                  <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/credit-notes/${n.id}`}>{n.number}</Link>
+                  {' '}· {n.issueDate} · {n.returnGoods ? 'kthim malli' : 'zbritje'} · {n.reason} · <span className="font-medium">−{eur(n.total)} €</span>
+                  {Number(n.refund) > 0 && n.status === 'issued' && <span className="text-amber-800"> (për t’i kthyer klientit {eur(n.refund)} €)</span>}
+                </li>
+              ))}
+            </ul>
           </section>
         )}
 

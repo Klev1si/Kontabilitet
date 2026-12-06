@@ -372,6 +372,8 @@ export const invoicePayments = pgTable('invoice_payments', {
   /** Pagesa vjen ose nga banka, ose nga arka (saktësisht njëra) */
   bankTransactionId: uuid('bank_transaction_id').references(() => bankTransactions.id, { onDelete: 'cascade' }),
   cashDocumentId: uuid('cash_document_id').references((): AnyPgColumn => cashDocuments.id),
+  /** Ose nga nota e kreditit që ul borxhin e faturës origjinale (kompensim) */
+  creditNoteId: uuid('credit_note_id').references((): AnyPgColumn => creditNotes.id),
   amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
   date: date('date').notNull(),
   createdAt: createdAt(),
@@ -380,7 +382,70 @@ export const invoicePayments = pgTable('invoice_payments', {
   index('invoice_payments_tx_idx').on(t.bankTransactionId),
   index('invoice_payments_cash_idx').on(t.cashDocumentId),
   check('invoice_payments_amount_ck', sql`${t.amount} > 0`),
-  check('invoice_payments_source_ck', sql`num_nonnulls(${t.bankTransactionId}, ${t.cashDocumentId}) = 1`),
+  check('invoice_payments_source_ck', sql`num_nonnulls(${t.bankTransactionId}, ${t.cashDocumentId}, ${t.creditNoteId}) = 1`),
+  uniqueIndex('invoice_payments_credit_note_uq').on(t.creditNoteId),
+]);
+
+export const creditNoteStatus = pgEnum('credit_note_status', ['issued', 'cancelled']);
+
+/**
+ * Nota e kreditit (kthim malli ose zbritje pas faturës) për një faturë shitjeje të lëshuar.
+ * Ul shitjen dhe TVSH-në e daljes në muajin e lëshimit të notës. Shuma ul borxhin e faturës (`applied`);
+ * pjesa që e kalon borxhin e mbetur (fatura ishte paguar) i kthehet klientit (`refund`, llogaria 2120).
+ */
+export const creditNotes = pgTable('credit_notes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  status: creditNoteStatus('status').notNull().default('issued'),
+  /** NK-2026-0001: seri e veçantë, pa boshllëqe brenda vitit */
+  number: text('number').notNull(),
+  sequence: integer('sequence').notNull(),
+  invoiceId: uuid('invoice_id').notNull().references(() => invoices.id),
+  partnerId: uuid('partner_id').notNull().references(() => partners.id),
+  issueDate: date('issue_date').notNull(),
+  reason: text('reason').notNull(),
+  /** Malli kthehet në magazinë (përndryshe vetëm zbritje çmimi) */
+  returnGoods: boolean('return_goods').notNull().default(false),
+  warehouseId: uuid('warehouse_id').references((): AnyPgColumn => warehouses.id),
+  subtotal: numeric('subtotal', { precision: 18, scale: 2 }).notNull(),
+  vatTotal: numeric('vat_total', { precision: 18, scale: 2 }).notNull(),
+  total: numeric('total', { precision: 18, scale: 2 }).notNull(),
+  applied: numeric('applied', { precision: 18, scale: 2 }).notNull(),
+  refund: numeric('refund', { precision: 18, scale: 2 }).notNull(),
+  journalEntryId: uuid('journal_entry_id').notNull().references(() => journalEntries.id),
+  reversalEntryId: uuid('reversal_entry_id').references(() => journalEntries.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('credit_notes_number_uq').on(t.businessId, t.number),
+  index('credit_notes_invoice_idx').on(t.invoiceId),
+  index('credit_notes_list_idx').on(t.businessId, t.issueDate),
+  check('credit_notes_totals_ck', sql`${t.total} = ${t.subtotal} + ${t.vatTotal} and ${t.total} > 0`),
+  check('credit_notes_split_ck', sql`${t.applied} >= 0 and ${t.refund} >= 0 and ${t.applied} + ${t.refund} = ${t.total}`),
+]);
+
+export const creditNoteLines = pgTable('credit_note_lines', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  creditNoteId: uuid('credit_note_id').notNull().references(() => creditNotes.id),
+  /** Rreshti i faturës origjinale: llogaria, TVSH, artikulli dhe zbritja merren prej tij */
+  invoiceLineId: uuid('invoice_line_id').notNull().references(() => invoiceLines.id),
+  lineNo: integer('line_no').notNull(),
+  description: text('description').notNull(),
+  accountId: uuid('account_id').notNull().references(() => accounts.id),
+  itemId: uuid('item_id').references((): AnyPgColumn => items.id),
+  quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+  unitPrice: numeric('unit_price', { precision: 18, scale: 4 }).notNull(),
+  discountPercent: numeric('discount_percent', { precision: 5, scale: 2 }).notNull(),
+  vatRate: numeric('vat_rate', { precision: 5, scale: 2 }).notNull(),
+  net: numeric('net', { precision: 18, scale: 2 }).notNull(),
+  vat: numeric('vat', { precision: 18, scale: 2 }).notNull(),
+  total: numeric('total', { precision: 18, scale: 2 }).notNull(),
+}, (t) => [
+  index('credit_note_lines_note_idx').on(t.creditNoteId),
+  index('credit_note_lines_invoice_line_idx').on(t.invoiceLineId),
+  check('credit_note_lines_amounts_ck', sql`${t.quantity} > 0 and ${t.net} > 0 and ${t.total} = ${t.net} + ${t.vat}`),
 ]);
 
 export const openingStatus = pgEnum('opening_status', ['draft', 'posted']);
@@ -665,7 +730,7 @@ export const items = pgTable('items', {
   check('items_price_ck', sql`${t.salePrice} >= 0`),
 ]);
 
-export const stockDocKind = pgEnum('stock_doc_kind', ['receipt', 'issue', 'transfer', 'count', 'sale', 'purchase', 'pos']);
+export const stockDocKind = pgEnum('stock_doc_kind', ['receipt', 'issue', 'transfer', 'count', 'sale', 'purchase', 'pos', 'sale_return']);
 export const stockDocStatus = pgEnum('stock_doc_status', ['posted', 'cancelled']);
 
 /**
@@ -686,6 +751,8 @@ export const stockDocuments = pgTable('stock_documents', {
   counterpartAccountId: uuid('counterpart_account_id').references(() => accounts.id),
   invoiceId: uuid('invoice_id').references(() => invoices.id),
   couponId: uuid('coupon_id').references(() => fiscalCoupons.id),
+  /** Kthimi i mallit me notë krediti */
+  creditNoteId: uuid('credit_note_id').references(() => creditNotes.id),
   journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
   reversalEntryId: uuid('reversal_entry_id').references(() => journalEntries.id),
   cancelDate: date('cancel_date'),
@@ -696,6 +763,7 @@ export const stockDocuments = pgTable('stock_documents', {
   uniqueIndex('stock_documents_number_uq').on(t.businessId, t.number),
   uniqueIndex('stock_documents_invoice_uq').on(t.invoiceId),
   uniqueIndex('stock_documents_coupon_uq').on(t.couponId),
+  uniqueIndex('stock_documents_credit_note_uq').on(t.creditNoteId),
   index('stock_documents_list_idx').on(t.businessId, t.date),
   check('stock_documents_transfer_ck', sql`(${t.kind} = 'transfer') = (${t.toWarehouseId} is not null) and ${t.toWarehouseId} is distinct from ${t.warehouseId}`),
 ]);

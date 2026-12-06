@@ -449,6 +449,30 @@ async function market(api: Api, firmId: string) {
     coupons++;
   }
 
+  // Kthimet nga blerësit (nota krediti): malli i kthyer hyn në magazinë dhe ul borxhin e faturës;
+  // zbritja pas faturës së paguar në dorë krijon detyrim për kthim (2120) që paguhet nga arka.
+  const retItem = [...ITEMS].filter((i) => (qty as Record<string, number>)[i.code] >= 10).sort((x, y) => y.sale - x.sale)[0];
+  const retCode = retItem.code;
+  const retInv = await b.invoice({
+    kind: 'sales', partnerId: cust[0].id, issueDate: TODAY, dueDate: addDays(TODAY, 15), warehouseId: main,
+    lines: [{ description: retItem.name, accountId: b.acc['4100'], itemId: item[retCode].id, quantity: 6, unitPrice: r4(retItem.sale / (1 + retItem.vat / 100)), vatRate: retItem.vat }],
+  });
+  const retFull = await api.get(b.p(`/invoices/${retInv.id}`));
+  await api.post(b.p('/credit-notes'), {
+    invoiceId: retInv.id, issueDate: TODAY, reason: 'Kthim malli: dy pako me paketim të dëmtuar', returnGoods: true, warehouseId: main,
+    lines: [{ invoiceLineId: retFull.lines[0].id, quantity: 2 }],
+  });
+  const cashPaid = (await api.get(b.p('/invoices?kind=sales&status=issued'))).find((i: J) => Number(i.paid) === Number(i.total) && i.issueDate < TODAY);
+  if (cashPaid) {
+    const full = await api.get(b.p(`/invoices/${cashPaid.id}`));
+    const line = full.lines[0];
+    const disc = await api.post(b.p('/credit-notes'), {
+      invoiceId: full.id, issueDate: TODAY, reason: 'Zbritje 10% pas faturës: malli u dorëzua me vonesë',
+      lines: [{ invoiceLineId: line.id, quantity: line.quantity, unitPrice: r4(Number(line.unitPrice) * 0.1) }],
+    });
+    await b.cash({ kind: 'payment', date: TODAY, partnerId: full.partnerId, description: `Kthim parash për notën e kreditit ${disc.number}`, lines: [{ accountId: b.acc['2120'], amount: disc.refund }] });
+  }
+
   // Drafte që presin
   await b.invoice({ kind: 'sales', partnerId: cust[2].id, issueDate: TODAY, dueDate: addDays(TODAY, 15), warehouseId: main, lines: [{ description: item.K001.name, accountId: b.acc['4100'], itemId: item.K001.id, quantity: 2, unitPrice: 11.5, vatRate: 18 }] }, false);
   await b.invoice({ kind: 'purchase', partnerId: sup.clean, number: `HP-${Y}-DRAFT`, issueDate: TODAY, lines: [{ description: 'Qese plastike', accountId: b.acc['5900'], quantity: 500, unitPrice: 0.04, vatRate: 18 }] }, false);

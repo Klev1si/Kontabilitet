@@ -2,7 +2,8 @@
 const ROUTES: [RegExp, string][] = [
   [/^invoices\/new$/, 'invoices.create'],
   [/^invoices\/[^/]+\/edit$/, 'invoices.create'],
-  [/^(sales|purchases|imports|partners|reminders|invoices)(\/|$)/, 'invoices.read'],
+  [/^credit-notes\/new$/, 'invoices.issue'],
+  [/^(sales|purchases|imports|partners|reminders|invoices|credit-notes)(\/|$)/, 'invoices.read'],
   [/^fiscal(\/|$)/, 'fiscal.read'],
   [/^inventory(\/|$)/, 'inventory.read'],
   [/^bank(\/|$)/, 'bank.read'],

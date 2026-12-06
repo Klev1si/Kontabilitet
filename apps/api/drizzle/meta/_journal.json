@@ -183,6 +183,20 @@
       "when": 1796554410199,
       "tag": "0025_fixed_assets_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796557687125,
+      "tag": "0026_credit_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796557707900,
+      "tag": "0027_credit_notes_rules",
+      "breakpoints": true
     }
   ]
 }

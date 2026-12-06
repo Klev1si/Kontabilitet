@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { invoiceJournalLines, invoiceTotals, lineAmounts, vatBreakdown } from './invoice-math';
+import { creditNoteJournalLines, invoiceJournalLines, invoiceTotals, lineAmounts, vatBreakdown } from './invoice-math';
 
 const control = { receivables: 'AR', payables: 'AP', vatPayable: 'VATP', vatDeductible: 'VATD' };
 
@@ -108,5 +108,22 @@ describe('lineAccountAllowed', () => {
     for (const code of ['1100', '1110', '1200', '1400', '1690']) expect(lineAccountAllowed('purchase', { code, type: 'asset' })).toBe(false);
     expect(lineAccountAllowed('purchase', { code: '5400', type: 'expense' })).toBe(true);
     expect(lineAccountAllowed('purchase', { code: '2100', type: 'liability' })).toBe(false);
+  });
+});
+
+describe('creditNoteJournalLines', () => {
+  const accounts = { receivables: 'AR', vatPayable: 'VAT', refunds: 'REF' };
+  it('kthen të hyrat dhe TVSH në debi; kredi klienti sa kompensimi dhe 2120 sa kthimi', () => {
+    const lines = creditNoteJournalLines({
+      lines: [{ accountId: 'R1', net: '20.00', vat: '3.60', total: '23.60' }, { accountId: 'R1', net: '10.00', vat: '0.80', total: '10.80' }],
+      applied: '30.00', refund: '4.40', accounts, memo: 'X',
+    });
+    expect(lines.map((l) => [l.accountId, l.debit, l.credit])).toEqual([
+      ['R1', '30.00', '0'], ['VAT', '4.40', '0'], ['AR', '0', '30.00'], ['REF', '0', '4.40'],
+    ]);
+  });
+  it('pa TVSH dhe pa kthim: vetëm të hyrat dhe klienti', () => {
+    const lines = creditNoteJournalLines({ lines: [{ accountId: 'R1', net: '5.00', vat: '0.00', total: '5.00' }], applied: '5.00', refund: '0', accounts, memo: 'X' });
+    expect(lines.map((l) => l.accountId)).toEqual(['R1', 'AR']);
   });
 });

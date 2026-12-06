@@ -205,10 +205,11 @@ export class ReportsService {
            where i.partner_id = ${partnerId} and i.kind = ${kind} and i.status = 'cancelled' and not i.opening
           union all
           select pay.date, 'payment', i.id, i.number,
-                 coalesce(cd.number, 'Banka' || coalesce(': ' || nullif(bt.description, ''), '')), 0, pay.amount, 2
+                 coalesce(cd.number, 'Notë krediti ' || cn.number, 'Banka' || coalesce(': ' || nullif(bt.description, ''), '')), 0, pay.amount, 2
             from invoice_payments pay
             join invoices i on i.id = pay.invoice_id
             left join cash_documents cd on cd.id = pay.cash_document_id
+            left join credit_notes cn on cn.id = pay.credit_note_id
             left join bank_transactions bt on bt.id = pay.bank_transaction_id
            where i.partner_id = ${partnerId} and i.kind = ${kind}
         )

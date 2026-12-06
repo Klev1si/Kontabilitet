@@ -13,6 +13,7 @@ const NAV: Entry[] = [
     label: 'Shitjet',
     items: [
       { href: 'sales', label: 'Faturat e shitjes', perm: 'invoices.read' },
+      { href: 'credit-notes', label: 'Kthimet (nota krediti)', perm: 'invoices.read' },
       { href: 'fiscal', label: 'Fiskalizimi', perm: 'fiscal.read' },
       { href: 'reminders', label: 'Kujtesat për pagesë', perm: 'invoices.read' },
     ],
