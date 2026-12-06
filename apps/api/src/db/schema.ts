@@ -1116,3 +1116,72 @@ export const incomeTaxReturns = pgTable('income_tax_returns', {
   check('income_tax_returns_amounts_ck', sql`${t.tax} is null or (${t.tax} >= 0 and ${t.lossesUsed} >= 0 and ${t.prepayments} >= 0 and ${t.payable} = ${t.tax} - ${t.prepayments})`),
   check('income_tax_returns_entry_ck', sql`${t.status} = 'draft' or (${t.tax} = 0) = (${t.journalEntryId} is null)`),
 ]);
+
+/**
+ * Blloqet rezervë të kuponëve: kur arka fiskale nuk punon, shitja dokumentohet me kupon letre nga një bllok
+ * i vulosur nga ATK-ja. Çdo bllok i përket një pajisjeje dhe ka një varg numrash.
+ */
+export const fiscalBackupBooks = pgTable('fiscal_backup_books', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  deviceId: uuid('device_id').notNull().references(() => fiscalDevices.id),
+  /** Seria e shtypur në bllok */
+  series: text('series').notNull(),
+  firstNo: integer('first_no').notNull(),
+  lastNo: integer('last_no').notNull(),
+  /** Data kur blloku u vulos / u mor nga ATK-ja */
+  receivedOn: date('received_on').notNull(),
+  note: text('note'),
+  active: boolean('active').notNull().default(true),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  index('fiscal_backup_books_device_idx').on(t.businessId, t.deviceId),
+  check('fiscal_backup_books_range_ck', sql`${t.firstNo} >= 1 and ${t.lastNo} >= ${t.firstNo} and ${t.lastNo} - ${t.firstNo} < 10000`),
+]);
+
+/** Ndërprerja e arkës fiskale: nga kur deri kur pajisja nuk punoi dhe u përdor blloku rezervë. */
+export const fiscalOutages = pgTable('fiscal_outages', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  deviceId: uuid('device_id').notNull().references(() => fiscalDevices.id),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+  /** Mungon derisa pajisja të rregullohet */
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+  reason: text('reason').notNull(),
+  /** Numri / shënimi i njoftimit te ATK-ja ose te servisi */
+  notice: text('notice'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  index('fiscal_outages_device_idx').on(t.businessId, t.deviceId, t.startedAt),
+  uniqueIndex('fiscal_outages_open_uq').on(t.deviceId).where(sql`${t.endedAt} is null`),
+  check('fiscal_outages_end_ck', sql`${t.endedAt} is null or ${t.endedAt} > ${t.startedAt}`),
+]);
+
+export const backupCouponStatus = pgEnum('backup_coupon_status', ['registered', 'void']);
+
+/**
+ * Kuponi i letrës nga blloku rezervë: ose regjistrohet në sistem si kupon fiskal me kohën origjinale,
+ * ose shënohet i prishur (me arsye), që vargu i numrave të mbetet pa vrima.
+ */
+export const fiscalBackupCoupons = pgTable('fiscal_backup_coupons', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  bookId: uuid('book_id').notNull().references(() => fiscalBackupBooks.id),
+  outageId: uuid('outage_id').notNull().references(() => fiscalOutages.id),
+  number: integer('number').notNull(),
+  /** Koha e shkruar në kuponin e letrës */
+  issuedAt: timestamp('issued_at', { withTimezone: true }).notNull(),
+  status: backupCouponStatus('status').notNull(),
+  fiscalCouponId: uuid('fiscal_coupon_id').references(() => fiscalCoupons.id),
+  voidReason: text('void_reason'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('fiscal_backup_coupons_no_uq').on(t.bookId, t.number),
+  uniqueIndex('fiscal_backup_coupons_fiscal_uq').on(t.fiscalCouponId),
+  index('fiscal_backup_coupons_outage_idx').on(t.outageId),
+  check('fiscal_backup_coupons_status_ck', sql`(${t.status} = 'registered') = (${t.fiscalCouponId} is not null)
+    and (${t.status} = 'void') = (${t.voidReason} is not null)`),
+]);

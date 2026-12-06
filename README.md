@@ -39,6 +39,8 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
   kësti sipas vitit të kaluar (110% / 4) ose sipas fitimit të vërtetë, deklarimi Dt 1510 / Kr 2400, afati në panel
 - Deklarata vjetore e tatimit në të ardhura: fitimi në libër, rregullimet (gjobat, përfaqësimi mbi 1%, amortizimi tatimor),
   humbjet e bartura deri në 4 vjet, tatimi, këstet, për pagesë ose tepricë; dorëzimi Dt 5800 / Kr 1510 / Kr 2400, printim
+- Blloku rezervë i kuponëve: blloqet e vulosura nga ATK-ja, ndërprerjet e arkës me afatet (48 orë / 5 ditë), regjistrimi i
+  kuponit të letrës si kupon fiskal me kohën origjinale dhe kuponët e prishur, pa vrima në numra
 - Kthimet: nota krediti për faturën e shitjes (te blerësi), nota e furnitorit për faturën e blerjes dhe kuponi i kthimit në arkën fiskale, me TVSH, magazinë dhe kthim parash
 
 ### Faturat dhe libri kryesor
@@ -361,6 +363,31 @@ Faqja **Fiskalizimi** lëshon kuponë fiskalë sipas protokollit të ATK-së (UA
 - **Raporti ditor** për çdo pajisje: kuponët nga–deri, shitjet, anulimet, kthimet, grupet e TVSH-së dhe mënyrat e pagesës.
 - Lejet: arkëtari lëshon, anulon dhe kthen kuponë; vetëm kontabilisti ndryshon mjedisin dhe pajisjet.
 
+### Blloku rezervë i kuponëve
+
+Kur arka fiskale nuk punon (rryma, kompjuteri, printeri), shitja shkruhet me dorë në kupon letre nga blloku i vulosur nga ATK-ja.
+Faqja **Fiskalizimi → Blloku rezervë** e mban këtë punë në rregull:
+
+- **Blloqet**: seria, numrat nga–deri, pajisja dhe data kur u vulos. Vargjet e së njëjtës seri nuk mbivendosen; blloku me
+  kuponë nuk fshihet, vetëm çaktivizohet. Për çdo bllok shihen të regjistruarit, të prishurit, sa mbeten, numri i radhës dhe
+  **numrat që mungojnë** (vrimat nën numrin më të madh të shënuar).
+- **Ndërprerja**: "nuk punon që nga" dhe arsyeja; e shënon edhe arkëtari. Derisa është e hapur, arka nuk lëshon kuponë në atë
+  pajisje dhe paneli tregon detyrën. Afatet: pajisja rregullohet brenda **48 orëve**, kuponët e letrës regjistrohen brenda
+  **5 ditëve** pas këtij afati; tejkalimet shënohen me të kuqe. Me **Mbyll ndërprerjen** shënohet koha e rregullimit dhe
+  shënimi i servisit / njoftimit te ATK-ja (nuk mbaron para kuponit të fundit të letrës).
+- **Regjistrimi**: numri i letrës, data dhe ora e shkruar në të, artikujt dhe pagesa. Bëhet kupon fiskal shitjeje me
+  **kohën origjinale** (fusha `Time` te ATK dhe data e kuponit): libri kryesor, TVSH dhe magazina shkojnë në ditën e letrës.
+  Koha duhet të bjerë brenda një ndërprerjeje të asaj pajisjeje; muaji i mbyllur duhet rihapur më parë.
+- **Kuponi i prishur**: shënohet me arsye, që numri të mos mbetet vrimë.
+- Rregullat edhe në bazë (`drizzle/0043_fiscal_backup_rules.sql`): numri brenda bllokut dhe i vetëm, koha brenda ndërprerjes,
+  kuponi i regjistruar është shitje e re në të njëjtën pajisje me të njëjtën kohë, kuponi i letrës nuk ndryshohet e nuk fshihet,
+  dhe një kupon fiskal me kohë më të vjetër se 15 minuta lejohet vetëm si regjistrim nga blloku.
+
+Kujdes: afatet 48 orë / 5 ditë janë marrë nga udhëzuesit e konsulentëve për Sistemin Elektronik Fiskal, jo nga teksti zyrtar
+i ATK-së; ndryshohen te `apps/api/src/common/backup-coupons.ts`. Protokolli i ATK-së nuk ka fushë për numrin e letrës, ndaj
+lidhja ruhet vetëm në aplikacion; nuk është provuar nëse ATK-ja e pranon një kupon me kohë disa ditë më të vjetër
+(nëse jo, kuponi del "i refuzuar").
+
 **Hapat për kalimin te ATK** (Fiskalizimi → Pajisjet dhe cilësimet):
 1. Biznesi ka NUI numerik te të dhënat e biznesit; nga EDI merret **numri i fiskalizimit**, nga ATK **ID e aplikacionit**.
 2. Në server: `FISCAL_KEY_STORE=aws-kms` me `AWS_REGION` dhe rol/kredenciale me `kms:CreateKey`, `kms:GetPublicKey`,
@@ -562,7 +589,9 @@ nga baza pa TVSH, 2100/2330, pagesa e mbetur, pandryshueshmëria në bazë, anul
 (afatet, TAK dhe TAP, 3% / 9% me minimum, 110% e vitit të kaluar, fitimi i vërtetë minus këstet, radha, Dt 1510 / Kr 2400,
 kësti 0, anulimi me storno edhe në muaj të mbyllur, rregullat e bazës, paneli) dhe deklaratën vjetore (humbja
 që bartet, rregullimet dhe kufiri 1%, humbjet deri në 4 vjet, Dt 5800 / Kr 1510 / Kr 2400, teprica, këstet që ngrijnë, anulimi
-dhe ridorëzimi, TAP me shkallët, regjimi sipas qarkullimit, rregullat e bazës, paneli).
+dhe ridorëzimi, TAP me shkallët, regjimi sipas qarkullimit, rregullat e bazës, paneli) dhe bllokun rezervë (vargu dhe
+mbivendosja e serive, arka e bllokuar gjatë ndërprerjes, kuponi me kohën dhe datën e letrës në libër dhe magazinë, numri i dyfishtë
+ose jashtë vargut, koha jashtë ndërprerjes, kuponi i prishur dhe vrimat, mbyllja e ndërprerjes, rregullat e bazës, paneli).
 
 ## Shënime
 

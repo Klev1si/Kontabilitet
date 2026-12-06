@@ -44,8 +44,11 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 const r4 = (n: number) => Math.round(n * 10000) / 10000;
 const money = (n: number) => r2(n).toFixed(2);
 
+function kosovoDay(d: Date) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Belgrade' }).format(d);
+}
 function kosovoToday() {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Belgrade' }).format(new Date());
+  return kosovoDay(new Date());
 }
 const TODAY = kosovoToday();
 const Y = Number(TODAY.slice(0, 4));
@@ -88,6 +91,7 @@ class Api {
   get = (p: string) => this.req('GET', p);
   post = (p: string, b: unknown = {}) => this.req('POST', p, b);
   put = (p: string, b: unknown) => this.req('PUT', p, b);
+  patch = (p: string, b: unknown) => this.req('PATCH', p, b);
 }
 
 type BankTx = { date: string; text: string; party: string; ref: string; amount: number; match?: { allocations?: { invoiceId: string; amount: string }[]; lines?: { accountId: string; amount: string }[] } };
@@ -493,6 +497,30 @@ async function market(api: Api, firmId: string) {
   if (lastCoupon) {
     await api.post(b.p(`/fiscal/coupons/${lastCoupon.id}/return`), { items: [{ lineNo: 1, quantity: '1' }], refundKind: 'cash' });
     coupons++;
+  }
+
+  // Blloku rezervë: arka ra para pak orësh (mungesë rryme); shitjet u shkruan në kupona letre dhe u regjistruan
+  // pas rikthimit me kohën e letrës. Një kupon letre u prish dhe shënohet si i tillë.
+  const outStart = new Date(Math.floor((Date.now() - 3 * 3_600_000) / 60_000) * 60_000);
+  if (kosovoDay(outStart).slice(0, 7) === TODAY.slice(0, 7)) {
+    const bookId = (await api.post(b.p('/fiscal/backup/books'), { deviceId: device, series: 'MD', firstNo: 1, lastNo: 50, receivedOn: day(CUR_MONTH, 1) ?? TODAY, note: 'Vulosur nga ATK-ja, zyra rajonale Prishtinë' })).id;
+    const outageId = (await api.post(b.p('/fiscal/backup/outages'), { deviceId: device, startedAt: outStart.toISOString(), reason: 'Mungesë e rrymës, kompjuteri i arkës nuk ndizej' })).id;
+    const paper = ITEMS.filter((it) => qty[it.code] >= 3).slice(0, 3);
+    let no = 1;
+    for (const [k, it] of paper.entries()) {
+      if (k === 1) {
+        await api.post(b.p('/fiscal/backup/void'), { bookId, outageId, number: no++, reason: 'Shuma u shkrua gabim, kuponi u gris' });
+      }
+      const at = new Date(outStart.getTime() + (20 + k * 30) * 60_000).toISOString();
+      const total = money(2 * it.sale);
+      await api.post(b.p('/fiscal/backup/coupons'), {
+        bookId, number: no++, issuedAt: at, payments: [{ kind: 'cash', amount: total }],
+        items: [{ name: it.name, unit: it.unit, itemId: item[it.code].id, quantity: '2', unitPrice: money(it.sale), tax: String(it.vat) }],
+      });
+      qty[it.code] -= 2;
+      coupons++;
+    }
+    await api.patch(b.p(`/fiscal/backup/outages/${outageId}`), { endedAt: new Date(outStart.getTime() + 110 * 60_000).toISOString(), notice: 'Rryma u kthye, arka punon sërish' });
   }
 
   // Kthimet nga blerësit (nota krediti): malli i kthyer hyn në magazinë dhe ul borxhin e faturës;

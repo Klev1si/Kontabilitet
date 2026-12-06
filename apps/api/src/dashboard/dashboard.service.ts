@@ -245,6 +245,8 @@ export class DashboardService {
              (select count(*) from bank_transactions where status = 'unmatched')::int as "unmatched",
              (select count(*) from fiscal_coupons c join fiscal_settings s on s.environment = c.environment where c.status = 'pending')::int as "couponsPending",
              (select count(*) from fiscal_coupons c join fiscal_settings s on s.environment = c.environment where c.status = 'rejected')::int as "couponsRejected",
+             (select count(*) from fiscal_outages o join fiscal_devices d on d.id = o.device_id
+               where o.ended_at is null and d.active and d.environment = coalesce((select environment from fiscal_settings), 'simulation'))::int as "outagesOpen",
              (select count(*) from journal_entries e where e.status = 'posted' and e.date between ${periodBounds(prev.year, prev.month).from}::date and ${periodBounds(prev.year, prev.month).to}::date)::int as "prevPosted",
              (select count(*) from fiscal_periods where year = ${prev.year} and month = ${prev.month} and status = 'closed')::int as "prevClosed",
              (select count(*) from journal_entries e where e.status = 'posted' and extract(year from e.date) = ${y - 1})::int as "lastYearPosted",
@@ -254,6 +256,7 @@ export class DashboardService {
       if (ok && count > 0) t.push({ key, label, count, href, tone });
     };
     add(can('fiscal.read'), 'couponsRejected', c.couponsRejected, 'Kuponë fiskalë të refuzuar nga ATK', 'fiscal?tab=coupons', 'warn');
+    add(can('fiscal.read'), 'outagesOpen', c.outagesOpen, 'Arka fiskale jashtë funksionit: shitjet në bllokun rezervë', 'fiscal/backup', 'warn');
     add(can('fiscal.read'), 'couponsPending', c.couponsPending, 'Kuponë fiskalë që presin dërgimin te ATK', 'fiscal?tab=coupons', 'warn');
     add(can('bank.read'), 'unmatched', c.unmatched, 'Lëvizje bankare pa përputhje', 'bank', 'warn');
     add(can('invoices.read'), 'salesDrafts', c.salesDrafts, 'Fatura shitjeje në draft', 'sales');

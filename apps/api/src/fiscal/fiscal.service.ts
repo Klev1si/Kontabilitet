@@ -226,30 +226,36 @@ export class FiscalService {
    * pastaj, jashtë transaksionit, e dërgon te ATK bashkë me kuponët e mëparshëm të padërguar.
    */
   async issue(ctx: BusinessContext, input: CouponInput) {
-    const id = await this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
-      const device = await this.device(tx, input.deviceId);
-      const [biz] = await tx.select({ vatRegistered: businesses.vatRegistered }).from(businesses).where(eq(businesses.id, ctx.businessId));
-      if (!biz.vatRegistered && input.items.some((i) => i.tax === '8' || i.tax === '18')) {
-        throw new BadRequestException('Biznesi nuk është në TVSH: artikujt janë të përjashtuar (A)');
-      }
-      const items: CouponItemInput[] = input.items.map((i) => {
-        const qty = toUnits(i.quantity, 3);
-        const price4 = toUnits(i.unitPrice, 4);
-        const a = lineAmounts(qty, price4, i.discountPercent ?? '0');
-        if (a.total <= 0n) throw new BadRequestException(`Artikulli "${i.name}" ka vlerë zero`);
-        return {
-          name: i.name, unit: i.unit, quantity: Number(i.quantity), unitPrice4: price4, totalCents: a.total, tax: i.tax as TaxCode, type: 'TT',
-          itemId: i.itemId ?? null, discountPercent: a.pct, discountCents: a.discount,
-        };
-      });
-      const total = items.reduce((s, i) => s + i.totalCents, 0n);
-      const payments = input.payments.map((p) => ({ kind: p.kind, amountCents: toUnits(p.amount, 2) })).filter((p) => p.amountCents > 0n);
-      const paid = payments.reduce((s, p) => s + p.amountCents, 0n);
-      if (paid !== total) throw new BadRequestException(`Pagesat (${cents(paid)}) duhet të jenë sa totali i kuponit (${cents(total)}); kusurin e llogarit arka`);
-      return this.createCoupon(tx, ctx, device, { type: 'sale', items, payments, reference: null });
-    });
+    const id = await this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => this.issueSaleTx(tx, ctx, input));
     await this.sendPendingSafe(ctx);
     return this.get(ctx, id);
+  }
+
+  /**
+   * Shitja brenda një transaksioni. Me `issuedAt` (regjistrimi i kuponit nga blloku rezervë) kuponi merr
+   * kohën dhe datën e shkruar në letër: libri kryesor, TVSH-ja dhe magazina shkojnë në atë ditë.
+   */
+  async issueSaleTx(tx: Tx, ctx: BusinessContext, input: CouponInput, issuedAt?: Date) {
+    const device = await this.device(tx, input.deviceId);
+    const [biz] = await tx.select({ vatRegistered: businesses.vatRegistered }).from(businesses).where(eq(businesses.id, ctx.businessId));
+    if (!biz.vatRegistered && input.items.some((i) => i.tax === '8' || i.tax === '18')) {
+      throw new BadRequestException('Biznesi nuk është në TVSH: artikujt janë të përjashtuar (A)');
+    }
+    const items: CouponItemInput[] = input.items.map((i) => {
+      const qty = toUnits(i.quantity, 3);
+      const price4 = toUnits(i.unitPrice, 4);
+      const a = lineAmounts(qty, price4, i.discountPercent ?? '0');
+      if (a.total <= 0n) throw new BadRequestException(`Artikulli "${i.name}" ka vlerë zero`);
+      return {
+        name: i.name, unit: i.unit, quantity: Number(i.quantity), unitPrice4: price4, totalCents: a.total, tax: i.tax as TaxCode, type: 'TT',
+        itemId: i.itemId ?? null, discountPercent: a.pct, discountCents: a.discount,
+      };
+    });
+    const total = items.reduce((s, i) => s + i.totalCents, 0n);
+    const payments = input.payments.map((p) => ({ kind: p.kind, amountCents: toUnits(p.amount, 2) })).filter((p) => p.amountCents > 0n);
+    const paid = payments.reduce((s, p) => s + p.amountCents, 0n);
+    if (paid !== total) throw new BadRequestException(`Pagesat (${cents(paid)}) duhet të jenë sa totali i kuponit (${cents(total)}); kusurin e llogarit arka`);
+    return this.createCoupon(tx, ctx, device, { type: 'sale', items, payments, reference: null, issuedAt });
   }
 
   /** Anulimi: kupon i ri i llojit Cancel me të njëjtët artikuj dhe storno e regjistrimit të shitjes. */
@@ -400,9 +406,17 @@ export class FiscalService {
 
   private async createCoupon(
     tx: Tx, ctx: BusinessContext, device: Awaited<ReturnType<FiscalService['device']>>,
-    c: { type: 'sale' | 'cancel' | 'return'; items: CouponItemInput[]; payments: { kind: PaymentKind; amountCents: bigint }[]; reference: typeof fiscalCoupons.$inferSelect | null },
+    c: { type: 'sale' | 'cancel' | 'return'; items: CouponItemInput[]; payments: { kind: PaymentKind; amountCents: bigint }[]; reference: typeof fiscalCoupons.$inferSelect | null; issuedAt?: Date },
   ) {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('fiscal_coupon:' || ${ctx.businessId}))`);
+    if (!c.issuedAt) {
+      // Pajisja jashtë funksionit: shitjet shkojnë në bllokun rezervë dhe regjistrohen pasi të rregullohet
+      const [open] = (await tx.execute<{ started_at: string }>(sql`
+        select started_at from fiscal_outages where device_id = ${device.id} and ended_at is null limit 1`)).rows;
+      if (open) {
+        throw new BadRequestException('Pajisja është shënuar jashtë funksionit: përdor bllokun rezervë dhe mbyll ndërprerjen kur të rregullohet');
+      }
+    }
     const s = await this.settings(tx, ctx.businessId);
     if (device.environment !== s.environment) {
       throw new BadRequestException(`Pajisja është regjistruar në mjedisin "${device.environment}", ndërsa cilësimet janë "${s.environment}"`);
@@ -412,7 +426,7 @@ export class FiscalService {
     const [{ next }] = (await tx.execute<{ next: number }>(sql`
       select coalesce(max(coupon_no), 0)::bigint + 1 as next from fiscal_coupons where environment = ${device.environment}`)).rows;
     const couponNo = Number(next);
-    const now = new Date();
+    const now = c.issuedAt ?? new Date();
     const date = kosovoDate(now);
     const vno = verificationNo();
     const nui = biz.nui && /^\d+$/.test(biz.nui) ? BigInt(biz.nui) : 0n;
@@ -574,7 +588,7 @@ export class FiscalService {
     return { sent, failed, pending: n };
   }
 
-  private async sendPendingSafe(ctx: BusinessContext) {
+  async sendPendingSafe(ctx: BusinessContext) {
     try {
       await this.sendPending(ctx);
     } catch (e) {

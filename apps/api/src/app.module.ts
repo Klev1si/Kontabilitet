@@ -34,6 +34,8 @@ import { FiscalController } from './fiscal/fiscal.controller';
 import { FiscalScheduler } from './fiscal/fiscal.scheduler';
 import { FiscalKeyStore } from './fiscal/key-store';
 import { FiscalService } from './fiscal/fiscal.service';
+import { FiscalBackupController } from './fiscal/fiscal-backup.controller';
+import { FiscalBackupService } from './fiscal/fiscal-backup.service';
 import { InventoryController } from './inventory/inventory.controller';
 import { InventoryService } from './inventory/inventory.service';
 import { AssetsController } from './assets/assets.controller';
@@ -53,7 +55,7 @@ import { VatService } from './vat/vat.service';
 
 @Module({
   imports: [DbModule, AuthModule],
-  controllers: [BusinessesController, LedgerController, InvoicesController, CreditNotesController, CustomsController, BankController, VatController, OpeningController, CashController, ReportsController, YearsController, FiscalController, PayrollController, InventoryController, DashboardController, RemindersController, NotificationsController, MembersController, InvitationsController, AssetsController, ExportsController, WithholdingController, PrepaymentsController, AnnualReturnController],
-  providers: [LedgerService, InvoicesService, CreditNotesService, CustomsService, BankService, VatService, OpeningService, CashService, ReportsService, YearsService, FiscalService, FiscalScheduler, { provide: FiscalKeyStore, useFactory: () => new FiscalKeyStore() }, AtkClient, PayrollService, InventoryService, DashboardService, Mailer, RemindersService, RemindersScheduler, MembersService, AssetsService, ExportsService, WithholdingService, PrepaymentsService, AnnualReturnService, BusinessGuard],
+  controllers: [BusinessesController, LedgerController, InvoicesController, CreditNotesController, CustomsController, BankController, VatController, OpeningController, CashController, ReportsController, YearsController, FiscalController, PayrollController, InventoryController, DashboardController, RemindersController, NotificationsController, MembersController, InvitationsController, AssetsController, ExportsController, WithholdingController, PrepaymentsController, AnnualReturnController, FiscalBackupController],
+  providers: [LedgerService, InvoicesService, CreditNotesService, CustomsService, BankService, VatService, OpeningService, CashService, ReportsService, YearsService, FiscalService, FiscalScheduler, { provide: FiscalKeyStore, useFactory: () => new FiscalKeyStore() }, AtkClient, PayrollService, InventoryService, DashboardService, Mailer, RemindersService, RemindersScheduler, MembersService, AssetsService, ExportsService, WithholdingService, PrepaymentsService, AnnualReturnService, FiscalBackupService, BusinessGuard],
 })
 export class AppModule {}

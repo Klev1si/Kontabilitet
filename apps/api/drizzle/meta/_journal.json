@@ -295,6 +295,20 @@
       "when": 1796598254044,
       "tag": "0041_income_tax_returns_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796598967176,
+      "tag": "0042_fiscal_backup",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796598967813,
+      "tag": "0043_fiscal_backup_rules",
+      "breakpoints": true
     }
   ]
 }

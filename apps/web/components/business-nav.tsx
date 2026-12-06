@@ -15,6 +15,7 @@ const NAV: Entry[] = [
       { href: 'sales', label: 'Faturat e shitjes', perm: 'invoices.read' },
       { href: 'credit-notes', label: 'Kthimet (nota krediti)', perm: 'invoices.read' },
       { href: 'fiscal', label: 'Fiskalizimi', perm: 'fiscal.read' },
+      { href: 'fiscal/backup', label: 'Blloku rezervë', perm: 'fiscal.read' },
       { href: 'reminders', label: 'Kujtesat për pagesë', perm: 'invoices.read' },
     ],
   },
@@ -82,9 +83,12 @@ export function BusinessNav({ businessId, access }: { businessId: string; access
   const ref = useRef<HTMLDivElement>(null);
 
   const url = (i: Item) => (i.href ? `${base}/${i.href}` : base);
+  const matches = (h: string) => pathname === `${base}/${h}` || pathname.startsWith(`${base}/${h}/`);
+  const hrefs = NAV.flatMap((e) => ('items' in e ? e.items : [e])).flatMap((i) => (i.href ? [i.href, ...(i.also ?? [])] : []));
+  // Faqja më e veçantë fiton: /fiscal/backup ndez "Blloku rezervë", jo edhe "Fiskalizimi"
   const active = (i: Item) =>
     i.href
-      ? [i.href, ...(i.also ?? [])].some((h) => pathname === `${base}/${h}` || pathname.startsWith(`${base}/${h}/`))
+      ? [i.href, ...(i.also ?? [])].some((h) => matches(h) && !hrefs.some((o) => o.startsWith(`${h}/`) && matches(o)))
       : pathname === base;
 
   // Mbyll menutë kur ndryshon faqja, kur klikohet jashtë ose me Escape.
