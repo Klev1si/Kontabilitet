@@ -575,6 +575,8 @@ export const fiscalCoupons = pgTable('fiscal_coupons', {
   total: numeric('total', { precision: 18, scale: 2 }).notNull(),
   totalTax: numeric('total_tax', { precision: 18, scale: 2 }).notNull(),
   totalNoTax: numeric('total_no_tax', { precision: 18, scale: 2 }).notNull(),
+  /** Zbritja gjithsej (shuma e zbritjeve të rreshtave), te ATK si TotalDiscount */
+  totalDiscount: numeric('total_discount', { precision: 18, scale: 2 }).notNull().default('0'),
   /** [{ tax, letter, gross, net, vat }] në cent */
   taxGroups: jsonb('tax_groups').notNull(),
   /** [{ kind, amount }] */
@@ -600,6 +602,7 @@ export const fiscalCoupons = pgTable('fiscal_coupons', {
   index('fiscal_coupons_pending_idx').on(t.businessId, t.status),
   check('fiscal_coupons_ref_ck', sql`(${t.type}::text in ('cancel', 'return')) = (${t.referenceId} is not null)`),
   check('fiscal_coupons_totals_ck', sql`${t.total} = ${t.totalTax} + ${t.totalNoTax} and ${t.total} > 0`),
+  check('fiscal_coupons_discount_ck', sql`${t.totalDiscount} >= 0`),
 ]);
 
 export const fiscalCouponItems = pgTable('fiscal_coupon_items', {
@@ -616,6 +619,9 @@ export const fiscalCouponItems = pgTable('fiscal_coupon_items', {
   /** exempt | 0 | 8 | 18 */
   tax: text('tax').notNull(),
   itemId: uuid('item_id').references((): AnyPgColumn => items.id),
+  /** Zbritja në rresht: përqindja dhe shuma (vlera = sasia × çmimi − zbritja) */
+  discountPercent: numeric('discount_percent', { precision: 5, scale: 2 }).notNull().default('0'),
+  discount: numeric('discount', { precision: 18, scale: 2 }).notNull().default('0'),
   /** Te kuponi i kthimit: rreshti i kuponit të shitjes që kthehet */
   sourceItemId: uuid('source_item_id').references((): AnyPgColumn => fiscalCouponItems.id),
 }, (t) => [
@@ -623,6 +629,7 @@ export const fiscalCouponItems = pgTable('fiscal_coupon_items', {
   index('fiscal_coupon_items_source_idx').on(t.sourceItemId),
   check('fiscal_coupon_items_tax_ck', sql`${t.tax} in ('exempt', '0', '8', '18')`),
   check('fiscal_coupon_items_qty_ck', sql`${t.quantity} > 0 and ${t.unitPrice} >= 0 and ${t.total} > 0`),
+  check('fiscal_coupon_items_discount_ck', sql`${t.discountPercent} >= 0 and ${t.discountPercent} < 100 and ${t.discount} >= 0`),
 ]);
 
 // ---------- Pagat ----------

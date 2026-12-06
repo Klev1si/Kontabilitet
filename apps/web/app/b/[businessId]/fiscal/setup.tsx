@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { api, type Account, type CashRegister } from '@/lib/api';
-import { ENV_LABEL, type FiscalDevice, type FiscalEnv, type FiscalSettings } from '@/lib/fiscal';
+import { ENV_LABEL, KEY_STORE_LABEL, type FiscalDevice, type FiscalEnv, type FiscalSettings } from '@/lib/fiscal';
 
 export function Setup({ businessId, settings, devices, canManage, onChange }: {
   businessId: string; settings: FiscalSettings; devices: FiscalDevice[]; canManage: boolean; onChange: () => Promise<void>;
@@ -105,6 +105,13 @@ export function Setup({ businessId, settings, devices, canManage, onChange }: {
           <h2 className="text-lg font-semibold">Pajisjet (POS)</h2>
           {canManage && !form && <button className="btn-secondary" onClick={openForm}>+ Pajisje në mjedisin {ENV_LABEL[settings.environment].toLowerCase()}</button>}
         </div>
+        {settings.keyStore && (
+          <p className={`rounded-md p-3 text-sm ${settings.keyStore === 'aws-kms' ? 'bg-green-50 text-green-800' : settings.environment === 'production' ? 'bg-amber-50 text-amber-900' : 'bg-slate-50 text-slate-600'}`}>
+            {settings.keyStore === 'aws-kms'
+              ? 'Çelësat e pajisjeve të reja krijohen në AWS KMS dhe nuk dalin kurrë prej andej; serveri vetëm kërkon nënshkrimin.'
+              : 'Çelësat e pajisjeve të reja ruhen në server të enkriptuar. Për prodhim ATK kërkon që çelësi të mos dalë nga pajisja: vendos FISCAL_KEY_STORE=aws-kms.'}
+          </p>
+        )}
 
         {form && (
           <div className="card space-y-3">
@@ -153,7 +160,8 @@ export function Setup({ businessId, settings, devices, canManage, onChange }: {
                   <td>{d.location}</td>
                   <td>{d.cashRegisterName}</td>
                   <td>{d.revenueAccountCode}</td>
-                  <td>{ENV_LABEL[d.environment]}{d.hasCertificate && <span className="ml-1 text-xs text-green-700" title="Certifikata nga ATK">✓ cert.</span>}</td>
+                  <td>{ENV_LABEL[d.environment]}{d.hasCertificate && <span className="ml-1 text-xs text-green-700" title="Certifikata nga ATK">✓ cert.</span>}
+                    <div className={`text-xs ${d.keyStore === 'aws-kms' ? 'text-green-700' : 'text-slate-500'}`}>{KEY_STORE_LABEL[d.keyStore]}</div></td>
                   <td className="text-right">{canManage && <button className="text-xs text-slate-500 hover:text-slate-900" disabled={busy} onClick={() => toggle(d)}>{d.active ? 'Çaktivizo' : 'Aktivizo'}</button>}</td>
                 </tr>
               ))}

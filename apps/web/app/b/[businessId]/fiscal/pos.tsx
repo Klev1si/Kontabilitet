@@ -5,7 +5,7 @@ import { api, eur } from '@/lib/api';
 import type { Item } from '@/lib/inventory';
 import { TAX_LABEL, type Coupon, type FiscalDevice, type PaymentKind, type TaxCode } from '@/lib/fiscal';
 
-type Line = { key: number; itemId?: string; code?: string; name: string; quantity: string; unitPrice: string; tax: TaxCode };
+type Line = { key: number; itemId?: string; code?: string; name: string; quantity: string; unitPrice: string; tax: TaxCode; discount: string };
 
 /** Numër i shkruar me presje ose pikë → njësi të plota (p.sh. 4 decimale → ×10⁴); null nëse s'është numër i vlefshëm. */
 function units(v: string, decimals: number): bigint | null {
@@ -15,15 +15,20 @@ function units(v: string, decimals: number): bigint | null {
   return BigInt(i) * 10n ** BigInt(decimals) + BigInt((f + '0'.repeat(decimals)).slice(0, decimals));
 }
 const fromCents = (c: bigint) => (Number(c) / 100).toFixed(2);
-/** E njëjta llogaritje si në server: sasia × çmimi, e rrumbullakuar gjysmë lart në cent. */
-const lineCents = (l: Line) => {
+/** E njëjta llogaritje si në server: bruto = sasia × çmimi (gjysmë lart në cent), zbritja = bruto × % (gjysmë lart). */
+const amounts = (l: Line) => {
   const q = units(l.quantity, 3);
   const p = units(l.unitPrice, 4);
-  return q === null || p === null ? null : (q * p + 50_000n) / 100_000n;
+  const pct = l.discount.trim() ? units(l.discount, 2) : 0n;
+  if (q === null || p === null || pct === null || pct >= 10_000n) return null;
+  const gross = (q * p + 50_000n) / 100_000n;
+  const discount = (gross * pct + 5_000n) / 10_000n;
+  return { gross, discount, total: gross - discount };
 };
+const lineCents = (l: Line) => amounts(l)?.total ?? null;
 
 let nextKey = 1;
-const emptyLine = (tax: TaxCode): Line => ({ key: nextKey++, name: '', quantity: '1', unitPrice: '', tax });
+const emptyLine = (tax: TaxCode): Line => ({ key: nextKey++, name: '', quantity: '1', unitPrice: '', tax, discount: '' });
 
 export function Pos({ businessId, devices, vatRegistered, onIssued }: {
   businessId: string; devices: FiscalDevice[]; vatRegistered: boolean; onIssued: (c: Coupon) => void;
@@ -56,7 +61,7 @@ export function Pos({ businessId, devices, vatRegistered, onIssued }: {
     setLines((ls) => {
       const same = ls.find((l) => l.itemId === it.id);
       if (same) return ls.map((l) => (l === same ? { ...l, quantity: String(Number(l.quantity.replace(',', '.') || '0') + 1) } : l));
-      const line: Line = { key: nextKey++, itemId: it.id, code: it.code, name: it.name, quantity: '1', unitPrice: String(Number(it.salePrice) || ''), tax };
+      const line: Line = { key: nextKey++, itemId: it.id, code: it.code, name: it.name, quantity: '1', unitPrice: String(Number(it.salePrice) || ''), tax, discount: '' };
       const rest = ls.filter((l) => l.name.trim() || l.unitPrice.trim());
       return [...rest, line];
     });
@@ -66,6 +71,7 @@ export function Pos({ businessId, devices, vatRegistered, onIssued }: {
   const filled = lines.filter((l) => l.name.trim() || l.unitPrice.trim());
   const total = filled.reduce((s, l) => s + (lineCents(l) ?? 0n), 0n);
   const invalid = filled.some((l) => !l.name.trim() || !lineCents(l));
+  const totalDiscount = filled.reduce((s, l) => s + (amounts(l)?.discount ?? 0n), 0n);
 
   // Kartela paguan sa shënohet; pjesa tjetër me para. Kusuri = paratë e marra − pjesa me para.
   const cardCents = units(card || '0', 2) ?? 0n;
@@ -93,7 +99,13 @@ export function Pos({ businessId, devices, vatRegistered, onIssued }: {
       if (cardCents > 0n) payments.push({ kind: 'card', amount: fromCents(cardCents) });
       const c = await api<Coupon>(`/businesses/${businessId}/fiscal/coupons`, {
         method: 'POST',
-        json: { deviceId, items: filled.map((l) => ({ itemId: l.itemId ?? null, name: l.name.trim(), quantity: l.quantity, unitPrice: l.unitPrice, tax: l.tax })), payments },
+        json: {
+          deviceId, payments,
+          items: filled.map((l) => ({
+            itemId: l.itemId ?? null, name: l.name.trim(), quantity: l.quantity, unitPrice: l.unitPrice, tax: l.tax,
+            ...(l.discount.trim() ? { discountPercent: l.discount.trim().replace(',', '.') } : {}),
+          })),
+        },
       });
       setLines([emptyLine(defaultTax)]);
       setCash('');
@@ -123,7 +135,7 @@ export function Pos({ businessId, devices, vatRegistered, onIssued }: {
         )}
         <table className="table">
           <thead>
-            <tr><th>Artikulli</th><th className="w-24 num">Sasia</th><th className="w-32 num">Çmimi me TVSH</th><th className="w-36">TVSH</th><th className="w-28 num">Vlera</th><th className="w-8" /></tr>
+            <tr><th>Artikulli</th><th className="w-24 num">Sasia</th><th className="w-32 num">Çmimi me TVSH</th><th className="w-36">TVSH</th><th className="w-20 num">Zbr. %</th><th className="w-28 num">Vlera</th><th className="w-8" /></tr>
           </thead>
           <tbody>
             {lines.map((l, idx) => {
@@ -143,7 +155,11 @@ export function Pos({ businessId, devices, vatRegistered, onIssued }: {
                       {(vatRegistered ? (['18', '8', '0', 'exempt'] as TaxCode[]) : (['exempt'] as TaxCode[])).map((t) => <option key={t} value={t}>{TAX_LABEL[t]}</option>)}
                     </select>
                   </td>
-                  <td className="num">{v ? eur(fromCents(v)) : ''}</td>
+                  <td><input aria-label={`Zbritja ${idx + 1}`} className="input py-1 text-right" inputMode="decimal" placeholder="0" value={l.discount} onChange={(e) => set(l.key, { discount: e.target.value })} /></td>
+                  <td className="num">
+                    {v ? eur(fromCents(v)) : ''}
+                    {v && amounts(l)!.discount > 0n && <div className="text-xs text-slate-500 line-through">{eur(fromCents(amounts(l)!.gross))}</div>}
+                  </td>
                   <td>{lines.length > 1 && <button aria-label="Hiq rreshtin" className="text-slate-400 hover:text-red-700" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>×</button>}</td>
                 </tr>
               );
@@ -169,6 +185,9 @@ export function Pos({ businessId, devices, vatRegistered, onIssued }: {
           {vatPreview.map((g) => (
             <div key={g.tax} className="flex justify-between text-slate-600"><span>TVSH {TAX_LABEL[g.tax]}</span><span className="tabular-nums">{eur(fromCents(g.vat))}</span></div>
           ))}
+          {totalDiscount > 0n && (
+            <div className="flex justify-between text-slate-600"><span>Zbritje</span><span className="tabular-nums">−{eur(fromCents(totalDiscount))}</span></div>
+          )}
           <div className="flex items-baseline justify-between border-t border-slate-200 pt-2">
             <span className="font-medium">Totali</span><span className="text-2xl font-semibold tabular-nums">{eur(fromCents(total))} €</span>
           </div>

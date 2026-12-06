@@ -14,11 +14,14 @@ export const PAYMENT_LABEL: Record<PaymentKind, string> = {
   cash: 'Para në dorë', card: 'Kartelë', voucher: 'Kupon / voucher', cheque: 'Çek', crypto: 'Kriptovalutë', other: 'Tjetër',
 };
 
-export type FiscalSettings = { environment: FiscalEnv; fiscalizationNo: string | null; applicationId: string | null };
+export type KeyStore = 'local' | 'aws-kms';
+export const KEY_STORE_LABEL: Record<KeyStore, string> = { local: 'Çelës lokal i enkriptuar', 'aws-kms': 'AWS KMS' };
+
+export type FiscalSettings = { environment: FiscalEnv; fiscalizationNo: string | null; applicationId: string | null; keyStore?: KeyStore };
 
 export type FiscalDevice = {
   id: string; name: string; environment: FiscalEnv; branchId: number; posId: number; location: string; active: boolean;
-  cashRegisterId: string; cashRegisterName: string; revenueAccountId: string; revenueAccountCode: string; hasCertificate: boolean; createdAt: string;
+  cashRegisterId: string; cashRegisterName: string; revenueAccountId: string; revenueAccountCode: string; hasCertificate: boolean; createdAt: string; keyStore: KeyStore;
 };
 
 export type CouponType = 'sale' | 'cancel' | 'return';
@@ -35,11 +38,11 @@ export type CouponSummary = {
 
 export type Coupon = {
   id: string; couponNo: number; type: CouponType; environment: FiscalEnv; verificationNo: string; issuedAt: string; date: string;
-  operator: string; total: string; totalTax: string; totalNoTax: string; taxGroups: TaxGroup[]; payments: Payment[]; qrCode: string;
+  operator: string; total: string; totalTax: string; totalNoTax: string; totalDiscount: string; taxGroups: TaxGroup[]; payments: Payment[]; qrCode: string;
   status: FiscalStatus; transactionNo: string | null; attempts: number; lastError: string | null; sentAt: string | null; journalEntryId: string;
   device: { name: string; branchId: number; posId: number; location: string };
   items: {
-    id: string; lineNo: number; name: string; unit: string; quantity: string; unitPrice: string; total: string; tax: TaxCode; itemId: string | null;
+    id: string; lineNo: number; name: string; unit: string; quantity: string; unitPrice: string; total: string; tax: TaxCode; itemId: string | null; discountPercent: string; discount: string;
     /** Vetëm te kuponi i shitjes */
     returnedQuantity?: string; returnedTotal?: string;
   }[];
@@ -49,7 +52,7 @@ export type Coupon = {
 };
 
 export type DailyAgg = {
-  sales: number; cancels: number; returns: number; pending: number; firstNo: number | null; lastNo: number | null; total: string;
+  sales: number; cancels: number; returns: number; pending: number; firstNo: number | null; lastNo: number | null; total: string; totalDiscount: string;
   byTax: { tax: TaxCode; gross: string; net: string; vat: string }[]; byPayment: Payment[];
 };
 export type DailyReport = { date: string; devices: (DailyAgg & { deviceId: string; deviceName: string })[]; totals: DailyAgg };

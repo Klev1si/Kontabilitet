@@ -449,6 +449,18 @@ async function market(api: Api, firmId: string) {
     lastCoupon = await api.post(b.p('/fiscal/coupons'), { deviceId: device, items: its, payments: [{ kind: rand() < 0.7 ? 'cash' : 'card', amount: total }] });
     coupons++;
   }
+  // Një kupon me zbritje 10% në rresht (te ATK: TotalDiscount)
+  const promo = ITEMS.find((it) => qty[it.code] >= 4);
+  if (promo) {
+    const grossC = 2 * Math.round(promo.sale * 100);
+    const totalC = grossC - Math.round(grossC / 10);
+    await api.post(b.p('/fiscal/coupons'), {
+      deviceId: device, payments: [{ kind: 'cash', amount: (totalC / 100).toFixed(2) }],
+      items: [{ name: promo.name, unit: promo.unit, itemId: item[promo.code].id, quantity: '2', unitPrice: money(promo.sale), tax: String(promo.vat), discountPercent: '10' }],
+    });
+    qty[promo.code] -= 2;
+    coupons++;
+  }
   // Një blerës kthen në arkë një copë nga rreshti i parë i kuponit të fundit: kupon kthimi, paratë i kthehen në dorë
   if (lastCoupon) {
     await api.post(b.p(`/fiscal/coupons/${lastCoupon.id}/return`), { items: [{ lineNo: 1, quantity: '1' }], refundKind: 'cash' });

@@ -139,6 +139,26 @@ describe('Kthimet në arkën fiskale: kupon kthimi, TVSH, arka dhe magazina', ()
     expect((await ret(s.body.id, { items: [{ lineNo: 1, quantity: '1' }] })).body.message).toContain('anuluar');
   });
 
+  it('zbritja: kthimi rimburson çmimin pas zbritjes; anulimi e ruan zbritjen', async () => {
+    const sale10 = (q: number, amount: string) => http.post(`/businesses/${b}/fiscal/coupons`).send({
+      deviceId: device, items: [{ name: 'Kafe 1kg', itemId: kafe, quantity: q, unitPrice: '11.80', tax: '18', discountPercent: '10' }],
+      payments: [{ kind: 'cash', amount }],
+    });
+    const s = await sale10(3, '31.86'); // bruto 35.40, zbritja 3.54
+    expect(s.body).toMatchObject({ total: '31.86', totalDiscount: '3.54', totalTax: '4.86' });
+    const r1 = await ret(s.body.id, { items: [{ lineNo: 1, quantity: '1' }] });
+    expect(r1.body).toMatchObject({ total: '10.62', totalDiscount: '1.18' });
+    expect(r1.body.items[0]).toMatchObject({ discountPercent: '10.00', discount: '1.18', unitPrice: '11.8000' });
+    const r2 = await ret(s.body.id, { items: [{ lineNo: 1, quantity: '2' }] });
+    expect(r2.body).toMatchObject({ total: '21.24', totalDiscount: '2.36' });
+    const one = await sale10(1, '10.62');
+    const c = await http.post(`/businesses/${b}/fiscal/coupons/${one.body.id}/cancel`);
+    expect(c.body).toMatchObject({ type: 'cancel', total: '10.62', totalDiscount: '1.18' });
+    const d = (await http.get(`/businesses/${b}/fiscal/daily?date=${today}`)).body;
+    expect(d.totals.totalDiscount).toBe('0.00');
+    expect(await valuationOk()).toBe(true);
+  });
+
   it('baza: rreshti i kthimit nuk mund të ketë çmim tjetër nga shitja', async () => {
     const c = new Client({ connectionString: process.env.DATABASE_URL });
     await c.connect();

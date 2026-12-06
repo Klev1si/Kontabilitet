@@ -223,6 +223,7 @@ function Daily({ report, businessName, nui }: { report: DailyReport; businessNam
           <tbody>
             {a.byPayment.map((p) => <tr key={p.kind}><td>{PAYMENT_LABEL[p.kind as PaymentKind]}</td><td className="num">{eur(p.amount)}</td></tr>)}
             {a.byPayment.length === 0 && <tr><td colSpan={2} className="text-slate-500">—</td></tr>}
+            {Number(a.totalDiscount) !== 0 && <tr className="text-slate-600"><td>Zbritje të dhëna (përfshirë te totali)</td><td className="num">{eur(a.totalDiscount)}</td></tr>}
           </tbody>
         </table>
       </div>

@@ -11,8 +11,9 @@ import { CONTROL_ACCOUNTS } from '../invoices/invoice-math';
 import { InventoryService } from '../inventory/inventory.service';
 import { LedgerService } from '../ledger/ledger.service';
 import { AtkClient, AtkError, type FiscalEnv } from './atk-client';
+import { FiscalKeyStore, keyStoreOf } from './key-store';
 import {
-  buildCoupons, createCsr, decryptKey, encryptKey, newKeyPair, PAYMENT_TYPE, signBase64, TAX_RATE, verificationNo, verifyBase64,
+  buildCoupons, createCsr, PAYMENT_TYPE, TAX_RATE, verificationNo, verifyBase64,
   type CouponItemInput, type PaymentKind, type TaxCode,
 } from './atk-protocol';
 
@@ -53,6 +54,8 @@ export const CouponSchema = z.object({
     tax: z.enum(TAX_CODES),
     /** Artikulli i stokut: shitja nxjerr nga magazina kryesore */
     itemId: z.uuid().nullish(),
+    /** Zbritja në rresht, në përqindje (0 deri nën 100) */
+    discountPercent: decimalString(2).refine((v) => Number(v) < 100, 'Zbritja duhet të jetë nën 100%').optional(),
   })).min(1, 'Kuponi duhet të ketë të paktën një artikull').max(300),
   payments: z.array(z.object({ kind: z.enum(PAYMENT_KINDS), amount: decimalString(2) })).min(1).max(6),
 });
@@ -84,6 +87,13 @@ const toUnits = (v: string, decimals: number) => {
   return BigInt(i) * 10n ** BigInt(decimals) + BigInt((f + '0'.repeat(decimals)).slice(0, decimals));
 };
 const cents = (c: bigint) => new Decimal(c.toString()).div(100).toFixed(2);
+/** Vlera e rreshtit: bruto = sasia × çmimi (gjysmë lart në cent), zbritja = bruto × % (gjysmë lart), totali = bruto − zbritja. */
+export function lineAmounts(qty1000: bigint, price4: bigint, discountPercent = '0') {
+  const gross = (qty1000 * price4 + 50_000n) / 100_000n;
+  const pct = toUnits(new Decimal(discountPercent).toFixed(2), 2); // në 0.01%
+  const discount = (gross * pct + 5_000n) / 10_000n;
+  return { gross, discount, total: gross - discount, pct: new Decimal(discountPercent).toFixed(2) };
+}
 
 @Injectable()
 export class FiscalService {
@@ -94,12 +104,13 @@ export class FiscalService {
     private readonly ledger: LedgerService,
     private readonly atk: AtkClient,
     private readonly inventory: InventoryService,
+    private readonly keyStore: FiscalKeyStore,
   ) {}
 
   // ---------- Cilësimet ----------
 
   getSettings(ctx: BusinessContext) {
-    return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => this.settings(tx, ctx.businessId));
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => ({ ...(await this.settings(tx, ctx.businessId)), keyStore: this.keyStore.kind }));
   }
 
   private async settings(tx: Tx, businessId: string) {
@@ -127,18 +138,21 @@ export class FiscalService {
   // ---------- Pajisjet (POS) ----------
 
   listDevices(ctx: BusinessContext) {
-    return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) =>
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => (await
       tx.select({
         id: fiscalDevices.id, name: fiscalDevices.name, environment: fiscalDevices.environment, branchId: fiscalDevices.branchId,
         posId: fiscalDevices.posId, location: fiscalDevices.location, active: fiscalDevices.active,
         cashRegisterId: fiscalDevices.cashRegisterId, cashRegisterName: cashRegisters.name,
         revenueAccountId: fiscalDevices.revenueAccountId, revenueAccountCode: accounts.code,
         hasCertificate: sql<boolean>`${fiscalDevices.certificatePem} is not null`, createdAt: fiscalDevices.createdAt,
+        keyRef: fiscalDevices.privateKeyEnc,
       })
         .from(fiscalDevices)
         .innerJoin(cashRegisters, eq(cashRegisters.id, fiscalDevices.cashRegisterId))
         .innerJoin(accounts, eq(accounts.id, fiscalDevices.revenueAccountId))
-        .orderBy(desc(fiscalDevices.active), asc(fiscalDevices.branchId), asc(fiscalDevices.posId)),
+        .orderBy(desc(fiscalDevices.active), asc(fiscalDevices.branchId), asc(fiscalDevices.posId)))
+      // Referenca e çelësit nuk del jashtë; tregohet vetëm ku ruhet
+      .map(({ keyRef, ...d }) => ({ ...d, keyStore: keyStoreOf(keyRef) })),
     );
   }
 
@@ -155,7 +169,8 @@ export class FiscalService {
       if (dup) throw new BadRequestException(`Ka tashmë një POS aktiv me degën ${input.branchId} dhe ID ${input.posId}`);
       return { s, b };
     });
-    const keys = newKeyPair();
+    const label = `${pre.b.name} · dega ${input.branchId} · POS ${input.posId} (${pre.s.environment})`;
+    let keys: Awaited<ReturnType<FiscalKeyStore['create']>> | undefined;
     let certificatePem: string | null = null;
     if (pre.s.environment !== 'simulation') {
       const env = pre.s.environment;
@@ -165,7 +180,10 @@ export class FiscalService {
       const ids = { pos_id: input.posId, branch_id: input.branchId, application_id: Number(pre.s.applicationId) };
       try {
         const v = await this.atk.verify(env, pre.b.nui, { fiscalization_no: pre.s.fiscalizationNo, ...ids });
-        const csr = await createCsr(keys.privateKeyPem, keys.publicKeyPem, {
+        // Çelësi krijohet pasi ATK e verifikoi biznesin; CSR nënshkruhet aty ku ruhet çelësi (lokalisht ose në KMS)
+        keys = await this.keyStore.create(label);
+        const ref = keys.ref;
+        const csr = await createCsr((data) => this.keyStore.sign(ref, data), keys.publicKeyPem, {
           nui: pre.b.nui, posId: String(input.posId), branchId: String(input.branchId), businessName: v.business_name,
         });
         const signed = await this.atk.signCsr(env, {
@@ -173,17 +191,21 @@ export class FiscalService {
         });
         certificatePem = signed.signed_certificate;
       } catch (e) {
+        if (keys) await this.keyStore.discard(keys.ref);
         if (e instanceof AtkError) throw new BadRequestException(`Regjistrimi i POS-it te ATK dështoi: ${e.message}`);
         throw e;
       }
+    } else {
+      keys = await this.keyStore.create(label);
     }
+    const k = keys!;
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const [d] = await tx.insert(fiscalDevices).values({
         businessId: ctx.businessId, environment: pre.s.environment, ...input,
-        privateKeyEnc: encryptKey(keys.privateKeyPem), publicKeyPem: keys.publicKeyPem, certificatePem, createdBy: ctx.userId,
+        privateKeyEnc: k.ref, publicKeyPem: k.publicKeyPem, certificatePem, createdBy: ctx.userId,
       }).returning({ id: fiscalDevices.id });
-      await this.ledger.audit(tx, ctx, 'create', 'fiscal_device', d.id, { ...input, environment: pre.s.environment });
-      return { id: d.id, environment: pre.s.environment, hasCertificate: certificatePem !== null };
+      await this.ledger.audit(tx, ctx, 'create', 'fiscal_device', d.id, { ...input, environment: pre.s.environment, keyStore: k.kind });
+      return { id: d.id, environment: pre.s.environment, hasCertificate: certificatePem !== null, keyStore: k.kind };
     });
   }
 
@@ -212,9 +234,12 @@ export class FiscalService {
       const items: CouponItemInput[] = input.items.map((i) => {
         const qty = toUnits(i.quantity, 3);
         const price4 = toUnits(i.unitPrice, 4);
-        const totalCents = (qty * price4 + 50_000n) / 100_000n; // 10^3 × 10^4 → cent, gjysmë lart
-        if (totalCents <= 0n) throw new BadRequestException(`Artikulli "${i.name}" ka vlerë zero`);
-        return { name: i.name, unit: i.unit, quantity: Number(i.quantity), unitPrice4: price4, totalCents, tax: i.tax as TaxCode, type: 'TT', itemId: i.itemId ?? null };
+        const a = lineAmounts(qty, price4, i.discountPercent ?? '0');
+        if (a.total <= 0n) throw new BadRequestException(`Artikulli "${i.name}" ka vlerë zero`);
+        return {
+          name: i.name, unit: i.unit, quantity: Number(i.quantity), unitPrice4: price4, totalCents: a.total, tax: i.tax as TaxCode, type: 'TT',
+          itemId: i.itemId ?? null, discountPercent: a.pct, discountCents: a.discount,
+        };
       });
       const total = items.reduce((s, i) => s + i.totalCents, 0n);
       const payments = input.payments.map((p) => ({ kind: p.kind, amountCents: toUnits(p.amount, 2) })).filter((p) => p.amountCents > 0n);
@@ -244,6 +269,7 @@ export class FiscalService {
       const items: CouponItemInput[] = lines.map((l) => ({
         name: l.name, unit: l.unit, quantity: Number(l.quantity), unitPrice4: toUnits(new Decimal(l.unitPrice).toFixed(4), 4),
         totalCents: toUnits(new Decimal(l.total).toFixed(2), 2), tax: l.tax as TaxCode, type: 'TT',
+        discountPercent: new Decimal(l.discountPercent).toFixed(2), discountCents: toUnits(new Decimal(l.discount).toFixed(2), 2),
       }));
       const payments = (orig.payments as { kind: PaymentKind; amount: string }[]).map((p) => ({ kind: p.kind, amountCents: toUnits(p.amount, 2) }));
       return this.createCoupon(tx, ctx, device, { type: 'cancel', items, payments, reference: orig });
@@ -284,11 +310,14 @@ export class FiscalService {
         const price4 = toUnits(new Decimal(l.unitPrice).toFixed(4), 4);
         // Kthimi i gjithë sasisë së mbetur merr vlerën e mbetur të rreshtit (pa mbetje centësh)
         const leftCents = toUnits(new Decimal(l.total).minus(l.returnedTotal).toFixed(2), 2);
-        const totalCents = q.eq(left) ? leftCents : (qty * price4 + 50_000n) / 100_000n;
+        const a = lineAmounts(qty, price4, l.discountPercent);
+        let totalCents = q.eq(left) ? leftCents : a.total;
+        if (totalCents > leftCents) totalCents = leftCents;
         if (totalCents <= 0n) throw new BadRequestException(`Artikulli "${l.name}" ka vlerë zero`);
         return {
-          name: l.name, unit: l.unit, quantity: Number(q.toFixed(3)), unitPrice4: price4, totalCents: totalCents > leftCents ? leftCents : totalCents,
+          name: l.name, unit: l.unit, quantity: Number(q.toFixed(3)), unitPrice4: price4, totalCents,
           tax: l.tax as TaxCode, type: 'TT', itemId: l.itemId, sourceItemId: l.id,
+          discountPercent: a.pct, discountCents: a.gross > totalCents ? a.gross - totalCents : 0n,
         };
       });
       const total = items.reduce((s, i) => s + i.totalCents, 0n);
@@ -358,9 +387,9 @@ export class FiscalService {
       applicationId: BigInt(s.applicationId ?? 0), location: device.location, operatorId: user.name, verificationNo: vno,
       type: c.type, time: Math.floor(now.getTime() / 1000), referenceNo: BigInt(c.reference?.couponNo ?? 0), items: c.items, payments: c.payments,
     });
-    const key = decryptKey(device.privateKeyEnc);
-    const signature = signBase64(built.posBase64, key);
-    const qrCode = `${built.citizenBase64}|${signBase64(built.citizenBase64, key)}`;
+    // Nënshkrimi bëhet aty ku ruhet çelësi (lokalisht i dekriptuar në memorie, ose në KMS pa dalë prej andej)
+    const signature = await this.keyStore.signBase64(device.privateKeyEnc, built.posBase64);
+    const qrCode = `${built.citizenBase64}|${await this.keyStore.signBase64(device.privateKeyEnc, built.citizenBase64)}`;
 
     // Regjistrimi kontabël: shitja → arka/kartelat në debi, të hyrat dhe TVSH në kredi; anulimi → storno e shitjes.
     let entryId: string;
@@ -390,6 +419,7 @@ export class FiscalService {
       businessId: ctx.businessId, deviceId: device.id, couponNo, type: c.type, referenceId: c.reference?.id ?? null,
       environment: device.environment, verificationNo: vno, issuedAt: now, date, operator: user.name,
       total: cents(built.total), totalTax: cents(built.totalTax), totalNoTax: cents(built.total - built.totalTax),
+      totalDiscount: cents(c.items.reduce((a, i) => a + (i.discountCents ?? 0n), 0n)),
       taxGroups: built.groups.map((g) => ({ tax: g.tax, letter: g.letter, rate: TAX_RATE[g.tax], gross: cents(g.gross), net: cents(g.net), vat: cents(g.vat) })),
       payments: c.payments.map((p) => ({ kind: p.kind, amount: cents(p.amountCents) })),
       detailsB64: built.posBase64, signature, qrCode, journalEntryId: entryId, createdBy: ctx.userId,
@@ -397,6 +427,7 @@ export class FiscalService {
     await tx.insert(fiscalCouponItems).values(c.items.map((i, k) => ({
       businessId: ctx.businessId, couponId: row.id, lineNo: k + 1, name: i.name, unit: i.unit, quantity: String(i.quantity),
       unitPrice: new Decimal(i.unitPrice4.toString()).div(10_000).toFixed(4), total: cents(i.totalCents), tax: i.tax, itemId: i.itemId ?? null, sourceItemId: i.sourceItemId ?? null,
+      discountPercent: i.discountPercent ?? '0.00', discount: cents(i.discountCents ?? 0n),
     })));
     // Magazina: shitja nxjerr artikujt nga magazina kryesore; anulimi i kthen
     if (c.type === 'sale') {
@@ -420,8 +451,46 @@ export class FiscalService {
     return n.id;
   }
 
+  /** Një dërgim njëkohësisht për biznes (nga kuponi i ri, butoni "Dërgo tani" ose puna në sfond). */
+  private readonly sending = new Map<string, Promise<{ sent: number; failed: number; pending: number }>>();
+
   /** Dërgon kuponët në pritje me radhë; ndalet te gabimi i parë i lidhjes (ATK e pret radhën e numrave). */
   async sendPending(ctx: BusinessContext, limit = 50) {
+    const running = this.sending.get(ctx.businessId);
+    if (running) await running.catch(() => undefined);
+    const p = this.sendPendingNow(ctx, limit);
+    this.sending.set(ctx.businessId, p);
+    try {
+      return await p;
+    } finally {
+      if (this.sending.get(ctx.businessId) === p) this.sending.delete(ctx.businessId);
+    }
+  }
+
+  /**
+   * Puna në sfond: për çdo biznes me kuponë në pritje provon dërgimin, në emër të pronarit/administratorit të zyrës.
+   * Kuponët e refuzuar (4xx) nuk ridërgohen; gabimet e lidhjes provohen sërish në xhiron tjetër.
+   */
+  async runScheduled() {
+    const targets = (await this.dbs.db.execute<{ business_id: string; acting_user: string | null }>(sql`select * from app_fiscal_pending_businesses()`)).rows;
+    const out = { businesses: 0, sent: 0, failed: 0, pending: 0 };
+    for (const t of targets) {
+      if (!t.acting_user) continue;
+      const ctx: BusinessContext = { userId: t.acting_user, businessId: t.business_id, permissions: [], role: 'system' };
+      try {
+        const r = await this.sendPending(ctx);
+        out.businesses++;
+        out.sent += r.sent;
+        out.failed += r.failed;
+        out.pending += r.pending;
+      } catch (e) {
+        this.log.error(`Dërgimi në sfond për biznesin ${t.business_id} dështoi: ${(e as Error).message}`);
+      }
+    }
+    return out;
+  }
+
+  private async sendPendingNow(ctx: BusinessContext, limit: number) {
     const pending = await this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) =>
       tx.select({ id: fiscalCoupons.id, environment: fiscalCoupons.environment, details: fiscalCoupons.detailsB64, signature: fiscalCoupons.signature,
         couponNo: fiscalCoupons.couponNo, publicKey: fiscalDevices.publicKeyPem })
@@ -520,13 +589,13 @@ export class FiscalService {
   daily(ctx: BusinessContext, date: string) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const rows = await tx.select({
-        deviceId: fiscalCoupons.deviceId, deviceName: fiscalDevices.name, type: fiscalCoupons.type, total: fiscalCoupons.total,
+        deviceId: fiscalCoupons.deviceId, deviceName: fiscalDevices.name, type: fiscalCoupons.type, total: fiscalCoupons.total, totalDiscount: fiscalCoupons.totalDiscount,
         taxGroups: fiscalCoupons.taxGroups, payments: fiscalCoupons.payments, status: fiscalCoupons.status, couponNo: fiscalCoupons.couponNo,
       }).from(fiscalCoupons).innerJoin(fiscalDevices, eq(fiscalDevices.id, fiscalCoupons.deviceId))
         .where(eq(fiscalCoupons.date, date)).orderBy(asc(fiscalCoupons.couponNo));
-      type Agg = { sales: number; cancels: number; returns: number; total: Decimal; byTax: Map<string, { gross: Decimal; net: Decimal; vat: Decimal }>; byPayment: Map<string, Decimal>; first: number; last: number; pending: number };
+      type Agg = { sales: number; cancels: number; returns: number; total: Decimal; discount: Decimal; byTax: Map<string, { gross: Decimal; net: Decimal; vat: Decimal }>; byPayment: Map<string, Decimal>; first: number; last: number; pending: number };
       const devices = new Map<string, Agg & { deviceName: string }>();
-      const all: Agg = { sales: 0, cancels: 0, returns: 0, total: new Decimal(0), byTax: new Map(), byPayment: new Map(), first: 0, last: 0, pending: 0 };
+      const all: Agg = { sales: 0, cancels: 0, returns: 0, total: new Decimal(0), discount: new Decimal(0), byTax: new Map(), byPayment: new Map(), first: 0, last: 0, pending: 0 };
       const add = (a: Agg, r: (typeof rows)[number]) => {
         const sign = r.type === 'sale' ? 1 : -1;
         if (r.type === 'sale') a.sales++; else if (r.type === 'return') a.returns++; else a.cancels++;
@@ -534,6 +603,7 @@ export class FiscalService {
         a.first = a.first ? Math.min(a.first, r.couponNo) : r.couponNo;
         a.last = Math.max(a.last, r.couponNo);
         a.total = a.total.plus(new Decimal(r.total).mul(sign));
+        a.discount = a.discount.plus(new Decimal(r.totalDiscount).mul(sign));
         for (const g of r.taxGroups as { tax: string; gross: string; net: string; vat: string }[]) {
           const t = a.byTax.get(g.tax) ?? { gross: new Decimal(0), net: new Decimal(0), vat: new Decimal(0) };
           a.byTax.set(g.tax, { gross: t.gross.plus(new Decimal(g.gross).mul(sign)), net: t.net.plus(new Decimal(g.net).mul(sign)), vat: t.vat.plus(new Decimal(g.vat).mul(sign)) });
@@ -542,12 +612,12 @@ export class FiscalService {
       };
       for (const r of rows) {
         let d = devices.get(r.deviceId);
-        if (!d) devices.set(r.deviceId, (d = { deviceName: r.deviceName, sales: 0, cancels: 0, returns: 0, total: new Decimal(0), byTax: new Map(), byPayment: new Map(), first: 0, last: 0, pending: 0 }));
+        if (!d) devices.set(r.deviceId, (d = { deviceName: r.deviceName, sales: 0, cancels: 0, returns: 0, total: new Decimal(0), discount: new Decimal(0), byTax: new Map(), byPayment: new Map(), first: 0, last: 0, pending: 0 }));
         add(d, r);
         add(all, r);
       }
       const out = (a: Agg) => ({
-        sales: a.sales, cancels: a.cancels, returns: a.returns, pending: a.pending, firstNo: a.first || null, lastNo: a.last || null, total: a.total.toFixed(2),
+        sales: a.sales, cancels: a.cancels, returns: a.returns, pending: a.pending, firstNo: a.first || null, lastNo: a.last || null, total: a.total.toFixed(2), totalDiscount: a.discount.toFixed(2),
         byTax: TAX_CODES.filter((t) => a.byTax.has(t)).map((t) => ({ tax: t, gross: a.byTax.get(t)!.gross.toFixed(2), net: a.byTax.get(t)!.net.toFixed(2), vat: a.byTax.get(t)!.vat.toFixed(2) })),
         byPayment: [...a.byPayment].map(([kind, v]) => ({ kind, amount: v.toFixed(2) })),
       });

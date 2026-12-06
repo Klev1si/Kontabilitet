@@ -7,7 +7,7 @@ import 'reflect-metadata';
  * Shumat: çmimi i artikullit në njësi €0.0001, totalet në cent.
  */
 import * as x509 from '@peculiar/x509';
-import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, randomInt, sign, verify, webcrypto } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, randomInt, sign, verify } from 'node:crypto';
 import protobuf from 'protobufjs';
 
 
@@ -44,7 +44,9 @@ export const TAX_LETTER = { exempt: 'A', '0': 'C', '8': 'D', '18': 'E' } as cons
 export type TaxCode = keyof typeof TAX_LETTER;
 export const TAX_RATE: Record<TaxCode, number> = { exempt: 0, '0': 0, '8': 8, '18': 18 };
 
-export type CouponItemInput = { name: string; unit: string; quantity: number; unitPrice4: bigint; totalCents: bigint; tax: TaxCode; type: string; itemId?: string | null; sourceItemId?: string | null };
+export type CouponItemInput = { name: string; unit: string; quantity: number; unitPrice4: bigint; totalCents: bigint; tax: TaxCode; type: string; itemId?: string | null; sourceItemId?: string | null;
+  /** Zbritja në rresht: përqindja (p.sh. "10.00") dhe shuma në cent; totalCents është pas zbritjes */
+  discountPercent?: string; discountCents?: bigint };
 export type TaxGroup = { tax: TaxCode; letter: string; gross: bigint; net: bigint; vat: bigint };
 
 const roundDiv = (a: bigint, b: bigint) => (a * 2n + b) / (b * 2n); // rrumbullakim gjysmë lart, a,b >= 0
@@ -90,7 +92,8 @@ export function buildCoupons(d: CouponData) {
       Name: i.name, Price: i.unitPrice4.toString(), Unit: i.unit, Quantity: i.quantity, Total: i.totalCents.toString(), TaxRate: TAX_LETTER[i.tax], Type: i.type,
     })),
     Payments: d.payments.map((p) => ({ Type: PAYMENT_TYPE[p.kind], Amount: p.amountCents.toString() })),
-    TotalDiscount: '0',
+    // Price = çmimi për njësi para zbritjes, Total = vlera e rreshtit pas zbritjes; zbritja gjithsej në TotalDiscount (cent)
+    TotalDiscount: d.items.reduce((a, i) => a + (i.discountCents ?? 0n), 0n).toString(),
   });
   const citizen = CitizenCouponMsg.fromObject(common);
   return {
@@ -116,15 +119,43 @@ export function newKeyPair() {
 }
 
 /** CSR sipas ATK: C=RKS, O=NUI, OU=Pos ID, L=Branch ID, CN=emri i biznesit; ECDSA me SHA-256. */
-export async function createCsr(privateKeyPem: string, publicKeyPem: string, f: { nui: string; posId: string; branchId: string; businessName: string }) {
-  x509.cryptoProvider.set(webcrypto as unknown as globalThis.Crypto);
+/** Nënshkrim DER (SEQUENCE { r INTEGER, s INTEGER }) → r‖s me nga 32 bajte, formati që pret WebCrypto. */
+export function derToRaw(der: Buffer, size = 32): Buffer {
+  let o = 2;
+  if (der[0] !== 0x30) throw new Error('Nënshkrim DER i pavlefshëm');
+  if (der[1] & 0x80) o = 2 + (der[1] & 0x7f);
+  const out: Buffer[] = [];
+  for (let k = 0; k < 2; k++) {
+    if (der[o] !== 0x02) throw new Error('Nënshkrim DER i pavlefshëm');
+    const len = der[o + 1];
+    let v = der.subarray(o + 2, o + 2 + len);
+    while (v.length > size && v[0] === 0) v = v.subarray(1);
+    out.push(Buffer.concat([Buffer.alloc(size - v.length), v]));
+    o += 2 + len;
+  }
+  return Buffer.concat(out);
+}
+
+/**
+ * CSR për ATK-në. `signer` është çelësi privat PEM ose një funksion që nënshkruan (DER, ECDSA P-256 / SHA-256)
+ * jashtë procesit, p.sh. në KMS: çelësi privat nuk kalon kurrë këtu.
+ */
+export async function createCsr(
+  signer: string | ((data: Buffer) => Promise<Buffer>), publicKeyPem: string, f: { nui: string; posId: string; branchId: string; businessName: string },
+) {
   const alg = { name: 'ECDSA', namedCurve: 'P-256' };
-  const pkcs8 = createPrivateKey(privateKeyPem).export({ type: 'pkcs8', format: 'der' });
   const spki = createPublicKey(publicKeyPem).export({ type: 'spki', format: 'der' });
-  const keys = {
-    privateKey: await webcrypto.subtle.importKey('pkcs8', pkcs8, alg, false, ['sign']),
-    publicKey: await webcrypto.subtle.importKey('spki', spki, alg, true, ['verify']),
+  const signDer = typeof signer === 'string'
+    ? async (data: Buffer) => sign('sha256', data, createPrivateKey(signer))
+    : signer;
+  // WebCrypto minimal: çelësi publik eksportohet ashtu siç është, nënshkrimi kthehet nga DER në r‖s (formati i WebCrypto)
+  const provider = {
+    subtle: {
+      exportKey: async () => new Uint8Array(spki).buffer,
+      sign: async (_alg: unknown, _key: unknown, data: ArrayBuffer) => new Uint8Array(derToRaw(await signDer(Buffer.from(data)))).buffer,
+    },
   };
+  const keys = { privateKey: { algorithm: alg, type: 'private' }, publicKey: { algorithm: alg, type: 'public' } };
   const name = new x509.Name([
     { '2.5.4.6': [{ printableString: 'RKS' }] },
     { '2.5.4.10': [f.nui] },
@@ -134,7 +165,7 @@ export async function createCsr(privateKeyPem: string, publicKeyPem: string, f: 
   ]);
   const csr = await x509.Pkcs10CertificateRequestGenerator.create({
     name, keys: keys as never, signingAlgorithm: { name: 'ECDSA', hash: 'SHA-256' },
-  });
+  }, provider as never);
   return csr.toString('pem');
 }
 

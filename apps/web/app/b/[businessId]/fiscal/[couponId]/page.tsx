@@ -113,10 +113,14 @@ function Receipt() {
             <div key={i.lineNo} className="py-0.5">
               <div className="flex justify-between gap-2"><span className="break-words">{i.name}</span><span className="whitespace-nowrap">{sign}{eur(i.total)} {TAX_LETTER[i.tax]}</span></div>
               <div className="text-[11px]">{qty(i.quantity)} {i.unit} × {eur(i.unitPrice)}</div>
+              {Number(i.discount) > 0 && <div className="flex justify-between text-[11px]"><span>Zbritje {qty(i.discountPercent)}%</span><span>{c.type === 'sale' ? '−' : ''}{eur(i.discount)}</span></div>}
             </div>
           ))}
         </div>
 
+        {Number(c.totalDiscount) > 0 && (
+          <div className="mt-1 flex justify-between border-t border-dashed border-black pt-1"><span>Zbritje gjithsej</span><span>{eur(c.totalDiscount)}</span></div>
+        )}
         <div className="mt-1 flex justify-between border-t border-dashed border-black pt-1 text-[15px] font-bold">
           <span>TOTALI €</span><span>{sign}{eur(c.total)}</span>
         </div>
@@ -162,7 +166,9 @@ function ReturnForm({ coupon: c, businessId, onCancel }: { coupon: Coupon; busin
   // Vlerësim; shuma e saktë llogaritet nga serveri (kthimi i fundit merr vlerën e mbetur të rreshtit)
   const total = chosen.reduce((s, i) => {
     const q = Number(lines[i.lineNo]);
-    return s + (q >= left(i) ? Number(i.total) - Number(i.returnedTotal ?? 0) : Math.round(q * Number(i.unitPrice) * 100) / 100);
+    if (q >= left(i)) return s + Number(i.total) - Number(i.returnedTotal ?? 0);
+    const gross = Math.round(q * Number(i.unitPrice) * 100) / 100;
+    return s + gross - Math.round(gross * Number(i.discountPercent)) / 100;
   }, 0);
 
   async function submit() {
@@ -200,7 +206,7 @@ function ReturnForm({ coupon: c, businessId, onCancel }: { coupon: Coupon; busin
               <td>{i.name}</td>
               <td className="num">{qty(i.quantity)} {i.unit}</td>
               <td className="num">{Number(i.returnedQuantity ?? 0) ? qty(i.returnedQuantity!) : ''}</td>
-              <td className="num">{eur(i.unitPrice)}</td>
+              <td className="num">{eur(i.unitPrice)}{Number(i.discountPercent) > 0 && <div className="text-xs text-slate-500">−{qty(i.discountPercent)}%</div>}</td>
               <td>
                 {left(i) > 0 && (
                   <div className="flex items-center gap-1">

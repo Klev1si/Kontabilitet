@@ -12,6 +12,7 @@
     "db:seed": "nest build && node dist/db/seed.js"
   },
   "dependencies": {
+    "@aws-sdk/client-kms": "^3.1185.0",
     "@nestjs/common": "^12.6.3",
     "@nestjs/config": "^12.1.1",
     "@nestjs/core": "^12.6.3",

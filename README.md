@@ -241,8 +241,18 @@ Faqja **Fiskalizimi** lëshon kuponë fiskalë sipas protokollit të ATK-së (UA
   Kodi QR = kuponi i qytetarit (Base64) `|` nënshkrimi; kuponi printohet në 80 mm me numrin e verifikimit dhe numrin e ATK-së.
 - **Kontabilizimi** në të njëjtin transaksion: Dr arka (para) / 1260 (kartelë e të tjera, krijohet vetë),
   Cr të hyrat (baza) dhe 2200 (TVSH). Kuponët hyjnë në librin e shitjeve si një rresht ditor "Konsumatorë finalë".
-- **Pa lidhje**: kuponi ruhet "në pritje" dhe ridërgohet me radhë në çdo kupon të ri ose me **Dërgo tani**;
-  4xx nga ATK e bën "të refuzuar" (nuk ridërgohet).
+- **Pa lidhje**: kuponi ruhet "në pritje" dhe ridërgohet me radhë në çdo kupon të ri, me **Dërgo tani** dhe automatikisht
+  nga puna në sfond çdo `FISCAL_RESEND_SECONDS` (300; `FISCAL_RESEND_ENABLED=false` e çaktivizon). Një dërgim për biznes
+  njëkohësisht, sipas numrit të kuponit; 4xx nga ATK e bën "të refuzuar" (nuk ridërgohet).
+- **Zbritjet**: përqindje për rresht (nën 100%) te arka. Te ATK: `Price` = çmimi për njësi para zbritjes, `Total` = vlera e
+  rreshtit pas zbritjes, `TotalDiscount` = zbritja gjithsej (cent); grupet e TVSH-së dhe të hyrat llogariten pas zbritjes.
+  Kuponi printon zbritjen për rresht dhe gjithsej; kthimi rimburson çmimin pas zbritjes; anulimi e kopjon zbritjen.
+  (Shembulli zyrtar e ka `TotalDiscount: 0`; mënyra e plotësimit duhet konfirmuar në mjedisin test të ATK-së.)
+- **Çelësi i pajisjes** (`FISCAL_KEY_STORE`): `local` = krijohet në server dhe ruhet i enkriptuar (AES-256-GCM me
+  `FISCAL_KEY_SECRET`), për zhvillim; `aws-kms` = krijohet në AWS KMS (ECC_NIST_P256, SIGN_VERIFY) dhe nuk del kurrë prej andej:
+  serveri ruan vetëm referencën dhe i kërkon KMS-it nënshkrimin e kuponit, të kodit QR dhe të CSR-së. Pajisjet ekzistuese
+  vazhdojnë me çelësin e tyre; faqja e pajisjeve tregon ku ruhet secili. Nëse ATK refuzon regjistrimin, çelësi i KMS
+  planifikohet për fshirje.
 - **Anulimi**: kupon i llojit Cancel që i referohet shitjes dhe storno e regjistrimit. Kuponi nuk ndryshohet, nuk fshihet
   dhe artikujt nuk shtohen më vonë (`drizzle/0015_fiscal_rules.sql`).
 - **Kthimi** (blerësi kthen mallin në arkë): nga kuponi i shitjes, butoni **Kthim artikujsh** (ose **Kthim** te lista)
@@ -255,10 +265,9 @@ Faqja **Fiskalizimi** lëshon kuponë fiskalë sipas protokollit të ATK-së (UA
 - **Raporti ditor** për çdo pajisje: kuponët nga–deri, shitjet, anulimet, kthimet, grupet e TVSH-së dhe mënyrat e pagesës.
 - Lejet: arkëtari lëshon, anulon dhe kthen kuponë; vetëm kontabilisti ndryshon mjedisin dhe pajisjet.
 
-Kufizime të njohura: zbritjet në kupon nuk janë ende; dërgimi i kuponëve në pritje
-nuk ka ende punë në sfond. ATK kërkon që çelësi privat të mos dalë nga pajisja: këtu ruhet i enkriptuar (AES-256-GCM me
-`FISCAL_KEY_SECRET`) në server, që në SEF në cloud është "pajisja". Në prodhim çelësat duhet të jenë në HSM/KMS,
-dhe softueri duhet certifikuar nga ATK para përdorimit me kuponë të vërtetë.
+Kufizime të njohura: provuar vetëm me një ATK të rreme (në teste), jo ende me mjedisin test të ATK-së; softueri duhet
+certifikuar nga ATK para përdorimit me kuponë të vërtetë. Në prodhim përdor `FISCAL_KEY_STORE=aws-kms`. Puna në sfond
+supozon një instancë të API-së (me disa instanca, vetëm njëra duhet ta ketë `FISCAL_RESEND_ENABLED=true`).
 
 ### Pagat
 
@@ -438,7 +447,8 @@ disa fletë, PDF për çdo raport, emrat e skedarëve, lejet) dhe notat e kredit
 faturën dhe kthimi në 2120, kthimi në magazinë me koston e shitjes, kufijtë e sasisë dhe vlerës, anulimi, rregullat e bazës, lejet) dhe notat e furnitorëve
 (numri i furnitorit, 2100/1400/1210, dalja me koston mesatare dhe diferenca në 5100, libri i blerjeve, anulimi, stoku = 13xx)
 dhe kthimet në arkën fiskale (CouponType Return me referencë, sasia e mbetur, kthimi në kartelë te 1260, malli me koston e shitjes,
-raporti ditor dhe libri me minus, shitja me kthime nuk anulohet).
+raporti ditor dhe libri me minus, shitja me kthime nuk anulohet) dhe zbritjet në kupon (TotalDiscount te ATK, kthimi pas zbritjes),
+ridërgimin në sfond dhe çelësat në AWS KMS (një KMS e rreme me ECDSA P-256: nënshkrimi i digest-it, CSR, fshirja e çelësit të papërdorur).
 
 ## Shënime
 
