@@ -301,6 +301,20 @@ pnpm dev                        # API në :4000, web në :3000
 
 Hap http://localhost:3000/register, krijo zyrën, pastaj shto biznesin e parë.
 
+### Të dhëna demo
+
+```bash
+pnpm db:seed
+```
+
+Krijon zyrën "Zyra e Kontabilitetit Demo" me tre biznese dhe veprimtari nga 1 janari i vitit aktual deri sot. Hyrja: `demo@kontabilist.test` / `demo-kontabilist`.
+
+- **Market Dardania Sh.p.k.** (pakicë, TVSH): 10 artikuj në dy magazina, blerje dhe shitje me faturë çdo muaj, transferime, mall i skaduar, inventarizim, import nga Italia me deklaratë doganore, 3 punonjës, ekstrakti bankar i vitit i përputhur me faturat, pagat, TVSH-në dhe tarifat, mandate arke, derdhje në bankë, kuponë fiskalë të sotëm, dy lëvizje pa përputhje dhe dy drafte.
+- **Studio Arkitekture Bardhi** (shërbime, TVSH): fatura shërbimesh, qira, licenca, 3 punonjës, banka.
+- **Berberi Ardi** (individual, pa TVSH): vetëm arkë, me tërheqje të pronarit.
+
+Disa klientë paguajnë me vonesë, ndaj ka borxhe të vonuara dhe kujtesa (vetëm të regjistruara, pa u dërguar). Muajt deri dy muaj më parë mbyllen. Gjithçka kalon përmes API-së, me të njëjtat rregulla si në përdorim. Nëse përdoruesi demo ekziston, skripti ndalon; për një kopje tjetër: `DEMO_EMAIL=demo2@kontabilist.test pnpm db:seed`.
+
 ## Testet
 
 ```bash

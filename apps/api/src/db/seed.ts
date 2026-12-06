@@ -1,0 +1,593 @@
+/**
+ * Të dhëna demo për të provuar sistemin: një zyrë kontabiliteti me tre biznese dhe
+ * një vit të tërë veprimtarie (faturat, pagesat, banka, arka, pagat, inventari,
+ * importi, fiskalizimi, TVSH, kujtesat).
+ *
+ * Gjithçka kalon përmes API-së, që të zbatohen të njëjtat rregulla si në përdorim
+ * të vërtetë (regjistrimet kontabël, lejet, RLS, kontrollet e stokut dhe arkës).
+ *
+ *   pnpm db:seed
+ *
+ * Hyrja: demo@kontabilist.test / demo-kontabilist (ndryshohet me DEMO_EMAIL, DEMO_PASSWORD).
+ * Datat shkojnë nga 1 janari i vitit aktual deri sot.
+ */
+import 'dotenv/config';
+import 'reflect-metadata';
+import type { AddressInfo } from 'node:net';
+import { createApp } from '../app.factory';
+
+// Email-et demo nuk dërgohen kurrë jashtë: vetëm regjistrohen.
+delete process.env.SMTP_URL;
+process.env.REMINDERS_ENABLED = 'false';
+
+const EMAIL = process.env.DEMO_EMAIL ?? 'demo@kontabilist.test';
+const PASSWORD = process.env.DEMO_PASSWORD ?? 'demo-kontabilist';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type J = any;
+
+// ---------- Ndihmëse ----------
+
+let seed = 20261;
+function rand() {
+  // mulberry32: i njëjti rezultat në çdo ekzekutim
+  seed |= 0;
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const between = (a: number, b: number) => a + (b - a) * rand();
+const int = (a: number, b: number) => Math.floor(between(a, b + 1));
+const pick = <T>(xs: T[]) => xs[Math.floor(rand() * xs.length)];
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const r4 = (n: number) => Math.round(n * 10000) / 10000;
+const money = (n: number) => r2(n).toFixed(2);
+
+function kosovoToday() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Belgrade' }).format(new Date());
+}
+const TODAY = kosovoToday();
+const Y = Number(TODAY.slice(0, 4));
+const CUR_MONTH = Number(TODAY.slice(5, 7));
+const pad = (n: number) => String(n).padStart(2, '0');
+const lastDay = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+/** Data në muajin m (mund të jetë 13 = janari i vitit tjetër); null nëse është pas sot. */
+function day(m: number, d: number): string | null {
+  const y = Y + Math.floor((m - 1) / 12);
+  const mm = ((m - 1) % 12) + 1;
+  const s = `${y}-${pad(mm)}-${pad(Math.min(d, lastDay(y, mm)))}`;
+  return s <= TODAY ? s : null;
+}
+function addDays(date: string, n: number) {
+  const d = new Date(date + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+const months = Array.from({ length: CUR_MONTH }, (_, i) => i + 1);
+
+class Api {
+  private cookie = '';
+  constructor(private readonly base: string) {}
+  async req(method: string, path: string, body?: unknown): Promise<J> {
+    const res = await fetch(this.base + path, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(this.cookie ? { Cookie: this.cookie } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const set = res.headers.getSetCookie();
+    if (set.length) this.cookie = set.map((c) => c.split(';')[0]).join('; ');
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : null;
+    if (!res.ok) {
+      const msg = Array.isArray(data?.message) ? data.message.join('; ') : data?.message ?? text;
+      throw new Error(`${method} ${path} → ${res.status}: ${msg}`);
+    }
+    return data;
+  }
+  get = (p: string) => this.req('GET', p);
+  post = (p: string, b: unknown = {}) => this.req('POST', p, b);
+  put = (p: string, b: unknown) => this.req('PUT', p, b);
+}
+
+type BankTx = { date: string; text: string; party: string; ref: string; amount: number; match?: { allocations?: { invoiceId: string; amount: string }[]; lines?: { accountId: string; amount: string }[] } };
+
+/** Një biznes me ndihmëset e veta. */
+class Biz {
+  acc: Record<string, string> = {};
+  bank: BankTx[] = [];
+  bankId = '';
+  cashId = '';
+  cashBal = 0;
+  refNo = 0;
+  stats = { sales: 0, purchases: 0, bankTx: 0, cashDocs: 0 };
+  constructor(readonly api: Api, readonly id: string, readonly name: string) {}
+  p = (path: string) => `/businesses/${this.id}${path}`;
+  async load() {
+    this.acc = Object.fromEntries((await this.api.get(this.p('/accounts'))).map((a: J) => [a.code, a.id]));
+  }
+  partner(body: object) {
+    return this.api.post(this.p('/partners'), body).then((r: J) => r.id as string);
+  }
+  async invoice(body: J, issue = true): Promise<{ id: string; total: number; issueDate: string; dueDate: string | null; number: string }> {
+    const d = await this.api.post(this.p('/invoices'), body);
+    if (body.kind === 'sales') this.stats.sales++;
+    else this.stats.purchases++;
+    if (!issue) return { id: d.id, total: Number(d.total), issueDate: body.issueDate, dueDate: body.dueDate ?? null, number: d.number };
+    await this.api.post(this.p(`/invoices/${d.id}/issue`));
+    const full = await this.api.get(this.p(`/invoices/${d.id}`));
+    return { id: d.id, total: Number(full.total), issueDate: body.issueDate, dueDate: full.dueDate, number: full.number };
+  }
+  ref(prefix: string) {
+    return `${prefix}${String(++this.refNo).padStart(5, '0')}`;
+  }
+  /** Lëvizje në ekstraktin bankar (shuma pozitive = hyrje). */
+  tx(t: Omit<BankTx, 'ref'> & { ref?: string }) {
+    if (t.date > TODAY) return;
+    this.bank.push({ ref: t.ref ?? this.ref('TR'), ...t });
+  }
+  payInvoiceByBank(inv: { id: string; number: string }, date: string, amount: number, party: string, incoming: boolean) {
+    this.tx({ date, text: `${incoming ? 'Pagesë për faturën' : 'Pagesë e faturës'} ${inv.number}`, party, amount: incoming ? amount : -amount, match: { allocations: [{ invoiceId: inv.id, amount: money(amount) }] } });
+  }
+  async cash(body: J) {
+    this.stats.cashDocs++;
+    const r = await this.api.post(this.p('/cash/documents'), { cashRegisterId: this.cashId, ...body });
+    this.cashBal += (body.kind === 'receipt' ? 1 : -1) * Number(r.amount);
+    return r;
+  }
+  /** Paratë e tepërta të arkës derdhen në bankë (Dt banka / Kr arka). */
+  deposit(date: string | null, keep = 300) {
+    const amount = Math.floor((this.cashBal - keep) / 50) * 50;
+    if (!date || !this.bankId || amount < 300) return;
+    this.cashBal -= amount;
+    this.tx({ date, text: 'Derdhje e parave nga arka', party: this.name, amount, match: { lines: [{ accountId: this.acc['1100'], amount: money(amount) }] } });
+  }
+  /** Importon gjithë ekstraktin njëherësh dhe përputh çdo lëvizje me atë që paguan. */
+  async importBank() {
+    const rows = [...this.bank].sort((a, b) => a.date.localeCompare(b.date));
+    const fmt = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
+    const num = (n: number) => n.toFixed(2).replace('.', ',');
+    const csv = ['Data;Përshkrimi;Pala;Referenca;Debi;Kredi', ...rows.map((t) => [fmt(t.date), t.text, t.party, t.ref, t.amount < 0 ? num(-t.amount) : '', t.amount > 0 ? num(t.amount) : ''].join(';'))].join('\n');
+    await this.api.post(this.p(`/bank/accounts/${this.bankId}/import`), {
+      format: 'csv', fileName: `ekstrakti-${Y}.csv`, content: csv, hasHeader: true, dateFormat: 'DD.MM.YYYY', decimal: ',',
+      mapping: { date: 0, description: [1], counterparty: 2, reference: 3, debit: 4, credit: 5 },
+    });
+    const list: J[] = await this.api.get(this.p(`/bank/transactions?bankAccountId=${this.bankId}`));
+    const byRef = new Map(list.map((t) => [t.reference, t.id]));
+    for (const t of rows) {
+      if (!t.match) continue;
+      await this.api.post(this.p(`/bank/transactions/${byRef.get(t.ref)}/match`), t.match);
+    }
+    this.stats.bankTx = rows.length;
+  }
+  async payroll(employees: { id: string; gross: number }[], untilMonth: number) {
+    for (const m of months) {
+      if (m > untilMonth) break;
+      const payDate = day(m + 1, 5);
+      if (!payDate) break;
+      const run = await this.api.post(this.p('/payroll/runs'), { year: Y, month: m, payDate, lines: employees.map((e) => ({ employeeId: e.id, gross: money(e.gross) })) });
+      this.tx({ date: payDate, text: `Pagat ${pad(m)}/${Y}`, party: 'Punonjësit', amount: -Number(run.net), match: { lines: [{ accountId: this.acc['2300'], amount: run.net }] } });
+      const atk = day(m + 1, 14);
+      if (atk) {
+        const pension = r2(Number(run.pensionEmployee) + Number(run.pensionEmployer));
+        const lines = [{ accountId: this.acc['2320'], amount: money(pension) }];
+        if (Number(run.tax) > 0) lines.push({ accountId: this.acc['2310'], amount: run.tax });
+        this.tx({ date: atk, text: `Tatimi dhe kontributet ${pad(m)}/${Y}`, party: 'ATK / Trusti', amount: -r2(pension + Number(run.tax)), match: { lines } });
+      }
+    }
+  }
+  /** TVSH-ja e muajit paguhet deri më 20 të muajit pasues. */
+  async payVat() {
+    for (const m of months) {
+      const due = day(m + 1, 19);
+      if (!due) break;
+      const v = await this.api.get(this.p(`/vat?year=${Y}&month=${m}`));
+      const payable = Number(v.summary.payable);
+      if (payable > 0) this.tx({ date: due, text: `TVSH ${pad(m)}/${Y}`, party: 'ATK', amount: -payable, match: { lines: [{ accountId: this.acc['2200'], amount: money(payable) }] } });
+    }
+  }
+  bankFees() {
+    for (const m of months) {
+      const d = day(m, 28);
+      if (d) this.tx({ date: d, text: 'Tarifë mirëmbajtjeje e llogarisë', party: '', amount: -3.5, match: { lines: [{ accountId: this.acc['5600'], amount: '3.50' }] } });
+    }
+  }
+  async closePeriods(until: number) {
+    for (const m of months) if (m <= until) await this.api.post(this.p(`/periods/${Y}/${m}/close`));
+  }
+}
+
+/** Si paguhen faturat e shitjes: shumica me bankë, disa me para në dorë, disa vonë ose aspak. */
+function salesPaymentPlan(inv: { issueDate: string; dueDate: string | null; total: number }, lateCustomer: boolean) {
+  const due = inv.dueDate ?? inv.issueDate;
+  const recent = inv.issueDate >= addDays(TODAY, -120);
+  const x = rand();
+  // Klientët e vonuar: faturat e muajve të fundit mbeten pa paguar, të vjetrat paguhen me vonesë.
+  if (lateCustomer) {
+    if (recent && x < 0.45) return null;
+    return { how: 'bank' as const, date: addDays(due, int(10, 45)), amount: inv.total };
+  }
+  if (x < 0.7) return { how: 'bank' as const, date: addDays(due, int(-6, 4)), amount: inv.total };
+  if (x < 0.82) return { how: 'cash' as const, date: addDays(inv.issueDate, int(0, 3)), amount: inv.total };
+  if (x < 0.87) return { how: 'bank' as const, date: addDays(due, int(0, 10)), amount: r2(inv.total * pick([0.3, 0.5, 0.6])) };
+  if (x < 0.97) return { how: 'bank' as const, date: addDays(due, int(8, 30)), amount: inv.total };
+  return recent ? null : { how: 'bank' as const, date: addDays(due, int(30, 60)), amount: inv.total };
+}
+
+// ---------- 1. Market Dardania: tregti me pakicë, TVSH, inventar, fiskalizim, import ----------
+
+const ITEMS = [
+  { code: 'K001', barcode: '3800100000017', name: 'Kafe espresso 1kg', unit: 'kg', vat: 18, cost: 8.2, sale: 14.75, monthly: 40 },
+  { code: 'K002', barcode: '3800100000024', name: 'Kafe turke 500g', unit: 'copë', vat: 18, cost: 2.9, sale: 4.8, monthly: 120 },
+  { code: 'S001', barcode: '3800100000031', name: 'Sheqer 1kg', unit: 'kg', vat: 8, cost: 0.72, sale: 1.2, monthly: 300 },
+  { code: 'M001', barcode: '3800100000048', name: 'Miell T-500 25kg', unit: 'thes', vat: 8, cost: 11.5, sale: 17.9, monthly: 30 },
+  { code: 'V001', barcode: '3800100000055', name: 'Vaj luledielli 1L', unit: 'copë', vat: 8, cost: 1.35, sale: 2.2, monthly: 400 },
+  { code: 'Q001', barcode: '3800100000062', name: 'Qumësht 1L', unit: 'copë', vat: 8, cost: 0.62, sale: 0.99, monthly: 500 },
+  { code: 'U001', barcode: '3800100000079', name: 'Ujë mineral 1.5L', unit: 'copë', vat: 18, cost: 0.22, sale: 0.45, monthly: 1200 },
+  { code: 'L001', barcode: '3800100000086', name: 'Lëng portokalli 1L', unit: 'copë', vat: 18, cost: 0.85, sale: 1.6, monthly: 300 },
+  { code: 'C001', barcode: '3800100000093', name: 'Çokollatë qumështi 100g', unit: 'copë', vat: 18, cost: 0.55, sale: 1.1, monthly: 400 },
+  { code: 'D001', barcode: '3800100000109', name: 'Detergjent rrobash 3L', unit: 'copë', vat: 18, cost: 3.1, sale: 5.5, monthly: 60 },
+];
+const FOOD = ['K001', 'K002', 'S001', 'M001', 'V001', 'C001'];
+const DRINKS = ['Q001', 'U001', 'L001'];
+
+async function market(api: Api, firmId: string) {
+  const b = new Biz(api, (await api.post('/businesses', { firmId, name: 'Market Dardania Sh.p.k.', categoryKey: 'retail', vatRegistered: true, nui: '810123456', vatNumber: '330123456', address: 'Rr. Agim Ramadani 15', municipality: 'Prishtinë' })).id, 'Market Dardania Sh.p.k.');
+  await b.load();
+  b.bankId = (await api.post(b.p('/bank/accounts'), { name: 'Banka kryesore', iban: 'XK051212012345678906' })).id;
+  b.cashId = (await api.post(b.p('/cash/registers'), { name: 'Arka kryesore' })).id;
+
+  const sup = {
+    food: await b.partner({ name: 'Agro-Distribucioni Sh.p.k.', isCustomer: false, isSupplier: true, nui: '810200001', email: 'shitja@agro-distribucioni.test', address: 'Fushë Kosovë' }),
+    drinks: await b.partner({ name: 'Pije Freskuese Sh.p.k.', isCustomer: false, isSupplier: true, nui: '810200002', address: 'Ferizaj' }),
+    clean: await b.partner({ name: 'Higjiena Plus Sh.p.k.', isCustomer: false, isSupplier: true, nui: '810200003' }),
+    rent: await b.partner({ name: 'Qendra Tregtare Lakrishte', isCustomer: false, isSupplier: true, nui: '810200004' }),
+    power: await b.partner({ name: 'Furnizimi me Energji Sh.a.', isCustomer: false, isSupplier: true, nui: '810200005' }),
+    phone: await b.partner({ name: 'Rrjeti Telefonik Sh.a.', isCustomer: false, isSupplier: true, nui: '810200006' }),
+    abroad: await b.partner({ name: 'Macchine Caffè Adriatica Srl', isCustomer: false, isSupplier: true, address: 'Bari, Itali' }),
+  };
+  const customers = [
+    { name: 'Hotel Dukagjini', email: 'financa@hotel-dukagjini.test', late: false },
+    { name: 'Restorant Liqeni', email: 'kontabiliteti@restorant-liqeni.test', late: true },
+    { name: 'Kafe Ura', email: 'kafeura@example.test', late: false },
+    { name: 'Kopshti i Fëmijëve Lulet', email: 'administrata@kopshti-lulet.test', late: false },
+    { name: 'Shkolla Fillore Dielli', email: null, late: false },
+    { name: 'Pastiçeri Ëmbëlsira', email: 'emb@example.test', late: true },
+  ];
+  const cust = [];
+  for (const [i, c] of customers.entries()) {
+    cust.push({ ...c, id: await b.partner({ name: c.name, isCustomer: true, nui: `81030000${i + 1}`, email: c.email, phone: `+383 44 100 ${200 + i}`, address: 'Prishtinë' }) });
+  }
+
+  // Artikujt dhe magazinat
+  const item: Record<string, { id: string } & (typeof ITEMS)[number]> = {};
+  for (const it of ITEMS) {
+    const r = await api.post(b.p('/inventory/items'), { code: it.code, barcode: it.barcode, name: it.name, unit: it.unit, vatRate: it.vat, salePrice: money(it.sale) });
+    item[it.code] = { ...it, id: r.id };
+  }
+  const main = (await api.get(b.p('/inventory/warehouses')))[0].id as string;
+  const shop = (await api.post(b.p('/inventory/warehouses'), { name: 'Dyqani në qendër' })).id as string;
+  const stock: Record<string, Record<string, number>> = { [main]: {}, [shop]: {} };
+  for (const it of ITEMS) {
+    stock[main][it.code] = 0;
+    stock[shop][it.code] = 0;
+  }
+
+  // Gjendja fillestare më 1 janar: banka, arka, kapitali dhe faturat e hapura nga viti i kaluar
+  await api.put(b.p('/opening'), {
+    date: `${Y}-01-01`,
+    lines: [
+      { accountId: b.acc['1110'], debit: '24500' },
+      { accountId: b.acc['1100'], debit: '650' },
+      { accountId: b.acc['3100'], credit: '20000' },
+      { accountId: b.acc['3200'], credit: money(24500 + 650 + 1416 - 20000 - 944) },
+    ],
+    invoices: [
+      { kind: 'sales', partnerId: cust[0].id, number: `${Y - 1}-0418`, issueDate: `${Y - 1}-12-18`, dueDate: `${Y}-01-17`, amount: '1416' },
+      { kind: 'purchase', partnerId: sup.food, number: 'AD-9921', issueDate: `${Y - 1}-12-22`, dueDate: `${Y}-01-21`, amount: '944' },
+    ],
+  });
+  await api.post(b.p('/opening/post'));
+  b.cashBal = 650;
+  const openInv: J[] = await api.get(b.p('/invoices'));
+  for (const inv of openInv.filter((i) => i.opening)) {
+    const date = inv.kind === 'sales' ? `${Y}-01-15` : `${Y}-01-20`;
+    b.payInvoiceByBank(inv, date, Number(inv.total), inv.partnerName ?? '', inv.kind === 'sales');
+  }
+
+  const unpaidPurchases: { inv: J; party: string }[] = [];
+  for (const m of months) {
+    const season = 0.85 + 0.3 * Math.sin(((m - 3) / 12) * 2 * Math.PI) + between(-0.05, 0.05);
+
+    // Qiraja, energjia, telefonia
+    const rentDate = day(m, 1);
+    if (rentDate) {
+      const inv = await b.invoice({ kind: 'purchase', partnerId: sup.rent, number: `QL-${Y}-${pad(m)}`, issueDate: rentDate, dueDate: day(m, 5) ?? rentDate, lines: [{ description: `Qiraja e lokalit ${pad(m)}/${Y}`, accountId: b.acc['5300'], quantity: 1, unitPrice: 600, vatRate: 0 }] });
+      b.payInvoiceByBank(inv, addDays(rentDate, 3), inv.total, 'Qendra Tregtare Lakrishte', false);
+    }
+    const powerDate = day(m, 10);
+    if (powerDate) {
+      const kwh = r2((m <= 2 || m >= 11 ? 260 : 190) * between(0.9, 1.1));
+      const inv = await b.invoice({ kind: 'purchase', partnerId: sup.power, number: `FE-${m}${int(1000, 9999)}`, issueDate: powerDate, dueDate: addDays(powerDate, 15), lines: [{ description: 'Energjia elektrike', accountId: b.acc['5400'], quantity: 1, unitPrice: kwh, vatRate: 8 }] });
+      b.payInvoiceByBank(inv, addDays(powerDate, int(8, 14)), inv.total, 'Furnizimi me Energji Sh.a.', false);
+    }
+    const phoneDate = day(m, 12);
+    if (phoneDate) {
+      const inv = await b.invoice({ kind: 'purchase', partnerId: sup.phone, number: `RT-${Y}${pad(m)}-77`, issueDate: phoneDate, dueDate: addDays(phoneDate, 10), lines: [{ description: 'Interneti dhe telefonia', accountId: b.acc['5900'], quantity: 1, unitPrice: 39.9, vatRate: 18 }] });
+      b.payInvoiceByBank(inv, addDays(phoneDate, 9), inv.total, 'Rrjeti Telefonik Sh.a.', false);
+    }
+
+    // Blerja e mallrave
+    const buy = async (supplier: string, party: string, codes: string[], d: number, prefix: string, terms: number) => {
+      const date = day(m, d);
+      if (!date) return;
+      const lines = codes.map((c) => {
+        const it = item[c];
+        const qty = Math.max(1, Math.round(it.monthly * 3 * season * between(0.9, 1.15)));
+        stock[main][c] += qty;
+        return { description: it.name, accountId: b.acc['1300'], itemId: it.id, quantity: qty, unitPrice: r4(it.cost * between(0.97, 1.04)), vatRate: it.vat };
+      });
+      const inv = await b.invoice({ kind: 'purchase', partnerId: supplier, number: `${prefix}-${Y}${pad(m)}${int(10, 99)}`, issueDate: date, dueDate: addDays(date, terms), warehouseId: main, lines });
+      const payDate = addDays(date, terms + int(-3, 2));
+      if (payDate <= addDays(TODAY, -1)) b.payInvoiceByBank(inv, payDate, inv.total, party, false);
+      else unpaidPurchases.push({ inv, party });
+    };
+    await buy(sup.food, 'Agro-Distribucioni Sh.p.k.', FOOD, 2, 'AD', 30);
+    await buy(sup.drinks, 'Pije Freskuese Sh.p.k.', DRINKS, 3, 'PF', 15);
+    if (m % 2 === 1) await buy(sup.clean, 'Higjiena Plus Sh.p.k.', ['D001'], 4, 'HP', 20);
+
+    // Transferim në dyqan dhe mall i skaduar
+    const trDate = day(m, 6);
+    if (trDate) {
+      const lines = ['U001', 'C001', 'L001', 'K002'].map((c) => {
+        const q = Math.floor(stock[main][c] * 0.12);
+        stock[main][c] -= q;
+        stock[shop][c] += q;
+        return { itemId: item[c].id, quantity: q };
+      }).filter((l) => l.quantity > 0);
+      await api.post(b.p('/inventory/documents'), { kind: 'transfer', date: trDate, warehouseId: main, toWarehouseId: shop, description: 'Furnizimi i dyqanit në qendër', lines });
+    }
+    const exDate = day(m, 25);
+    if (exDate && stock[shop].L001 >= 4) {
+      const q = int(2, 4);
+      stock[shop].L001 -= q;
+      await api.post(b.p('/inventory/documents'), { kind: 'issue', date: exDate, warehouseId: shop, description: 'Lëng me afat të skaduar', counterpartAccountId: b.acc['5900'], lines: [{ itemId: item.L001.id, quantity: q }] });
+    }
+
+    // Shitjet me faturë
+    const count = int(10, 14);
+    for (let k = 0; k < count; k++) {
+      const date = day(m, 5 + Math.floor((k * 22) / count) + int(0, 2));
+      if (!date) break;
+      const c = pick(cust);
+      const codes = [...ITEMS].sort(() => rand() - 0.5).slice(0, int(2, 4)).map((i) => i.code);
+      const lines = codes.map((code) => {
+        const it = item[code];
+        const qty = Math.min(Math.floor(stock[main][code]), Math.floor((stock[main][code] * 0.88) / (count - k) * between(0.6, 1.3)));
+        if (qty < 1) return null;
+        stock[main][code] -= qty;
+        return { description: it.name, accountId: b.acc['4100'], itemId: it.id, quantity: qty, unitPrice: r4((it.sale / (1 + it.vat / 100)) * between(0.97, 1.0)), vatRate: it.vat };
+      }).filter(Boolean);
+      if (!lines.length) continue;
+      const inv = await b.invoice({ kind: 'sales', partnerId: c.id, issueDate: date, dueDate: addDays(date, 15), warehouseId: main, lines });
+      const plan = salesPaymentPlan(inv, c.late);
+      if (!plan || plan.date > TODAY) continue;
+      if (plan.how === 'cash') await b.cash({ kind: 'receipt', date: plan.date, description: `Pagesë në dorë, fatura ${inv.number}`, allocations: [{ invoiceId: inv.id, amount: money(plan.amount) }] });
+      else b.payInvoiceByBank(inv, plan.date, plan.amount, c.name, true);
+    }
+
+    // Shpenzime të vogla nga arka
+    const cashDate = day(m, 18);
+    if (cashDate) await b.cash({ kind: 'payment', date: cashDate, person: 'Arben Hoxha', description: 'Material pastrimi dhe zyre', lines: [{ accountId: b.acc['5900'], amount: money(between(18, 45)) }] });
+    b.deposit(day(m, 27));
+  }
+
+  // Import nga Italia: makinë kafeje (pajisje), me deklaratë doganore
+  const impDate = day(5, 14);
+  if (impDate) {
+    const inv = await b.invoice({ kind: 'purchase', partnerId: sup.abroad, number: 'MCA-2026-311', issueDate: impDate, dueDate: addDays(impDate, 30), lines: [{ description: 'Makinë kafeje profesionale me dy grupe', accountId: b.acc['1600'], quantity: 1, unitPrice: 3200, vatRate: 0 }] });
+    const duty = 320;
+    const vat = r2((3200 + duty) * 0.18);
+    const dudDate = addDays(impDate, 3);
+    await api.post(b.p('/customs'), { number: `DUD-${Y}-${int(10000, 99999)}`, date: dudDate, purchaseInvoiceId: inv.id, customsValue: '3200', duty: money(duty), excise: '0', vatBase18: money(3200 + duty), vat18: money(vat), vatBase8: '0', vat8: '0', costAccountId: b.acc['1600'], creditAccountId: b.acc['2150'] });
+    b.tx({ date: addDays(dudDate, 1), text: 'Dogana dhe TVSH në import', party: 'Dogana e Kosovës', amount: -r2(duty + vat), match: { lines: [{ accountId: b.acc['2150'], amount: money(duty + vat) }] } });
+    b.payInvoiceByBank(inv, addDays(impDate, 28), 3200, 'Macchine Caffè Adriatica Srl', false);
+  }
+
+  // Numërimi i magazinës në fund të muajit të kaluar: pak mungesa
+  const countDate = day(CUR_MONTH - 1, 28);
+  if (countDate) {
+    const book: J[] = await api.get(b.p(`/inventory/items?warehouseId=${main}`));
+    const lines = book.filter((i) => ['C001', 'V001', 'U001'].includes(i.code)).map((i) => ({ itemId: i.id, counted: String(Math.max(0, Math.floor(Number(i.quantity)) - int(1, 6))) }));
+    await api.post(b.p('/inventory/documents'), { kind: 'count', date: countDate, warehouseId: main, description: 'Inventarizimi mujor', lines });
+  }
+
+  // Punonjësit dhe pagat
+  const staff = [
+    { firstName: 'Arben', lastName: 'Hoxha', position: 'Menaxher i dyqanit', gross: 850 },
+    { firstName: 'Drita', lastName: 'Berisha', position: 'Arkëtare', gross: 520 },
+    { firstName: 'Ilir', lastName: 'Krasniqi', position: 'Magazinier', gross: 480 },
+  ];
+  const emp = [];
+  for (const [i, s] of staff.entries()) {
+    const r = await api.post(b.p('/payroll/employees'), { firstName: s.firstName, lastName: s.lastName, position: s.position, personalNo: `11${String(i + 1).padStart(8, '0')}`, startDate: `${Y - 2}-03-01`, grossSalary: money(s.gross), iban: `XK0512120000000001${pad(i + 1)}` });
+    emp.push({ id: r.id, gross: s.gross });
+  }
+  await b.payroll(emp, CUR_MONTH - 1);
+  await b.payVat();
+  b.bankFees();
+  // Dy lëvizje pa përputhur, që të shihen te detyrat
+  b.tx({ date: day(CUR_MONTH, 2) ?? TODAY, text: 'Pagesë pa referencë', party: 'Klient i panjohur', amount: 250 });
+  b.tx({ date: day(CUR_MONTH, 3) ?? TODAY, text: 'Komision për transfertë ndërkombëtare', party: '', amount: -12 });
+  await b.importBank();
+
+  // Fiskalizimi: pajisja dhe kuponët e sotëm (mjedisi i simulimit)
+  const device = (await api.post(b.p('/fiscal/devices'), { name: 'Arka 1', branchId: 1, posId: 1, location: 'Prishtinë', cashRegisterId: b.cashId, revenueAccountId: b.acc['4100'] })).id;
+  const book: J[] = await api.get(b.p(`/inventory/items?warehouseId=${main}`));
+  const qty = Object.fromEntries(book.map((i) => [i.code, Number(i.quantity)]));
+  let coupons = 0;
+  for (let k = 0; k < 14; k++) {
+    const its = [...ITEMS].sort(() => rand() - 0.5).slice(0, int(1, 4)).map((it) => {
+      const q = int(1, 3);
+      if (qty[it.code] < q) return null;
+      qty[it.code] -= q;
+      return { name: it.name, unit: it.unit, itemId: item[it.code].id, quantity: String(q), unitPrice: money(it.sale), tax: String(it.vat) };
+    }).filter(Boolean) as J[];
+    if (!its.length) continue;
+    const total = money(its.reduce((s, i) => s + Number(i.quantity) * Number(i.unitPrice), 0));
+    await api.post(b.p('/fiscal/coupons'), { deviceId: device, items: its, payments: [{ kind: rand() < 0.7 ? 'cash' : 'card', amount: total }] });
+    coupons++;
+  }
+
+  // Drafte që presin
+  await b.invoice({ kind: 'sales', partnerId: cust[2].id, issueDate: TODAY, dueDate: addDays(TODAY, 15), warehouseId: main, lines: [{ description: item.K001.name, accountId: b.acc['4100'], itemId: item.K001.id, quantity: 2, unitPrice: 11.5, vatRate: 18 }] }, false);
+  await b.invoice({ kind: 'purchase', partnerId: sup.clean, number: `HP-${Y}-DRAFT`, issueDate: TODAY, lines: [{ description: 'Qese plastike', accountId: b.acc['5900'], quantity: 500, unitPrice: 0.04, vatRate: 18 }] }, false);
+
+  await api.put(b.p('/reminders/settings'), { enabled: true, steps: [3, 15, 30], replyTo: 'financa@market-dardania.test', message: '' });
+  const rem = await api.post(b.p('/reminders/run'), { date: TODAY });
+  await b.closePeriods(CUR_MONTH - 2);
+  return { b, coupons, reminders: rem };
+}
+
+// ---------- 2. Studio Arkitekture Bardhi: shërbime, TVSH, pa inventar ----------
+
+async function studio(api: Api, firmId: string) {
+  const b = new Biz(api, (await api.post('/businesses', { firmId, name: 'Studio Arkitekture Bardhi', categoryKey: 'services', vatRegistered: true, nui: '810654321', vatNumber: '330654321', address: 'Rr. UÇK 44', municipality: 'Prishtinë' })).id, 'Studio Arkitekture Bardhi');
+  await b.load();
+  b.bankId = (await api.post(b.p('/bank/accounts'), { name: 'Llogaria e biznesit', iban: 'XK051301001234567891' })).id;
+  b.cashId = (await api.post(b.p('/cash/registers'), { name: 'Arka e zyrës' })).id;
+  await api.put(b.p('/opening'), { date: `${Y}-01-01`, lines: [{ accountId: b.acc['1110'], debit: '9200' }, { accountId: b.acc['1100'], debit: '300' }, { accountId: b.acc['1600'], debit: '4800' }, { accountId: b.acc['3100'], credit: '5000' }, { accountId: b.acc['3200'], credit: '9300' }] });
+  await api.post(b.p('/opening/post'));
+  b.cashBal = 300;
+
+  const clients = [
+    { name: 'Ndërtimi Kosova Sh.p.k.', email: 'zyra@ndertimi-kosova.test', late: false, size: 1 },
+    { name: 'Komuna e Demo-s', email: 'prokurimi@komuna-demo.test', late: true, size: 1.4 },
+    { name: 'Rezidenca Arbëria', email: 'info@rezidenca-arberia.test', late: false, size: 0.8 },
+    { name: 'Agim Gashi', email: 'agim.gashi@example.test', late: false, size: 0.4 },
+  ];
+  const cl = [];
+  for (const [i, c] of clients.entries()) cl.push({ ...c, id: await b.partner({ name: c.name, nui: i < 3 ? `81040000${i + 1}` : null, email: c.email }) });
+  const landlord = await b.partner({ name: 'Pronat Bardhi', isCustomer: false, isSupplier: true });
+  const software = await b.partner({ name: 'Licenca CAD Sh.p.k.', isCustomer: false, isSupplier: true, nui: '810500001' });
+  const print = await b.partner({ name: 'Shtypshkronja Vizioni', isCustomer: false, isSupplier: true, nui: '810500002' });
+  const services = ['Projekt ideor', 'Projekt zbatues', 'Mbikëqyrje punimesh', 'Leje ndërtimi: dokumentacioni', 'Vizualizime 3D'];
+
+  for (const m of months) {
+    const rd = day(m, 1);
+    if (rd) {
+      const inv = await b.invoice({ kind: 'purchase', partnerId: landlord, number: `QB-${pad(m)}`, issueDate: rd, dueDate: day(m, 5) ?? rd, lines: [{ description: 'Qiraja e zyrës', accountId: b.acc['5300'], quantity: 1, unitPrice: 450, vatRate: 0 }] });
+      b.payInvoiceByBank(inv, addDays(rd, 2), inv.total, 'Pronat Bardhi', false);
+    }
+    const sd = day(m, 7);
+    if (sd) {
+      const inv = await b.invoice({ kind: 'purchase', partnerId: software, number: `LC-${Y}-${pad(m)}`, issueDate: sd, dueDate: addDays(sd, 10), lines: [{ description: 'Abonimi në programin CAD (3 licenca)', accountId: b.acc['5900'], quantity: 3, unitPrice: 59, vatRate: 18 }] });
+      b.payInvoiceByBank(inv, addDays(sd, 6), inv.total, 'Licenca CAD Sh.p.k.', false);
+    }
+    if (m % 3 === 0 && day(m, 16)) {
+      const d = day(m, 16)!;
+      const inv = await b.invoice({ kind: 'purchase', partnerId: print, number: `SV-${int(100, 999)}`, issueDate: d, dueDate: addDays(d, 20), lines: [{ description: 'Printim planesh A0', accountId: b.acc['5900'], quantity: int(20, 60), unitPrice: 3.5, vatRate: 18 }] });
+      if (addDays(d, 18) < TODAY) b.payInvoiceByBank(inv, addDays(d, 18), inv.total, 'Shtypshkronja Vizioni', false);
+    }
+    const count = int(3, 5);
+    for (let k = 0; k < count; k++) {
+      const date = day(m, int(8, 27));
+      if (!date) continue;
+      const c = pick(cl);
+      const inv = await b.invoice({ kind: 'sales', partnerId: c.id, issueDate: date, dueDate: addDays(date, 30), lines: [{ description: pick(services), accountId: b.acc['4200'], quantity: 1, unitPrice: r2(between(600, 3200) * c.size), vatRate: 18 }] });
+      const plan = salesPaymentPlan(inv, c.late);
+      if (!plan || plan.date > TODAY) continue;
+      if (plan.how === 'cash') await b.cash({ kind: 'receipt', date: plan.date, description: `Pagesë në dorë, fatura ${inv.number}`, allocations: [{ invoiceId: inv.id, amount: money(plan.amount) }] });
+      else b.payInvoiceByBank(inv, plan.date, plan.amount, c.name, true);
+    }
+    b.deposit(day(m, 28), 500);
+  }
+  const staff = [
+    { firstName: 'Blerta', lastName: 'Bardhi', position: 'Arkitekte kryesore', gross: 1400 },
+    { firstName: 'Faton', lastName: 'Morina', position: 'Arkitekt', gross: 900 },
+    { firstName: 'Teuta', lastName: 'Rexhepi', position: 'Asistente administrative', gross: 550 },
+  ];
+  const emp = [];
+  for (const [i, s] of staff.entries()) {
+    const r = await api.post(b.p('/payroll/employees'), { firstName: s.firstName, lastName: s.lastName, position: s.position, personalNo: `12${String(i + 1).padStart(8, '0')}`, startDate: `${Y - 3}-09-01`, grossSalary: money(s.gross), iban: `XK0513010000000002${pad(i + 1)}` });
+    emp.push({ id: r.id, gross: s.gross });
+  }
+  await b.payroll(emp, CUR_MONTH - 1);
+  await b.payVat();
+  b.bankFees();
+  await b.importBank();
+  await api.put(b.p('/reminders/settings'), { enabled: true, steps: [5, 20, 45], replyTo: 'financa@studio-bardhi.test', message: '' });
+  const rem = await api.post(b.p('/reminders/run'), { date: TODAY });
+  await b.closePeriods(CUR_MONTH - 2);
+  return { b, reminders: rem };
+}
+
+// ---------- 3. Berberi Ardi: biznes individual, pa TVSH, vetëm arkë ----------
+
+async function barber(api: Api, firmId: string) {
+  const b = new Biz(api, (await api.post('/businesses', { firmId, name: 'Berberi Ardi', categoryKey: 'individual', vatRegistered: false, nui: '810777888', address: 'Rr. Fehmi Agani 3', municipality: 'Prizren' })).id, 'Berberi Ardi');
+  await b.load();
+  b.cashId = (await api.post(b.p('/cash/registers'), { name: 'Arka' })).id;
+  await api.put(b.p('/opening'), { date: `${Y}-01-01`, lines: [{ accountId: b.acc['1100'], debit: '400' }, { accountId: b.acc['3100'], credit: '400' }] });
+  await api.post(b.p('/opening/post'));
+  b.cashBal = 400;
+  const hotel = await b.partner({ name: 'Hotel Prizreni', nui: '810600001', email: 'recepsioni@hotel-prizreni.test' });
+  const supplier = await b.partner({ name: 'Kozmetika Shpk', isCustomer: false, isSupplier: true, nui: '810600002' });
+  for (const m of months) {
+    const d1 = day(m, 3);
+    if (!d1) break;
+    await b.cash({ kind: 'receipt', date: d1, description: `Të hyrat në para të gatshme, java 1 (${pad(m)})`, lines: [{ accountId: b.acc['4200'], amount: money(between(380, 620)) }] });
+    const buy = await b.invoice({ kind: 'purchase', partnerId: supplier, number: `KZ-${pad(m)}${int(10, 99)}`, issueDate: d1, lines: [{ description: 'Produkte për flokë', accountId: b.acc['5900'], quantity: 1, unitPrice: r2(between(90, 160)), vatRate: 0 }] });
+    await b.cash({ kind: 'payment', date: d1, description: 'Pagesë për Kozmetika Shpk', allocations: [{ invoiceId: buy.id, amount: money(buy.total) }] });
+    const d2 = day(m, 15);
+    if (d2) {
+      await b.cash({ kind: 'receipt', date: d2, description: `Të hyrat në para të gatshme, java 3 (${pad(m)})`, lines: [{ accountId: b.acc['4200'], amount: money(between(420, 700)) }] });
+      await b.cash({ kind: 'payment', date: d2, person: 'Pronari', description: 'Qiraja e lokalit', lines: [{ accountId: b.acc['5300'], amount: '200.00' }] });
+    }
+    const d4 = day(m, 28);
+    const draw = Math.floor((b.cashBal - 250) / 50) * 50;
+    if (d4 && draw > 0) await b.cash({ kind: 'payment', date: d4, person: 'Ardi Kelmendi', description: 'Tërheqje e pronarit për nevoja personale', lines: [{ accountId: b.acc['3100'], amount: money(draw) }] });
+    const d3 = day(m, 20);
+    if (d3 && m % 2 === 0) {
+      const inv = await b.invoice({ kind: 'sales', partnerId: hotel, issueDate: d3, dueDate: addDays(d3, 10), lines: [{ description: 'Shërbime për mysafirët e hotelit', accountId: b.acc['4200'], quantity: int(8, 20), unitPrice: 8, vatRate: 0 }] });
+      if (addDays(d3, 9) <= TODAY && m < CUR_MONTH - 2) await b.cash({ kind: 'receipt', date: addDays(d3, 9), description: `Pagesa e faturës ${inv.number}`, allocations: [{ invoiceId: inv.id, amount: money(inv.total) }] });
+    }
+  }
+  return { b };
+}
+
+// ---------- Nisja ----------
+
+async function main() {
+  const app = await createApp({ logger: ['error', 'warn'] });
+  await app.listen(0, '127.0.0.1');
+  const port = (app.getHttpServer().address() as AddressInfo).port;
+  const api = new Api(`http://127.0.0.1:${port}`);
+  try {
+    let firmId: string;
+    try {
+      firmId = (await api.post('/auth/register', { firmName: 'Zyra e Kontabilitetit Demo', fullName: 'Arta Krasniqi', email: EMAIL, password: PASSWORD })).firmId;
+    } catch (e) {
+      console.log(`\nPërdoruesi ${EMAIL} ekziston tashmë: të dhënat demo janë krijuar më parë.`);
+      console.log('Për t’i krijuar sërish me një përdorues tjetër: DEMO_EMAIL=demo2@kontabilist.test pnpm db:seed\n');
+      console.log(`(${(e as Error).message})`);
+      return;
+    }
+    console.log(`Të dhënat demo deri më ${TODAY}…`);
+    const t0 = Date.now();
+    const m = await market(api, firmId);
+    console.log(`  ✓ ${m.b.name}: ${m.b.stats.sales} fatura shitjeje, ${m.b.stats.purchases} blerjeje, ${m.b.stats.bankTx} lëvizje bankare, ${m.b.stats.cashDocs} mandate arke, ${m.coupons} kuponë fiskalë, ${m.reminders?.sent ?? m.reminders?.emails?.length ?? 0} kujtesa`);
+    const s = await studio(api, firmId);
+    console.log(`  ✓ ${s.b.name}: ${s.b.stats.sales} fatura shitjeje, ${s.b.stats.purchases} blerjeje, ${s.b.stats.bankTx} lëvizje bankare`);
+    const r = await barber(api, firmId);
+    console.log(`  ✓ ${r.b.name}: ${r.b.stats.sales} fatura shitjeje, ${r.b.stats.purchases} blerjeje, ${r.b.stats.cashDocs} mandate arke`);
+    console.log(`\nGati për ${Math.round((Date.now() - t0) / 1000)} s. Hyr në http://localhost:3000 me:\n  email:      ${EMAIL}\n  fjalëkalimi: ${PASSWORD}\n`);
+  } finally {
+    await app.close();
+  }
+}
+
+main().catch((e) => {
+  console.error('\nGabim gjatë krijimit të të dhënave demo:\n', e instanceof Error ? e.message : e);
+  process.exit(1);
+});
