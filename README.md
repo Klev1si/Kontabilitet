@@ -26,6 +26,7 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Arka: mandatet e arkëtimit dhe të pagesës, pagesa e faturave me para në dorë, libri i arkës
 - Fiskalizimi (ATK): pajisjet POS, kuponët fiskalë me QR, dërgimi te ATK, anulimi, raporti ditor
 - Pagat: punonjësit, listëpagesa mujore me pension dhe tatim në paga, fletëpagesat, deklarata mujore (CSV)
+- Paneli: afatet (TVSH, pagat), detyrat në pritje, shifrat e muajit dhe vitit, grafiku 12-mujor, borxhet; paneli i zyrës për të gjitha bizneset
 - Inventari: artikujt, magazinat, kosto mesatare, hyrje/dalje/transferim/inventarizim, lidhja me faturat dhe kuponët
 
 ### Faturat dhe libri kryesor
@@ -168,6 +169,22 @@ Rregullat kryesore zbatohen edhe nga baza, jo vetëm nga kodi:
 debi = kredi, regjistrimi i postuar nuk ndryshohet, periudha e mbyllur nuk pranon postime,
 dhe një biznes nuk sheh asnjëherë të dhënat e një tjetri.
 
+### Paneli
+
+**Paneli** është faqja e parë e biznesit; në faqen kryesore çdo biznes ka afatin e radhës, borxhet e vonuara dhe detyrat.
+Secili përdorues sheh vetëm pjesët që i lejon roli (p.sh. llogaritësi i pagave vetëm afatin e pagave).
+
+- **Afatet** e muajit të kaluar: deklarata e TVSH-së më 20 (me shumën për pagesë ose tepricën nga librat), pagat dhe
+  kontributet më 15 (kryer kur listëpagesa është postuar; shfaqet vetëm kur ka punonjës në atë muaj).
+- **Për t'u kryer**: kuponë fiskalë në pritje ose të refuzuar, lëvizje bankare pa përputhje, fatura dhe regjistrime në draft,
+  muaji i kaluar i pambyllur (pas datës 20) dhe viti i kaluar i pambyllur.
+- **Shifrat**: të hyrat dhe shpenzimet e muajit (me muajin e kaluar) dhe rezultati i vitit nga libri kryesor, pa mbylljen
+  e vitit; paraja në bankë dhe arkë; shitjet me kupon sot (kur ka pajisje fiskale).
+- **Grafiku** i 12 muajve të fundit (me tabelë si alternativë) dhe **borxhet**: të hapura, me afat të kaluar, me afat
+  brenda 7 ditëve, dhe 5 faturat më të vonuara.
+
+Ende jo: njoftimet me email, afatet e tatimit në fitim dhe të tatimit në burim, shënimi i deklaratës si e dorëzuar.
+
 ## Struktura
 
 ```
@@ -287,7 +304,8 @@ gjendjen fillestare (balancimi, faturat fillestare dhe numërimi, rihapja, pages
 anulimi, libri i shitjeve, raporti ditor, rregullat e bazës, lejet) dhe pagat (shkallët e tatimit, punëdhënësi sekondar,
 regjistrimi kontabël, një listëpagesë për muaj, anulimi në muaj të mbyllur, deklarata CSV, rregullat e bazës, rolet) dhe inventarin
 (kosto mesatare, blerja dhe shitja me faturë e kupon, stoku jo negativ edhe për data të vjetra, transferimi, inventarizimi,
-anulimet, gjendja e barazuar me 13xx, rregullat e bazës, lejet).
+anulimet, gjendja e barazuar me 13xx, rregullat e bazës, lejet) dhe panelin (shifrat mujore dhe vjetore, borxhet e vonuara,
+afatet e TVSH-së dhe pagave, detyrat, paneli i zyrës, pjesët sipas rolit).
 
 ## Shënime
 

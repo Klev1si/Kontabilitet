@@ -5,6 +5,8 @@ import { BankService } from './bank/bank.service';
 import { CashController } from './cash/cash.controller';
 import { CashService } from './cash/cash.service';
 import { BusinessGuard } from './businesses/business-access';
+import { DashboardController } from './dashboard/dashboard.controller';
+import { DashboardService } from './dashboard/dashboard.service';
 import { BusinessesController } from './businesses/businesses.controller';
 import { CustomsController } from './customs/customs.controller';
 import { CustomsService } from './customs/customs.service';
@@ -31,7 +33,7 @@ import { VatService } from './vat/vat.service';
 
 @Module({
   imports: [DbModule, AuthModule],
-  controllers: [BusinessesController, LedgerController, InvoicesController, CustomsController, BankController, VatController, OpeningController, CashController, ReportsController, YearsController, FiscalController, PayrollController, InventoryController],
-  providers: [LedgerService, InvoicesService, CustomsService, BankService, VatService, OpeningService, CashService, ReportsService, YearsService, FiscalService, AtkClient, PayrollService, InventoryService, BusinessGuard],
+  controllers: [BusinessesController, LedgerController, InvoicesController, CustomsController, BankController, VatController, OpeningController, CashController, ReportsController, YearsController, FiscalController, PayrollController, InventoryController, DashboardController],
+  providers: [LedgerService, InvoicesService, CustomsService, BankService, VatService, OpeningService, CashService, ReportsService, YearsService, FiscalService, AtkClient, PayrollService, InventoryService, DashboardService, BusinessGuard],
 })
 export class AppModule {}

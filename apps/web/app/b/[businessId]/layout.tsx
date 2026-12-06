@@ -9,6 +9,7 @@ import { BusinessCtx } from '@/components/business-context';
 
 
 const NAV = [
+  { href: '', label: 'Paneli' },
   { href: 'sales', label: 'Shitjet' },
   { href: 'purchases', label: 'Blerjet' },
   { href: 'imports', label: 'Importi' },
@@ -41,10 +42,11 @@ export default function BusinessLayout({ children }: { children: React.ReactNode
       <TopBar>
         <span className="font-medium text-slate-800">{business?.name ?? '…'}</span>
         {NAV.map((n) => {
-          const href = `/b/${businessId}/${n.href}`;
-          const active = pathname.startsWith(href) || (n.href === 'reports' && pathname.endsWith('/trial-balance'));
+          const href = n.href ? `/b/${businessId}/${n.href}` : `/b/${businessId}`;
+          const active = n.href ? pathname.startsWith(href) : pathname === href;
+          const activeOr = active || (n.href === 'reports' && pathname.endsWith('/trial-balance'));
           return (
-            <Link key={n.href} href={href} className={active ? 'font-medium text-blue-700' : 'text-slate-600 hover:text-slate-900'}>
+            <Link key={n.href} href={href} className={activeOr ? 'font-medium text-blue-700' : 'text-slate-600 hover:text-slate-900'}>
               {n.label}
             </Link>
           );
