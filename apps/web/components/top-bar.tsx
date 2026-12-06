@@ -7,7 +7,13 @@ import { api, type Me } from '@/lib/api';
 export function TopBar({ me, title, children }: { me?: Me; title?: React.ReactNode; children?: React.ReactNode }) {
   const router = useRouter();
   async function logout() {
+    // Shitjet pa lidhje nuk fshihen (janë shitje të vërteta): mbeten këtu derisa dikush me leje të hapë arkën
+    const waiting = Object.keys(localStorage).filter((k) => k.startsWith('kontabilist.offline-sales.'))
+      .reduce((n, k) => n + (JSON.parse(localStorage.getItem(k) ?? '[]') as unknown[]).length, 0);
+    if (waiting > 0 && !confirm(`${waiting} shitje pa lidhje ende nuk janë dërguar. Mbeten në këtë shfletues dhe dërgohen kur të hapet sërish arka. Të dilni?`)) return;
     await api('/auth/logout', { method: 'POST' });
+    // Kopjet e të dhënave për arkën pa lidhje i përkasin këtij përdoruesi
+    if ('caches' in window) await caches.delete('kontabilist-data').catch(() => undefined);
     router.push('/login');
   }
   return (

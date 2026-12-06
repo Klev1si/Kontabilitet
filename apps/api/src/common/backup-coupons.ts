@@ -33,3 +33,9 @@ export function nextFree(firstNo: number, lastNo: number, used: number[]) {
   for (let n = firstNo; n <= lastNo; n++) if (!set.has(n)) return n;
   return null;
 }
+
+/**
+ * Arka pa lidhje: sa orë pas shitjes pritet të dërgohet kuponi te sistemi. Shitjet më të vjetra pranohen,
+ * por shënohen "me vonesë". E njëjta pasiguri si më sipër: nuk është verifikuar me tekstin zyrtar.
+ */
+export const OFFLINE_MAX_HOURS = 48;

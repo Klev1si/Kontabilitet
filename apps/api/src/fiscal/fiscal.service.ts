@@ -58,6 +58,8 @@ export const CouponSchema = z.object({
     /** Zbritja në rresht, në përqindje (0 deri nën 100) */
     discountPercent: decimalString(2).refine((v) => Number(v) < 100, 'Zbritja duhet të jetë nën 100%').optional(),
   })).min(1, 'Kuponi duhet të ketë të paktën një artikull').max(300),
+  /** ID e shitjes nga arka: i njëjti ID nuk lëshon kupon të dytë (kthehet i pari) */
+  clientId: z.uuid().optional(),
   payments: z.array(z.object({ kind: z.enum(PAYMENT_KINDS), amount: decimalString(2) })).min(1).max(6),
 });
 export type CouponInput = z.infer<typeof CouponSchema>;
@@ -226,9 +228,17 @@ export class FiscalService {
    * pastaj, jashtë transaksionit, e dërgon te ATK bashkë me kuponët e mëparshëm të padërguar.
    */
   async issue(ctx: BusinessContext, input: CouponInput) {
-    const id = await this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => this.issueSaleTx(tx, ctx, input));
+    const id = await this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) =>
+      (input.clientId && await this.byClientId(tx, input.clientId)) || this.issueSaleTx(tx, ctx, input));
     await this.sendPendingSafe(ctx);
     return this.get(ctx, id);
+  }
+
+  /** Kuponi i lëshuar më parë me këtë ID shitjeje (dërgimi i përsëritur nga arka). */
+  async byClientId(tx: Tx, clientId: string) {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('fiscal_client:' || ${clientId}))`);
+    const [c] = await tx.select({ id: fiscalCoupons.id }).from(fiscalCoupons).where(eq(fiscalCoupons.clientId, clientId));
+    return c?.id ?? null;
   }
 
   /**
@@ -255,7 +265,7 @@ export class FiscalService {
     const payments = input.payments.map((p) => ({ kind: p.kind, amountCents: toUnits(p.amount, 2) })).filter((p) => p.amountCents > 0n);
     const paid = payments.reduce((s, p) => s + p.amountCents, 0n);
     if (paid !== total) throw new BadRequestException(`Pagesat (${cents(paid)}) duhet të jenë sa totali i kuponit (${cents(total)}); kusurin e llogarit arka`);
-    return this.createCoupon(tx, ctx, device, { type: 'sale', items, payments, reference: null, issuedAt });
+    return this.createCoupon(tx, ctx, device, { type: 'sale', items, payments, reference: null, issuedAt, clientId: input.clientId });
   }
 
   /** Anulimi: kupon i ri i llojit Cancel me të njëjtët artikuj dhe storno e regjistrimit të shitjes. */
@@ -406,7 +416,7 @@ export class FiscalService {
 
   private async createCoupon(
     tx: Tx, ctx: BusinessContext, device: Awaited<ReturnType<FiscalService['device']>>,
-    c: { type: 'sale' | 'cancel' | 'return'; items: CouponItemInput[]; payments: { kind: PaymentKind; amountCents: bigint }[]; reference: typeof fiscalCoupons.$inferSelect | null; issuedAt?: Date },
+    c: { type: 'sale' | 'cancel' | 'return'; items: CouponItemInput[]; payments: { kind: PaymentKind; amountCents: bigint }[]; reference: typeof fiscalCoupons.$inferSelect | null; issuedAt?: Date; clientId?: string },
   ) {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('fiscal_coupon:' || ${ctx.businessId}))`);
     if (!c.issuedAt) {
@@ -482,7 +492,7 @@ export class FiscalService {
       totalDiscount: cents(c.items.reduce((a, i) => a + (i.discountCents ?? 0n), 0n)),
       taxGroups: built.groups.map((g) => ({ tax: g.tax, letter: g.letter, rate: TAX_RATE[g.tax], gross: cents(g.gross), net: cents(g.net), vat: cents(g.vat) })),
       payments: c.payments.map((p) => ({ kind: p.kind, amount: cents(p.amountCents) })),
-      detailsB64: built.posBase64, signature, qrCode, journalEntryId: entryId, createdBy: ctx.userId,
+      detailsB64: built.posBase64, signature, qrCode, journalEntryId: entryId, clientId: c.clientId ?? null, createdBy: ctx.userId,
     }).returning({ id: fiscalCoupons.id });
     await tx.insert(fiscalCouponItems).values(c.items.map((i, k) => ({
       businessId: ctx.businessId, couponId: row.id, lineNo: k + 1, name: i.name, unit: i.unit, quantity: String(i.quantity),
@@ -608,6 +618,10 @@ export class FiscalService {
         referenceNo: sql<number | null>`(select r.coupon_no from fiscal_coupons r where r.id = ${fiscalCoupons.referenceId})`,
         cancelledBy: sql<number | null>`${cancels}`,
         returnedTotal: sql<string | null>`${returned}`,
+        /** Nga blloku rezervë (numri i letrës) ose nga arka pa lidhje */
+        source: sql<'backup' | 'offline' | null>`case
+          when exists (select 1 from fiscal_backup_coupons b where b.fiscal_coupon_id = ${fiscalCoupons.id}) then 'backup'
+          when exists (select 1 from fiscal_offline_sales o where o.fiscal_coupon_id = ${fiscalCoupons.id}) then 'offline' end`,
       })
         .from(fiscalCoupons).innerJoin(fiscalDevices, eq(fiscalDevices.id, fiscalCoupons.deviceId))
         .where(and(

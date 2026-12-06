@@ -34,6 +34,7 @@ export type CouponSummary = {
   id: string; couponNo: number; type: CouponType; environment: FiscalEnv; issuedAt: string; date: string; operator: string;
   deviceName: string; total: string; totalTax: string; payments: Payment[]; status: FiscalStatus; transactionNo: string | null;
   lastError: string | null; referenceNo: number | null; cancelledBy: number | null; returnedTotal: string | null;
+  source?: 'backup' | 'offline' | null;
 };
 
 export type Coupon = {

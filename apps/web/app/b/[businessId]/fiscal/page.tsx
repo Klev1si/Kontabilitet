@@ -10,7 +10,9 @@ import {
   ENV_LABEL, PAYMENT_LABEL, STATUS_CLASS, STATUS_LABEL, TAX_LABEL, kosovoTime, kosovoToday,
   type Coupon, type CouponSummary, type DailyReport, type FiscalDevice, type FiscalSettings, type PaymentKind,
 } from '@/lib/fiscal';
+import { OfflineQueue, ProvisionalReceipt, useOfflineShell } from './offline';
 import { Pos } from './pos';
+import { isConnectionError, type OfflineSale } from '@/lib/offline-pos';
 import { Setup } from './setup';
 
 const TABS = { pos: 'Arka fiskale', coupons: 'Kuponët', daily: 'Raporti ditor', setup: 'Pajisjet dhe cilësimet' } as const;
@@ -32,6 +34,8 @@ function Fiscal() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  const [provisional, setProvisional] = useState<OfflineSale>();
+  useOfflineShell();
 
   const activeDevices = devices.filter((d) => d.active && d.environment === settings?.environment);
   const tab: Tab = (q.tab as Tab) in TABS ? (q.tab as Tab) : activeDevices.length && can('fiscal.issue') ? 'pos' : settings ? 'coupons' : 'pos';
@@ -57,8 +61,11 @@ function Fiscal() {
     setPending(p.length);
   }, [businessId, date, q.status]);
 
-  useEffect(() => { loadSetup().catch((e) => setError(e.message)); }, [loadSetup]);
-  useEffect(() => { loadData().catch((e) => setError(e.message)); }, [loadData]);
+  // Pa lidhje: arka punon me kopjen e ruajtur; lista dhe raporti presin lidhjen pa shfaqur gabim
+  const quiet = (e: unknown) => { if (!isConnectionError(e)) setError((e as Error).message); };
+  useEffect(() => { loadSetup().catch(quiet); }, [loadSetup]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { loadData().catch(quiet); }, [loadData]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reload = useCallback(() => { loadData().catch(() => undefined); }, [loadData]);
 
   async function act(fn: () => Promise<string>) {
     setBusy(true);
@@ -117,6 +124,7 @@ function Fiscal() {
           {can('fiscal.issue') && <button className="btn-secondary py-1" disabled={busy} onClick={sendPending}>Dërgo tani</button>}
         </div>
       )}
+      <OfflineQueue businessId={businessId} canIssue={can('fiscal.issue')} onSynced={reload} />
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {notice && <p className="rounded-md bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
 
@@ -142,8 +150,10 @@ function Fiscal() {
       </div>
 
       {tab === 'pos' && settings && (
-        <Pos key={settings.environment} businessId={businessId} devices={activeDevices} vatRegistered={business?.vatRegistered ?? true}
-          onIssued={(c) => router.push(`/b/${businessId}/fiscal/${c.id}?new=1`)} />
+        provisional
+          ? <ProvisionalReceipt sale={provisional} businessName={business?.name} nui={business?.nui ?? null} onClose={() => setProvisional(undefined)} />
+          : <Pos key={settings.environment} businessId={businessId} devices={activeDevices} vatRegistered={business?.vatRegistered ?? true}
+              onIssued={(c) => router.push(`/b/${businessId}/fiscal/${c.id}?new=1`)} onQueued={setProvisional} />
       )}
 
       {tab === 'coupons' && (
@@ -157,6 +167,7 @@ function Fiscal() {
                 <tr key={c.id} className={c.cancelledBy ? 'text-slate-400' : ''}>
                   <td className="tabular-nums">
                     <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/fiscal/${c.id}`}>{c.couponNo}</Link>
+                    {c.source && <span className="ml-1 rounded bg-slate-100 px-1 text-xs text-slate-600" title={c.source === 'offline' ? 'Shitje pa lidhje, e dërguar më vonë me kohën e saj' : 'Nga blloku rezervë (kupon letre)'}>{c.source === 'offline' ? 'pa lidhje' : 'bllok'}</span>}
                     {c.type === 'cancel' && <span className="ml-1 rounded bg-red-100 px-1.5 text-xs text-red-800" title={`Anulon kuponin nr. ${c.referenceNo}`}>Anulim {c.referenceNo}</span>}
                     {c.type === 'return' && <span className="ml-1 rounded bg-amber-100 px-1.5 text-xs text-amber-900" title={`Kthim artikujsh nga kuponi nr. ${c.referenceNo}`}>Kthim {c.referenceNo}</span>}
                     {c.cancelledBy && <span className="ml-1 rounded bg-slate-200 px-1.5 text-xs text-slate-600">Anuluar</span>}

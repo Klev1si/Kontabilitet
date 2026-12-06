@@ -628,10 +628,13 @@ export const fiscalCoupons = pgTable('fiscal_coupons', {
   lastError: text('last_error'),
   sentAt: timestamp('sent_at', { withTimezone: true }),
   journalEntryId: uuid('journal_entry_id').notNull().references(() => journalEntries.id),
+  /** ID e shitjes nga arka (shfletuesi): i njëjti ID nuk lëshon dy kuponë, edhe kur përgjigjja humbet në rrugë */
+  clientId: uuid('client_id'),
   createdBy: uuid('created_by').notNull().references(() => users.id),
   createdAt: createdAt(),
 }, (t) => [
   uniqueIndex('fiscal_coupons_no_uq').on(t.businessId, t.environment, t.couponNo),
+  uniqueIndex('fiscal_coupons_client_uq').on(t.businessId, t.clientId),
   uniqueIndex('fiscal_coupons_cancel_uq').on(t.referenceId).where(sql`${t.type} = 'cancel'`),
   index('fiscal_coupons_reference_idx').on(t.referenceId),
   index('fiscal_coupons_list_idx').on(t.businessId, t.date),
@@ -1184,4 +1187,23 @@ export const fiscalBackupCoupons = pgTable('fiscal_backup_coupons', {
   index('fiscal_backup_coupons_outage_idx').on(t.outageId),
   check('fiscal_backup_coupons_status_ck', sql`(${t.status} = 'registered') = (${t.fiscalCouponId} is not null)
     and (${t.status} = 'void') = (${t.voidReason} is not null)`),
+]);
+
+/**
+ * Shitjet e arkës pa lidhje: shfletuesi i ruan kur serveri nuk arrihet dhe i dërgon më vonë.
+ * Kuponi fiskal krijohet në sinkronizim me kohën e shitjes; `client_id` i kuponit e bën dërgimin e përsëritur të padëmshëm.
+ */
+export const fiscalOfflineSales = pgTable('fiscal_offline_sales', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  deviceId: uuid('device_id').notNull().references(() => fiscalDevices.id),
+  /** Koha e shitjes sipas arkës */
+  soldAt: timestamp('sold_at', { withTimezone: true }).notNull(),
+  fiscalCouponId: uuid('fiscal_coupon_id').notNull().references(() => fiscalCoupons.id),
+  /** Dërguar pas afatit të lejuar pa lidhje */
+  late: boolean('late').notNull().default(false),
+  syncedBy: uuid('synced_by').notNull().references(() => users.id),
+  syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('fiscal_offline_sales_coupon_uq').on(t.fiscalCouponId),
 ]);

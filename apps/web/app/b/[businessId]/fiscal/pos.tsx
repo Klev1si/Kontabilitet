@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, eur } from '@/lib/api';
 import type { Item } from '@/lib/inventory';
 import { TAX_LABEL, type Coupon, type FiscalDevice, type PaymentKind, type TaxCode } from '@/lib/fiscal';
+import { enqueue, isConnectionError, newClientId, type OfflineSale } from '@/lib/offline-pos';
 
 type Line = { key: number; itemId?: string; code?: string; unit?: string; name: string; quantity: string; unitPrice: string; tax: TaxCode; discount: string };
 
@@ -30,8 +31,10 @@ const lineCents = (l: Line) => amounts(l)?.total ?? null;
 let nextKey = 1;
 const emptyLine = (tax: TaxCode): Line => ({ key: nextKey++, name: '', quantity: '1', unitPrice: '', tax, discount: '' });
 
-export function Pos({ businessId, devices, vatRegistered, onIssued }: {
+export function Pos({ businessId, devices, vatRegistered, onIssued, onQueued }: {
   businessId: string; devices: FiscalDevice[]; vatRegistered: boolean; onIssued: (c: Coupon) => void;
+  /** Serveri nuk u arrit: shitja u ruajt në shfletues dhe pret kuponin fiskal */
+  onQueued: (s: OfflineSale) => void;
 }) {
   const defaultTax: TaxCode = vatRegistered ? '18' : 'exempt';
   const [deviceId, setDeviceId] = useState(devices[0]?.id ?? '');
@@ -93,26 +96,44 @@ export function Pos({ businessId, devices, vatRegistered, onIssued }: {
   async function issue() {
     setBusy(true);
     setError(undefined);
-    try {
-      const payments: { kind: PaymentKind; amount: string }[] = [];
-      if (cashDue > 0n) payments.push({ kind: 'cash', amount: fromCents(cashDue) });
-      if (cardCents > 0n) payments.push({ kind: 'card', amount: fromCents(cardCents) });
-      const c = await api<Coupon>(`/businesses/${businessId}/fiscal/coupons`, {
-        method: 'POST',
-        json: {
-          deviceId, payments,
-          items: filled.map((l) => ({
-            itemId: l.itemId ?? null, name: l.name.trim(), ...(l.unit ? { unit: l.unit } : {}), quantity: l.quantity, unitPrice: l.unitPrice, tax: l.tax,
-            ...(l.discount.trim() ? { discountPercent: l.discount.trim().replace(',', '.') } : {}),
-          })),
-        },
-      });
+    const payments: { kind: PaymentKind; amount: string }[] = [];
+    if (cashDue > 0n) payments.push({ kind: 'cash', amount: fromCents(cashDue) });
+    if (cardCents > 0n) payments.push({ kind: 'card', amount: fromCents(cardCents) });
+    const sale = {
+      // ID e shitjes: i njëjti ID nuk lëshon dy kuponë, edhe kur përgjigjja humbet dhe shitja ridërgohet nga radha
+      clientId: newClientId(),
+      deviceId, payments,
+      items: filled.map((l) => ({
+        itemId: l.itemId ?? null, name: l.name.trim(), ...(l.unit ? { unit: l.unit } : {}), quantity: l.quantity, unitPrice: l.unitPrice, tax: l.tax,
+        ...(l.discount.trim() ? { discountPercent: l.discount.trim().replace(',', '.') } : {}),
+      })),
+    };
+    const soldAt = new Date().toISOString();
+    const reset = () => {
       setLines([emptyLine(defaultTax)]);
       setCash('');
       setCard('');
+    };
+    try {
+      if (!navigator.onLine) throw new TypeError('offline');
+      // Pa përgjigje brenda 15 sekondave: trajtohet si pa lidhje (ID-ja e mbron nga dyfishimi)
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 15_000);
+      const c = await api<Coupon>(`/businesses/${businessId}/fiscal/coupons`, { method: 'POST', json: sale, signal: ctrl.signal })
+        .finally(() => clearTimeout(timer));
+      reset();
       onIssued(c);
     } catch (e) {
-      setError((e as Error).message);
+      if (isConnectionError(e) || (e as Error).name === 'AbortError') {
+        const queuedSale: OfflineSale = {
+          ...sale, soldAt, total: fromCents(total), deviceName: devices.find((d) => d.id === deviceId)?.name ?? '',
+        };
+        enqueue(businessId, queuedSale);
+        reset();
+        onQueued(queuedSale);
+      } else {
+        setError((e as Error).message);
+      }
     } finally {
       setBusy(false);
     }

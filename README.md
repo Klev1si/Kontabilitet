@@ -41,6 +41,8 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
   humbjet e bartura deri në 4 vjet, tatimi, këstet, për pagesë ose tepricë; dorëzimi Dt 5800 / Kr 1510 / Kr 2400, printim
 - Blloku rezervë i kuponëve: blloqet e vulosura nga ATK-ja, ndërprerjet e arkës me afatet (48 orë / 5 ditë), regjistrimi i
   kuponit të letrës si kupon fiskal me kohën origjinale dhe kuponët e prishur, pa vrima në numra
+- Arka pa lidhje: kur serveri nuk arrihet, arka vazhdon; shitjet ruhen në shfletues me kohën e tyre, blerësi merr kupon
+  të përkohshëm dhe kuponi fiskal lëshohet vetë kur kthehet lidhja, pa dyfishime
 - Kthimet: nota krediti për faturën e shitjes (te blerësi), nota e furnitorit për faturën e blerjes dhe kuponi i kthimit në arkën fiskale, me TVSH, magazinë dhe kthim parash
 
 ### Faturat dhe libri kryesor
@@ -388,6 +390,31 @@ i ATK-së; ndryshohen te `apps/api/src/common/backup-coupons.ts`. Protokolli i A
 lidhja ruhet vetëm në aplikacion; nuk është provuar nëse ATK-ja e pranon një kupon me kohë disa ditë më të vjetër
 (nëse jo, kuponi del "i refuzuar").
 
+### Arka pa lidhje
+
+Kur kompjuteri i arkës nuk arrin serverin (interneti ra, serveri u rindez), arka në **Fiskalizimi → Arka fiskale** nuk ndalet:
+
+- Shitja ruhet në këtë shfletues (localStorage) me **kohën e saj** dhe blerësi merr **kupon të përkohshëm** (shkruan qartë
+  "nuk është kupon fiskal"). Faqja tregon "Pa lidhje me serverin" dhe listën e shitjeve që presin.
+- Kur lidhja kthehet, shitjet dërgohen vetë (edhe çdo 30 sekonda, ose me **Dërgo tani**) te `POST /fiscal/offline/sync`:
+  secila bëhet kupon fiskal me kohën e shitjes, në libër, TVSH dhe magazinë në atë ditë, dhe shkon te ATK-ja si zakonisht.
+  Kuponët shënohen "pa lidhje" te lista; ata që dërgohen pas **48 orëve** shënohen "me vonesë".
+- **Pa dyfishime**: çdo shitje ka ID-në e vet (`client_id` i kuponit). Nëse shitja në fakt arriti, por përgjigjja humbi, ridërgimi
+  kthen të njëjtin kupon. Shitja pa përgjigje brenda 15 sekondave trajtohet si pa lidhje.
+- Shitja që serveri e refuzon (p.sh. s'ka stok, muaji i mbyllur, mbi 2.000 € me para në dorë) mbetet me arsyen: rregullohet
+  shkaku dhe **Provo sërish**, ose **Hiq** (atëherë regjistrohet ndryshe).
+- Faqja e arkës hapet edhe pa lidhje: puna në sfond (`apps/web/public/sw.js`, vetëm në prodhim) ruan skedarët e aplikacionit,
+  faqen e Fiskalizimit dhe të dhënat që i duhen arkës (biznesi, pajisjet, artikujt). Kjo kujtesë fshihet kur përdoruesi del;
+  shitjet që presin nuk fshihen (dalja paralajmëron).
+- Rregullat në bazë (`drizzle/0045_fiscal_offline_rules.sql`): shitja pa lidhje lidhet me një kupon shitjeje të ri në të njëjtën
+  pajisje dhe kohë, nuk ndryshohet e nuk fshihet; ID e shitjes nuk ndryshohet; kuponi me kohë të shkuar lejohet vetëm nga blloku
+  rezervë ose nga arka pa lidhje.
+
+Kujdes: kuponi i përkohshëm **nuk është kupon fiskal**. Nuk është verifikuar nëse ATK-ja e lejon shitjen me kupon të përkohshëm
+dhe kuponin fiskal më vonë (për prishjet e arkës rregulli i njohur është blloku rezervë me letër), as nëse pranon kuponë me kohë
+të vjetër; afati 48 orë është i njëjtë me atë të bllokut dhe po ashtu i paverifikuar. Shitjet ruhen vetëm në atë shfletues:
+pastrimi i të dhënave të shfletuesit para dërgimit i humb.
+
 **Hapat për kalimin te ATK** (Fiskalizimi → Pajisjet dhe cilësimet):
 1. Biznesi ka NUI numerik te të dhënat e biznesit; nga EDI merret **numri i fiskalizimit**, nga ATK **ID e aplikacionit**.
 2. Në server: `FISCAL_KEY_STORE=aws-kms` me `AWS_REGION` dhe rol/kredenciale me `kms:CreateKey`, `kms:GetPublicKey`,
@@ -591,7 +618,9 @@ kësti 0, anulimi me storno edhe në muaj të mbyllur, rregullat e bazës, panel
 që bartet, rregullimet dhe kufiri 1%, humbjet deri në 4 vjet, Dt 5800 / Kr 1510 / Kr 2400, teprica, këstet që ngrijnë, anulimi
 dhe ridorëzimi, TAP me shkallët, regjimi sipas qarkullimit, rregullat e bazës, paneli) dhe bllokun rezervë (vargu dhe
 mbivendosja e serive, arka e bllokuar gjatë ndërprerjes, kuponi me kohën dhe datën e letrës në libër dhe magazinë, numri i dyfishtë
-ose jashtë vargut, koha jashtë ndërprerjes, kuponi i prishur dhe vrimat, mbyllja e ndërprerjes, rregullat e bazës, paneli).
+ose jashtë vargut, koha jashtë ndërprerjes, kuponi i prishur dhe vrimat, mbyllja e ndërprerjes, rregullat e bazës, paneli) dhe arkën
+pa lidhje (kuponi me kohën e shitjes dhe radha sipas kohës, e vonuara pas 48 orëve, ridërgimi pa kupon të dytë, shitja që arriti
+online por përgjigjja humbi, një gabim nuk ndal të tjerat, koha në të ardhmen, rregullat e bazës).
 
 ## Shënime
 
