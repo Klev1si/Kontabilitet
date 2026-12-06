@@ -215,6 +215,8 @@ export const partners = pgTable('partners', {
   businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   nui: text('nui'),
+  /** Numri personal (10 shifra) i personit fizik: për deklarimin e tatimit të mbajtur në burim (p.sh. qiradhënësi) */
+  personalNumber: text('personal_number'),
   vatNumber: text('vat_number'),
   address: text('address'),
   city: text('city'),
@@ -254,9 +256,17 @@ export const invoices = pgTable('invoices', {
   opening: boolean('opening').notNull().default(false),
   /** Magazina për rreshtat me artikuj */
   warehouseId: uuid('warehouse_id').references((): AnyPgColumn => warehouses.id),
+  /** Tatimi i mbajtur në burim (vetëm blerje): kategoria (qira, interes...), norma në % dhe shuma mbi bazën neto */
+  whtCategory: text('wht_category'),
+  whtRate: numeric('wht_rate', { precision: 5, scale: 2 }),
+  whtAmount: numeric('wht_amount', { precision: 18, scale: 2 }).notNull().default('0'),
   createdAt: createdAt(),
 }, (t) => [
   index('invoices_list_idx').on(t.businessId, t.kind, t.issueDate),
+  check('invoices_wht_ck', sql`(${t.whtCategory} is null) = (${t.whtRate} is null)
+    and (${t.whtCategory} is null or (${t.kind} = 'purchase' and not ${t.opening} and ${t.whtRate} > 0 and ${t.whtRate} < 100))
+    and ${t.whtAmount} = case when ${t.whtCategory} is null then 0 else round(${t.subtotal} * ${t.whtRate} / 100, 2) end
+    and ${t.whtAmount} < greatest(${t.total}, 0.01)`),
   // Faturat hapëse të anuluara (gjendja fillestare e rihapur) lirojnë numrin për postimin e ri.
   uniqueIndex('invoices_sales_number_uq').on(t.businessId, t.number).where(sql`${t.kind} = 'sales' and not (${t.opening} and ${t.status} = 'cancelled')`),
   uniqueIndex('invoices_purchase_number_uq').on(t.businessId, t.partnerId, t.number).where(sql`${t.kind} = 'purchase' and ${t.status} <> 'cancelled'`),
@@ -397,6 +407,8 @@ export const invoicePayments = pgTable('invoice_payments', {
   cashDocumentId: uuid('cash_document_id').references((): AnyPgColumn => cashDocuments.id),
   /** Ose nga nota e kreditit që ul borxhin e faturës origjinale (kompensim) */
   creditNoteId: uuid('credit_note_id').references((): AnyPgColumn => creditNotes.id),
+  /** Ose tatimi i mbajtur në burim: pjesa e faturës që i paguhet ATK-së, jo furnitorit */
+  withholding: boolean('withholding').notNull().default(false),
   amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
   date: date('date').notNull(),
   createdAt: createdAt(),
@@ -405,8 +417,9 @@ export const invoicePayments = pgTable('invoice_payments', {
   index('invoice_payments_tx_idx').on(t.bankTransactionId),
   index('invoice_payments_cash_idx').on(t.cashDocumentId),
   check('invoice_payments_amount_ck', sql`${t.amount} > 0`),
-  check('invoice_payments_source_ck', sql`num_nonnulls(${t.bankTransactionId}, ${t.cashDocumentId}, ${t.creditNoteId}) = 1`),
+  check('invoice_payments_source_ck', sql`num_nonnulls(${t.bankTransactionId}, ${t.cashDocumentId}, ${t.creditNoteId}) + ${t.withholding}::int = 1`),
   uniqueIndex('invoice_payments_credit_note_uq').on(t.creditNoteId),
+  uniqueIndex('invoice_payments_withholding_uq').on(t.invoiceId).where(sql`${t.withholding}`),
 ]);
 
 export const creditNoteStatus = pgEnum('credit_note_status', ['issued', 'cancelled']);

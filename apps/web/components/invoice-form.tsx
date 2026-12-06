@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
-import { api, eur, type Account, type Invoice, type InvoiceKind, type Partner } from '@/lib/api';
+import { api, eur, type Account, type Invoice, type InvoiceKind, type Partner, type WithholdingCategory } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
 import { PartnerForm } from '@/components/partner-form';
 import type { Item, Warehouse } from '@/lib/inventory';
@@ -88,6 +88,10 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
   const [dueDate, setDueDate] = useState(invoice?.dueDate ?? (kind === 'sales' ? plusDays(today(), 15) : ''));
   const [number, setNumber] = useState(invoice?.number ?? '');
   const [notes, setNotes] = useState(invoice?.notes ?? '');
+  // Tatimi i mbajtur në burim (vetëm blerje): kategoria dhe norma; norma propozohet nga kategoria.
+  const [whtCats, setWhtCats] = useState<WithholdingCategory[]>([]);
+  const [whtCategory, setWhtCategory] = useState(invoice?.whtCategory ?? '');
+  const [whtRate, setWhtRate] = useState(invoice?.whtRate ? String(Number(invoice.whtRate)) : '');
   const [lines, setLines] = useState<Line[]>(
     invoice?.lines.map((l) => ({
       itemId: l.itemId ?? '', description: l.description, accountId: l.accountId, quantity: String(Number(l.quantity)), unit: l.unit ?? '',
@@ -139,6 +143,12 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
     return { net, vat, total: round2(net + vat) };
   }, [lines]);
 
+  useEffect(() => {
+    if (kind === 'purchase') api<WithholdingCategory[]>(`/businesses/${businessId}/withholding/categories`).then(setWhtCats, () => undefined);
+  }, [kind, businessId]);
+  const whtCat = whtCats.find((c) => c.key === whtCategory);
+  const whtAmount = whtCategory && Number(whtRate) > 0 ? round2((totals.net * Number(whtRate)) / 100) : 0;
+
   const relevantPartners = partners.filter((p) => (kind === 'sales' ? p.isCustomer : p.isSupplier) || p.id === partnerId);
 
   function setLine(i: number, patch: Partial<Line>) {
@@ -171,6 +181,7 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
         kind, partnerId, issueDate, dueDate: dueDate || null, number: kind === 'purchase' ? number : null, notes,
         warehouseId: usesItems && warehouseId ? warehouseId : null,
         lines: lines.map((l) => ({ ...l, itemId: l.itemId || null, unit: l.unit || null })),
+        withholding: kind === 'purchase' && whtCategory ? { category: whtCategory, rate: whtRate || undefined } : null,
       };
       const saved = invoice
         ? await api<Invoice>(`/businesses/${businessId}/invoices/${invoice.id}`, { method: 'PUT', json: body })
@@ -319,9 +330,50 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
             <dt className="text-slate-500">Neto</dt><dd className="num">{eur(totals.net)}</dd>
             <dt className="text-slate-500">TVSH</dt><dd className="num">{eur(totals.vat)}</dd>
             <dt className="font-semibold">Totali (€)</dt><dd className="num font-semibold">{eur(totals.total)}</dd>
+            {whtAmount > 0 && (
+              <>
+                <dt className="text-slate-500">Tatimi në burim {whtRate}%</dt><dd className="num">−{eur(whtAmount)}</dd>
+                <dt className="font-semibold">Për furnitorin (€)</dt><dd className="num font-semibold">{eur(round2(totals.total - whtAmount))}</dd>
+              </>
+            )}
           </dl>
         </div>
       </div>
+
+      {kind === 'purchase' && whtCats.length > 0 && (
+        <div className="card space-y-3">
+          <div>
+            <h2 className="font-semibold">Tatimi i mbajtur në burim</h2>
+            <p className="text-sm text-slate-500">
+              Kur paguan qira, interes, të drejta pronësore, fermerë ose jorezidentë, tatimin e mban ti dhe ia paguan ATK-së deri më 15 të muajit pasues.
+              Furnitorit i paguhet vetëm pjesa tjetër.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-64">
+              <label className="label" htmlFor="wht-cat">Kategoria</label>
+              <select id="wht-cat" className="input" value={whtCategory} onChange={(e) => {
+                setWhtCategory(e.target.value);
+                setWhtRate(whtCats.find((c) => c.key === e.target.value)?.rate ?? '');
+              }}>
+                <option value="">Pa tatim në burim</option>
+                {whtCats.map((c) => <option key={c.key} value={c.key}>{c.label} ({c.rate}%)</option>)}
+              </select>
+            </div>
+            {whtCategory && (
+              <div className="w-28">
+                <label className="label" htmlFor="wht-rate">Norma %</label>
+                <input id="wht-rate" className="input text-right" inputMode="decimal" value={whtRate} onChange={(e) => setWhtRate(e.target.value.replace(',', '.'))} />
+              </div>
+            )}
+            {whtAmount > 0 && <div className="pb-2 text-sm">Tatimi: <b>{eur(whtAmount)} €</b> mbi bazën neto {eur(totals.net)} €</div>}
+          </div>
+          {whtCat && <p className="text-sm text-slate-500">{whtCat.hint}.</p>}
+          {whtCat && !whtCat.verified && (
+            <p className="text-sm text-amber-700">Norma e propozuar për këtë kategori duhet konfirmuar me ATK ose kontabilistin; ndryshoje nëse ligji parasheh tjetër.</p>
+          )}
+        </div>
+      )}
 
       <div className="card">
         <label className="label" htmlFor="notes">Shënime (shfaqen në faturë)</label>

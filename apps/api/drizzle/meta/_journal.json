@@ -253,6 +253,20 @@
       "when": 1796586667362,
       "tag": "0035_two_factor_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796596559343,
+      "tag": "0036_withholding",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796596559967,
+      "tag": "0037_withholding_rules",
+      "breakpoints": true
     }
   ]
 }

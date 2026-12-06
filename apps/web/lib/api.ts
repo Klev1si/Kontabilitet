@@ -88,6 +88,7 @@ export type Partner = {
   id: string;
   name: string;
   nui: string | null;
+  personalNumber: string | null;
   vatNumber: string | null;
   address: string | null;
   city: string | null;
@@ -137,8 +138,14 @@ export type InvoiceLine = {
   total: string;
 };
 
+export type WithholdingCategory = { key: string; label: string; hint: string; rate: string; verified: boolean };
+
 export type Invoice = Omit<InvoiceSummary, 'partnerName'> & {
   notes: string | null;
+  /** Tatimi i mbajtur në burim (vetëm blerje) */
+  whtCategory: string | null;
+  whtRate: string | null;
+  whtAmount: string;
   warehouseId: string | null;
   journalEntryId: string | null;
   reversalEntryId: string | null;
@@ -148,7 +155,7 @@ export type Invoice = Omit<InvoiceSummary, 'partnerName'> & {
   vatBreakdown: { rate: string; net: string; vat: string }[];
   payments: {
     id: string; amount: string; date: string; bankTransactionId: string | null; cashDocumentId: string | null; cashNumber: string | null;
-    creditNoteId: string | null; creditNoteNumber: string | null;
+    creditNoteId: string | null; creditNoteNumber: string | null; withholding: boolean;
   }[];
   remaining: string;
   lines: (InvoiceLine & { creditedNet: string; returnedQuantity: string })[];

@@ -188,6 +188,12 @@ export default function InvoicePage() {
             <dt className="text-slate-500">TVSH</dt><dd className="num">{eur(inv.vatTotal)}</dd>
             <dt className="border-t border-slate-300 pt-1 text-base font-semibold">Për pagesë (€)</dt>
             <dd className="num border-t border-slate-300 pt-1 text-base font-semibold">{eur(inv.total)}</dd>
+            {Number(inv.whtAmount) > 0 && (
+              <>
+                <dt className="text-slate-500">Tatimi i mbajtur në burim {Number(inv.whtRate)}%</dt><dd className="num">−{eur(inv.whtAmount)}</dd>
+                <dt className="font-semibold">Për furnitorin (€)</dt><dd className="num font-semibold">{eur((Number(inv.total) - Number(inv.whtAmount)).toFixed(2))}</dd>
+              </>
+            )}
           </dl>
         </section>
           </>
@@ -217,7 +223,9 @@ export default function InvoicePage() {
                 {inv.payments.map((p) => (
                   <li key={p.id} className="tabular-nums">
                     {p.date} ·{' '}
-                    {p.cashDocumentId
+                    {p.withholding
+                      ? <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/withholding?year=${p.date.slice(0, 4)}&month=${Number(p.date.slice(5, 7))}`}>tatim i mbajtur në burim (i paguhet ATK-së)</Link>
+                      : p.cashDocumentId
                       ? <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/cash/${p.cashDocumentId}`}>me arkë · {p.cashNumber}</Link>
                       : p.creditNoteId
                         ? <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/credit-notes/${p.creditNoteId}`}>me notë krediti · {p.creditNoteNumber}</Link>
@@ -227,7 +235,7 @@ export default function InvoicePage() {
                 ))}
               </ul>
             )}
-            {inv.payments.length > 0 && can('invoices.issue') && (
+            {inv.payments.some((p) => !p.withholding) && can('invoices.issue') && (
               <p className="mt-2 text-xs text-slate-500">
                 Fatura me pagesa nuk anulohet. Për ta anuluar, hiq më parë pagesën (përputhjen te Banka ose mandatin te Arka).
                 {inv.kind === 'sales' ? ' Për kthim malli ose zbritje pas lëshimit, lësho notë krediti.' : ' Për kthim malli te furnitori ose zbritje, regjistro notën e tij të kreditit.'}

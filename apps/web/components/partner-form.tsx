@@ -24,7 +24,7 @@ export function PartnerForm({
     setError(undefined);
     try {
       const body = {
-        name: f.get('name'), nui: s('nui'), vatNumber: s('vatNumber'), address: s('address'), city: s('city'),
+        name: f.get('name'), nui: s('nui'), personalNumber: s('personalNumber'), vatNumber: s('vatNumber'), address: s('address'), city: s('city'),
         email: s('email'), phone: s('phone'), isCustomer: f.get('isCustomer') === 'on', isSupplier: f.get('isSupplier') === 'on',
       };
       const saved = partner
@@ -56,7 +56,11 @@ export function PartnerForm({
         <label className="label" htmlFor="p-vat">Nr. i TVSH-së</label>
         <input className="input" id="p-vat" name="vatNumber" defaultValue={v?.vatNumber ?? ''} />
       </div>
-      <div className="md:col-span-2">
+      <div>
+        <label className="label" htmlFor="p-personal">Nr. personal</label>
+        <input className="input" id="p-personal" name="personalNumber" pattern="\d{10}" title="10 shifra: për persona fizikë (qiradhënës, fermerë) që marrin pagesa me tatim në burim" placeholder="Person fizik" defaultValue={v?.personalNumber ?? ''} />
+      </div>
+      <div>
         <label className="label" htmlFor="p-address">Adresa</label>
         <input className="input" id="p-address" name="address" defaultValue={v?.address ?? ''} />
       </div>

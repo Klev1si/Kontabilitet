@@ -33,6 +33,8 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Eksporti i raporteve në Excel (.xlsx) dhe PDF
 - Verifikimi me dy hapa (kod nga aplikacioni në telefon, kode rezervë) dhe kërkesa e zyrës që ta kenë të gjithë anëtarët
 - Kufiri 2.000 € për pagesat me para në dorë me partnerët (Vendimi Nr. 19/2026), në arkë dhe në kuponin fiskal
+- Tatimi në burim: mbajtja te fatura e blerjes (qiraja, interesi, të drejtat pronësore, fermerët, jorezidentët etj.),
+  deklarata mujore (WR) dhe lista vjetore e marrësve, me CSV dhe afat në panel
 - Kthimet: nota krediti për faturën e shitjes (te blerësi), nota e furnitorit për faturën e blerjes dhe kuponi i kthimit në arkën fiskale, me TVSH, magazinë dhe kthim parash
 
 ### Faturat dhe libri kryesor
@@ -240,6 +242,27 @@ Nga 1 qershori 2026 pagesat me para në dorë mbi 2.000 € me një partner nuk 
 
 Mandatet pa partner (kapitali, tërheqjet e pronarit, shpenzimet e vogla) nuk preken. Kufiri ruhet me datë fillimi në
 `apps/api/src/common/cash-limit.ts`, që një ndryshim ligjor të shtohet aty.
+
+### Tatimi në burim
+
+Kur biznesi i paguan qira një personi fizik, interes, të drejta pronësore, fermerëve ose një jorezidenti, tatimin e mban vetë
+dhe ia paguan ATK-së. Në aplikacion:
+
+- Te fatura e blerjes, seksioni **Tatimi i mbajtur në burim**: zgjidhet kategoria, norma plotësohet vetë dhe mund të ndryshohet.
+  Tatimi = baza (pa TVSH) × norma, i rrumbullakuar në cent. Fatura mbetet me totalin e plotë; furnitorit i mbetet për pagesë
+  totali minus tatimi.
+- Kur fatura regjistrohet: Dt 2100 / Cr 2330 për tatimin dhe një rresht "tatim i mbajtur në burim" te pagesat e faturës.
+  Pagesa te ATK-ja regjistrohet me bankë ose arkë në llogarinë 2330.
+- **Tatimet → Tatimi në burim**: deklarata mujore (sipas kategorisë dhe marrësit, me nr. personal ose NUI, afati më 15 të
+  muajit pasues, formulari WR në EDI), gjendja e llogarisë 2330 dhe lista vjetore e marrësve (afati 31 janar), të dyja edhe në CSV.
+  Paneli e shfaq afatin kur muaji i kaluar ka tatim të mbajtur.
+- Partneri ka fushën **Nr. personal** (10 shifra) për marrësit persona fizikë.
+- Baza e mbron: fushat e tatimit nuk ndryshojnë pas regjistrimit, tatimi duhet të përputhet me pagesën dhe me 2330, rreshti i
+  tatimit nuk fshihet, dhe nota krediti nuk lejohet për faturë me tatim në burim (anulohet fatura dhe regjistrohet e re).
+
+Normat ruhen me datë në `apps/api/src/common/withholding.ts`. Qiraja 9%, interesi, të drejtat pronësore dhe fitimet 10% janë
+kontrolluar; fermerët, mbeturinat metalike, jorezidentët dhe "të tjera" janë shënuar si të pakontrolluara dhe formulari
+paralajmëron. Kontrolloji me ATK-në ose kontabilistin para përdorimit.
 
 ## Struktura
 
@@ -488,7 +511,8 @@ dhe kthimet në arkën fiskale (CouponType Return me referencë, sasia e mbetur,
 raporti ditor dhe libri me minus, shitja me kthime nuk anulohet) dhe zbritjet në kupon (TotalDiscount te ATK, kthimi pas zbritjes),
 ridërgimin në sfond dhe çelësat në AWS KMS (një KMS e rreme me ECDSA P-256: nënshkrimi i digest-it, CSR, fshirja e çelësit të papërdorur)
 dhe verifikimin me dy hapa (shembujt e RFC 6238, kodi i përdorur dy herë, kodet rezervë, bllokimi pas 5 gabimeve, tokeni i hapit të dytë
-që s'është sesion, kërkesa e zyrës dhe sesioni i kufizuar) dhe kufirin 2.000 € (data e hyrjes në fuqi, e njëjta ditë, ndarja e faturës, kuponi fiskal).
+që s'është sesion, kërkesa e zyrës dhe sesioni i kufizuar) dhe kufirin 2.000 € (data e hyrjes në fuqi, e njëjta ditë, ndarja e faturës, kuponi fiskal) dhe tatimin në burim (llogaritja
+nga baza pa TVSH, 2100/2330, pagesa e mbetur, pandryshueshmëria në bazë, anulimi, deklarata mujore dhe lista vjetore, CSV, afati në panel).
 
 ## Shënime
 

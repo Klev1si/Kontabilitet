@@ -7,6 +7,8 @@ import { DbService, type Tx } from '../db/db.service';
 import { accounts, businesses, creditNoteLines, creditNotes, items, invoiceLines, invoicePayments, invoices, partners, cashDocuments } from '../db/schema';
 import { InventoryService } from '../inventory/inventory.service';
 import { LedgerService } from '../ledger/ledger.service';
+import Decimal from 'decimal.js';
+import { defaultWithholdingRate, WITHHOLDING_KEYS, withholdingCategory } from '../common/withholding';
 import { CONTROL_ACCOUNTS, VAT_RATES, invoiceJournalLines, lineAccountAllowed, invoiceTotals, lineAmounts, vatBreakdown } from './invoice-math';
 
 const decimal = (max: number, label: string) =>
@@ -27,6 +29,8 @@ const optionalText = (max: number) =>
 export const PartnerSchema = z.object({
   name: z.string().trim().min(2).max(200),
   nui: z.string().trim().regex(/^\d{9}$/, 'NUI duhet të ketë 9 shifra').optional().nullable().or(z.literal('').transform(() => null)),
+  /** Person fizik (qiradhënës, fermer): numri personal për deklaratën e tatimit të mbajtur në burim */
+  personalNumber: z.string().trim().regex(/^\d{10}$/, 'Numri personal duhet të ketë 10 shifra').optional().nullable().or(z.literal('').transform(() => null)),
   vatNumber: optionalText(20),
   address: optionalText(300),
   city: optionalText(100),
@@ -64,8 +68,14 @@ export const InvoiceSchema = z
     /** Magazina për rreshtat me artikuj (përndryshe magazina kryesore) */
     warehouseId: z.uuid().nullish().transform((v) => v ?? null),
     lines: z.array(InvoiceLineSchema).min(1, 'Fatura duhet të ketë të paktën një rresht').max(500),
+    /** Vetëm blerje: tatimi i mbajtur në burim; pa normë merret norma e kategorisë në datën e faturës */
+    withholding: z.object({
+      category: z.enum(WITHHOLDING_KEYS),
+      rate: decimal(2, 'Norma').refine((v) => Number(v) > 0 && Number(v) < 100, 'Norma duhet të jetë mbi 0 dhe nën 100%').optional(),
+    }).nullish().transform((v) => v ?? null),
   })
-  .refine((v) => !v.dueDate || v.dueDate >= v.issueDate, { message: 'Afati i pagesës nuk mund të jetë para datës së faturës', path: ['dueDate'] });
+  .refine((v) => !v.dueDate || v.dueDate >= v.issueDate, { message: 'Afati i pagesës nuk mund të jetë para datës së faturës', path: ['dueDate'] })
+  .refine((v) => !v.withholding || v.kind === 'purchase', { message: 'Tatimi në burim mbahet vetëm në faturat e blerjes', path: ['withholding'] });
 export type InvoiceInput = z.infer<typeof InvoiceSchema>;
 
 export const ListInvoicesSchema = z.object({
@@ -77,6 +87,18 @@ export const ListInvoicesSchema = z.object({
 });
 
 const KIND_LABEL = { sales: 'Fatura e shitjes', purchase: 'Fatura e blerjes' } as const;
+
+export const WITHHOLDING_ACCOUNT = '2330';
+
+/** Kategoria, norma (e dhënë ose e kategorisë në datën e faturës) dhe tatimi mbi bazën neto, i rrumbullakuar në cent. */
+function withholdingFields(input: InvoiceInput, subtotal: string) {
+  if (!input.withholding) return { whtCategory: null, whtRate: null, whtAmount: '0' };
+  const rate = input.withholding.rate ?? defaultWithholdingRate(input.withholding.category, input.issueDate);
+  if (!rate) throw new BadRequestException('Shëno normën e tatimit në burim');
+  const amount = new Decimal(subtotal).mul(rate).div(100).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+  if (amount.lte(0)) throw new BadRequestException('Tatimi në burim del 0: kontrollo bazën dhe normën');
+  return { whtCategory: input.withholding.category, whtRate: new Decimal(rate).toFixed(2), whtAmount: amount.toFixed(2) };
+}
 
 @Injectable()
 export class InvoicesService {
@@ -205,6 +227,17 @@ export class InvoicesService {
         kind: inv.kind, vatRegistered: biz.vatRegistered, control, memo,
         lines: full.lines.map((l) => ({ accountId: l.accountId, net: l.net, vat: l.vat, total: l.total })),
       });
+      // Tatimi i mbajtur: furnitorit i detyrohemi më pak (Dt 2100), ATK-së sa tatimi (Kr 2330).
+      const wht = new Decimal(inv.whtAmount);
+      if (wht.gt(0)) {
+        const [w] = await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.code, WITHHOLDING_ACCOUNT));
+        if (!w) throw new BadRequestException(`Mungon llogaria ${WITHHOLDING_ACCOUNT} në planin kontabël`);
+        const label = withholdingCategory(inv.whtCategory!)?.label ?? inv.whtCategory;
+        journalLines.push(
+          { accountId: control.payables, debit: wht.toFixed(2), credit: '0', memo: `Tatimi në burim ${inv.whtRate}% · ${label}` },
+          { accountId: w.id, debit: '0', credit: wht.toFixed(2), memo: `${label} · ${memo}` },
+        );
+      }
 
       // Regjistrimi krijohet si draft, fatura merr numrin, pastaj regjistrimi postohet me numrin në përshkrim.
       const entryId = await this.ledger.insertEntry(tx, ctx, {
@@ -218,6 +251,9 @@ export class InvoicesService {
       await tx.execute(sql`
         update journal_entries set description = ${`${KIND_LABEL[inv.kind]} nr. ${issued.number} · ${full.partner.name}`}, status = 'posted'
          where id = ${entryId}`);
+      if (wht.gt(0)) {
+        await tx.insert(invoicePayments).values({ businessId: ctx.businessId, invoiceId: id, withholding: true, amount: wht.toFixed(2), date: inv.issueDate });
+      }
       await this.inventory.fromInvoice(tx, ctx, id);
       await this.ledger.audit(tx, ctx, 'issue', 'invoice', id, { number: issued.number, journalEntryId: entryId });
       return this.load(tx, id);
@@ -236,6 +272,8 @@ export class InvoicesService {
         tx, ctx, inv.journalEntryId, date ?? inv.issueDate, `Anulim i faturës nr. ${inv.number}`,
       );
       await this.inventory.cancelBySource(tx, ctx, { invoiceId: id }, date ?? inv.issueDate);
+      // Tatimi i mbajtur ikën me faturën (storno e regjistrimit e kthen edhe 2330).
+      await tx.delete(invoicePayments).where(and(eq(invoicePayments.invoiceId, id), eq(invoicePayments.withholding, true)));
       await tx.update(invoices).set({ status: 'cancelled', reversalEntryId: reversalId }).where(eq(invoices.id, id));
       await this.ledger.audit(tx, ctx, 'cancel', 'invoice', id, { reversalEntryId: reversalId });
       return this.load(tx, id);
@@ -281,7 +319,8 @@ export class InvoicesService {
     }
 
     const lines = input.lines.map((l) => ({ ...l, ...lineAmounts(l) }));
-    return { lines, totals: invoiceTotals(lines) };
+    const totals = invoiceTotals(lines);
+    return { lines, totals: { ...totals, ...withholdingFields(input, totals.subtotal) } };
   }
 
   private async insertLines(tx: Tx, ctx: BusinessContext, invoiceId: string, lines: Awaited<ReturnType<InvoicesService['prepare']>>['lines']) {
@@ -345,7 +384,7 @@ export class InvoicesService {
       .select({
         id: invoicePayments.id, amount: invoicePayments.amount, date: invoicePayments.date,
         bankTransactionId: invoicePayments.bankTransactionId, cashDocumentId: invoicePayments.cashDocumentId, cashNumber: cashDocuments.number,
-        creditNoteId: invoicePayments.creditNoteId, creditNoteNumber: creditNotes.number,
+        creditNoteId: invoicePayments.creditNoteId, creditNoteNumber: creditNotes.number, withholding: invoicePayments.withholding,
       })
       .from(invoicePayments)
       .leftJoin(cashDocuments, eq(cashDocuments.id, invoicePayments.cashDocumentId))

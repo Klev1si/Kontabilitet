@@ -35,7 +35,13 @@ const NAV: Entry[] = [
     ],
   },
   { href: 'payroll', label: 'Pagat', perm: 'payroll.read' },
-  { href: 'vat', label: 'TVSH', perm: 'reports.read' },
+  {
+    label: 'Tatimet',
+    items: [
+      { href: 'vat', label: 'TVSH', perm: 'reports.read' },
+      { href: 'withholding', label: 'Tatimi në burim', perm: 'reports.read' },
+    ],
+  },
   { href: 'partners', label: 'Partnerët', perm: 'invoices.read' },
   {
     label: 'Kontabiliteti',

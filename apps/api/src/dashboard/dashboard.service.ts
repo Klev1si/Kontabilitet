@@ -7,6 +7,7 @@ import { DbService, type Tx } from '../db/db.service';
 import { businesses } from '../db/schema';
 import { kosovoDate } from '../fiscal/fiscal.service';
 import { periodBounds, VatService } from '../vat/vat.service';
+import { WithholdingService } from '../withholding/withholding.service';
 
 const money = (v: Decimal.Value) => new Decimal(v).toFixed(2);
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -27,6 +28,7 @@ export class DashboardService {
   constructor(
     private readonly dbs: DbService,
     private readonly vat: VatService,
+    private readonly withholding: WithholdingService,
   ) {}
 
   /** Paneli i biznesit: shifrat kryesore, afatet dhe detyrat; çdo pjesë vetëm me lejen përkatëse. */
@@ -61,6 +63,15 @@ export class DashboardService {
         amount: net.gt(0) ? money(net) : undefined, note: net.lt(0) ? `Tepricë ${money(net.neg())} € që bartet` : net.isZero() ? 'Pa TVSH për pagesë' : undefined,
         href: `vat`,
       });
+    }
+    if (can('reports.read')) {
+      const w = await this.withholding.period(ctx, prev.year, prev.month);
+      if (new Decimal(w.total).gt(0)) {
+        deadlines.push({
+          key: 'withholding', label: `Tatimi në burim (WR) · ${monthName(prev.year, prev.month)}`, due: w.due, daysLeft: daysBetween(date, w.due),
+          done: daysBetween(date, w.due) < 0, amount: money(new Decimal(w.total)), note: `${w.rows.length} pagesa me tatim të mbajtur`, href: 'withholding',
+        });
+      }
     }
     if (data.payroll?.required) {
       const due = `${y}-${pad(m)}-15`;

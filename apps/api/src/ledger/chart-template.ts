@@ -31,6 +31,7 @@ export const BASE_CHART: TemplateAccount[] = [
   { code: '2300', name: 'Pagat e pagueshme', type: 'liability', parentCode: '2' },
   { code: '2310', name: 'Tatimi në paga i pagueshëm', type: 'liability', parentCode: '2' },
   { code: '2320', name: 'Kontributet pensionale të pagueshme', type: 'liability', parentCode: '2' },
+  { code: '2330', name: 'Tatimi i mbajtur në burim i pagueshëm', type: 'liability', parentCode: '2' },
   { code: '2400', name: 'Tatimi në fitim i pagueshëm', type: 'liability', parentCode: '2' },
   { code: '2500', name: 'Kreditë', type: 'liability', parentCode: '2' },
 

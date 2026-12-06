@@ -624,16 +624,28 @@ async function barber(api: Api, firmId: string) {
   b.cashBal = 400;
   const hotel = await b.partner({ name: 'Hotel Prizreni', nui: '810600001', email: 'recepsioni@hotel-prizreni.test' });
   const supplier = await b.partner({ name: 'Kozmetika Shpk', isCustomer: false, isSupplier: true, nui: '810600002' });
+  // Lokali është me qira nga një person fizik: 9% tatim në burim mbahet dhe i paguhet ATK-së deri më 15 të muajit pasues.
+  const landlord = await b.partner({ name: 'Fatmir Gashi', personalNumber: '1003456789', isCustomer: false, isSupplier: true, address: 'Rr. Adem Jashari 12', city: 'Prizren' });
+  let whtDue = 0;
   for (const m of months) {
     const d1 = day(m, 3);
     if (!d1) break;
     await b.cash({ kind: 'receipt', date: d1, description: `Të hyrat në para të gatshme, java 1 (${pad(m)})`, lines: [{ accountId: b.acc['4200'], amount: money(between(380, 620)) }] });
+    if (whtDue > 0) {
+      await b.cash({ kind: 'payment', date: d1, person: 'ATK', description: `Tatimi në burim për qiranë (${pad(m - 1)}/${Y})`, lines: [{ accountId: b.acc['2330'], amount: money(whtDue) }] });
+      whtDue = 0;
+    }
     const buy = await b.invoice({ kind: 'purchase', partnerId: supplier, number: `KZ-${pad(m)}${int(10, 99)}`, issueDate: d1, lines: [{ description: 'Produkte për flokë', accountId: b.acc['5900'], quantity: 1, unitPrice: r2(between(90, 160)), vatRate: 0 }] });
     await b.cash({ kind: 'payment', date: d1, description: 'Pagesë për Kozmetika Shpk', allocations: [{ invoiceId: buy.id, amount: money(buy.total) }] });
     const d2 = day(m, 15);
     if (d2) {
       await b.cash({ kind: 'receipt', date: d2, description: `Të hyrat në para të gatshme, java 3 (${pad(m)})`, lines: [{ accountId: b.acc['4200'], amount: money(between(420, 700)) }] });
-      await b.cash({ kind: 'payment', date: d2, person: 'Pronari', description: 'Qiraja e lokalit', lines: [{ accountId: b.acc['5300'], amount: '200.00' }] });
+      const rent = await b.invoice({
+        kind: 'purchase', partnerId: landlord, number: `QIRA-${pad(m)}/${Y}`, issueDate: d2, withholding: { category: 'rent' },
+        lines: [{ description: `Qiraja e lokalit ${pad(m)}/${Y}`, accountId: b.acc['5300'], quantity: 1, unitPrice: 220, vatRate: 0 }],
+      });
+      await b.cash({ kind: 'payment', date: d2, description: `Qiraja e lokalit, pa tatimin 9%`, allocations: [{ invoiceId: rent.id, amount: '200.20' }] });
+      whtDue = 19.8;
     }
     const d4 = day(m, 28);
     const draw = Math.floor((b.cashBal - 250) / 50) * 50;
