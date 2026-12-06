@@ -35,6 +35,8 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Kufiri 2.000 € për pagesat me para në dorë me partnerët (Vendimi Nr. 19/2026), në arkë dhe në kuponin fiskal
 - Tatimi në burim: mbajtja te fatura e blerjes (qiraja, interesi, të drejtat pronësore, fermerët, jorezidentët etj.),
   deklarata mujore (WR) dhe lista vjetore e marrësve, me CSV dhe afat në panel
+- Parapagimet tremujore të tatimit në të ardhura: regjimi i vitit (TAK 10%, TAP, 3% / 9% e qarkullimit, i liruar),
+  kësti sipas vitit të kaluar (110% / 4) ose sipas fitimit të vërtetë, deklarimi Dt 1510 / Kr 2400, afati në panel
 - Kthimet: nota krediti për faturën e shitjes (te blerësi), nota e furnitorit për faturën e blerjes dhe kuponi i kthimit në arkën fiskale, me TVSH, magazinë dhe kthim parash
 
 ### Faturat dhe libri kryesor
@@ -263,6 +265,27 @@ dhe ia paguan ATK-së. Në aplikacion:
 Normat ruhen me datë në `apps/api/src/common/withholding.ts`. Qiraja 9%, interesi, të drejtat pronësore dhe fitimet 10% janë
 kontrolluar; fermerët, mbeturinat metalike, jorezidentët dhe "të tjera" janë shënuar si të pakontrolluara dhe formulari
 paralajmëron. Kontrolloji me ATK-në ose kontabilistin para përdorimit.
+
+### Parapagimet tremujore
+
+Faqja **Tatimet → Parapagimet tremujore** llogarit dhe regjistron këstet e tatimit në të ardhura:
+
+- **Regjimi i vitit**: shoqëri (TAK, 10% e fitimit), biznes individual (TAP, shkallët vjetore 0 / 8 / 10%), sipas
+  qarkullimit për të ardhura deri në 30.000 € (3% tregti, transport, bujqësi; 9% shërbime, profesione, zeje; minimumi
+  37,50 € për tremujor me të hyra) ose i liruar (OJQ). Paracaktohet nga kategoria dhe viti i kaluar; ruhet për çdo vit.
+- **Mënyra** (sipas fitimit): 1/4 e 110% të tatimit të vitit të kaluar (sipas deklaratës vjetore, ose i vlerësuar nga libri),
+  ose sipas fitimit të vërtetë deri në fund të tremujorit minus këstet e mëparshme. Fitimi dhe të hyrat merren nga libri kryesor.
+- **Deklarimi**: sipas radhës, pasi të mbarojë tremujori; shuma mund të ndryshohet. Regjistrimi Dt 1510 (tatimi i parapaguar) /
+  Kr 2400 në ditën e fundit të tremujorit; kësti 0 deklarohet pa regjistrim. Pagesa te ATK-ja me bankë ose arkë në 2400.
+- **Afatet**: 15 prill, 15 korrik, 15 tetor, 15 janar; deklarata vjetore 31 mars. Paneli e shfaq afatin në muajin e tij.
+- **Anulimi** nga kësti i fundit, me storno (në datën e sotme kur muaji është mbyllur). Baza nuk lejon ndryshimin ose fshirjen
+  e këstit dhe kërkon që regjistrimi të jetë vetëm Dt 1510 / Kr 2400 me shumën e tij.
+- Faqja tregon edhe tatimin vjetor të vlerësuar nga libri dhe sa mbetet (ose teprica) për deklaratën vjetore, dhe paralajmëron kur
+  regjimi sipas qarkullimit kalon 30.000 €.
+
+Normat dhe afatet janë në `apps/api/src/common/income-tax.ts`. Burimet janë përmbledhje (PwC, Deloitte, broshura e ATK-së),
+jo teksti i ligjit; kontrolloji me ATK-në ose kontabilistin. Fitimi në libër nuk përfshin rregullimet tatimore
+(shpenzimet e panjohura, humbjet e bartura), prandaj kësti është një vlerësim që kontabilisti e korrigjon.
 
 ## Struktura
 
@@ -512,7 +535,9 @@ raporti ditor dhe libri me minus, shitja me kthime nuk anulohet) dhe zbritjet n�
 ridërgimin në sfond dhe çelësat në AWS KMS (një KMS e rreme me ECDSA P-256: nënshkrimi i digest-it, CSR, fshirja e çelësit të papërdorur)
 dhe verifikimin me dy hapa (shembujt e RFC 6238, kodi i përdorur dy herë, kodet rezervë, bllokimi pas 5 gabimeve, tokeni i hapit të dytë
 që s'është sesion, kërkesa e zyrës dhe sesioni i kufizuar) dhe kufirin 2.000 € (data e hyrjes në fuqi, e njëjta ditë, ndarja e faturës, kuponi fiskal) dhe tatimin në burim (llogaritja
-nga baza pa TVSH, 2100/2330, pagesa e mbetur, pandryshueshmëria në bazë, anulimi, deklarata mujore dhe lista vjetore, CSV, afati në panel).
+nga baza pa TVSH, 2100/2330, pagesa e mbetur, pandryshueshmëria në bazë, anulimi, deklarata mujore dhe lista vjetore, CSV, afati në panel) dhe parapagimet tremujore
+(afatet, TAK dhe TAP, 3% / 9% me minimum, 110% e vitit të kaluar, fitimi i vërtetë minus këstet, radha, Dt 1510 / Kr 2400,
+kësti 0, anulimi me storno edhe në muaj të mbyllur, rregullat e bazës, paneli).
 
 ## Shënime
 

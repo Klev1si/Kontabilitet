@@ -82,11 +82,11 @@ function WithholdingPage() {
           </div>
           <button className="btn-secondary px-3" onClick={() => shift(-1)} aria-label="Periudha e kaluar">←</button>
           {tab === 'month' && (
-            <select className="input w-36" value={sel?.month ?? ''} aria-label="Muaji" onChange={(e) => setSel((x) => x && { ...x, month: Number(e.target.value) })}>
+            <select className="input max-w-36" value={sel?.month ?? ''} aria-label="Muaji" onChange={(e) => setSel((x) => x && { ...x, month: Number(e.target.value) })}>
               {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
             </select>
           )}
-          <input className="input w-24" type="number" value={sel?.year ?? ''} aria-label="Viti" onChange={(e) => setSel((x) => x && { ...x, year: Number(e.target.value) })} />
+          <input className="input max-w-24" type="number" value={sel?.year ?? ''} aria-label="Viti" onChange={(e) => setSel((x) => x && { ...x, year: Number(e.target.value) })} />
           <button className="btn-secondary px-3" onClick={() => shift(1)} aria-label="Periudha tjetër">→</button>
           {csv && <a className="btn-secondary" href={csv}>CSV</a>}
         </div>

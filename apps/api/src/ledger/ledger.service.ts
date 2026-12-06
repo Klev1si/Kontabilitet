@@ -176,6 +176,9 @@ export class LedgerService {
       if (entry.source === 'closing') {
         throw new BadRequestException('Mbyllja e vitit stornohet duke rihapur vitin te faqja Periudhat');
       }
+      if (entry.source === 'tax_prepayment') {
+        throw new BadRequestException('Kësti i tatimit stornohet duke e anuluar te Tatimet → Parapagimet tremujore');
+      }
       if (entry.source === 'customs') {
         throw new BadRequestException('Regjistrimi i një deklarate doganore stornohet duke anuluar deklaratën');
       }

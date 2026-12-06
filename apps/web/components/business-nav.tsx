@@ -40,6 +40,7 @@ const NAV: Entry[] = [
     items: [
       { href: 'vat', label: 'TVSH', perm: 'reports.read' },
       { href: 'withholding', label: 'Tatimi në burim', perm: 'reports.read' },
+      { href: 'prepayments', label: 'Parapagimet tremujore', perm: 'reports.read' },
     ],
   },
   { href: 'partners', label: 'Partnerët', perm: 'invoices.read' },

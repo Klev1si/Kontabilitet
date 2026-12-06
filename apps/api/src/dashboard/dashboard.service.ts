@@ -6,6 +6,7 @@ import type { Permission } from '../common/permissions';
 import { DbService, type Tx } from '../db/db.service';
 import { businesses } from '../db/schema';
 import { kosovoDate } from '../fiscal/fiscal.service';
+import { PrepaymentsService } from '../prepayments/prepayments.service';
 import { periodBounds, VatService } from '../vat/vat.service';
 import { WithholdingService } from '../withholding/withholding.service';
 
@@ -29,6 +30,7 @@ export class DashboardService {
     private readonly dbs: DbService,
     private readonly vat: VatService,
     private readonly withholding: WithholdingService,
+    private readonly prepayments: PrepaymentsService,
   ) {}
 
   /** Paneli i biznesit: shifrat kryesore, afatet dhe detyrat; çdo pjesë vetëm me lejen përkatëse. */
@@ -70,6 +72,20 @@ export class DashboardService {
         deadlines.push({
           key: 'withholding', label: `Tatimi në burim (WR) · ${monthName(prev.year, prev.month)}`, due: w.due, daysLeft: daysBetween(date, w.due),
           done: daysBetween(date, w.due) < 0, amount: money(new Decimal(w.total)), note: `${w.rows.length} pagesa me tatim të mbajtur`, href: 'withholding',
+        });
+      }
+    }
+    if (can('reports.read') && (m - 1) % 3 === 0) {
+      // Kësti i tremujorit të kaluar: shfaqet në muajin e afatit (15 janar, prill, korrik, tetor)
+      const cq = Math.floor((m - 1) / 3) + 1;
+      const pq = cq === 1 ? { year: y - 1, quarter: 4 } : { year: y, quarter: cq - 1 };
+      const o = await this.prepayments.year(ctx, pq.year, date);
+      const q = o.quarters[pq.quarter - 1];
+      if (o.regime.basis !== 'none') {
+        deadlines.push({
+          key: 'prepayment', label: `Kësti i tatimit në të ardhura · ${q.label}`, due: q.due, daysLeft: daysBetween(date, q.due),
+          done: !!q.declared, amount: q.declared?.amount ?? q.suggestion?.amount,
+          note: q.declared ? 'Kësti është deklaruar' : 'Kësti nuk është deklaruar', href: `prepayments?year=${pq.year}`,
         });
       }
     }

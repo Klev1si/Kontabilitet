@@ -189,6 +189,19 @@ class Biz {
       }
     }
   }
+  /** Këstet tremujore të tatimit në të ardhura: deklarohen dhe paguhen deri më 15 të muajit pas tremujorit. */
+  async prepayments(settings: J | null, how: 'bank' | 'cash', quarters = [1, 2, 3, 4], payDay = 14) {
+    if (settings) await this.api.put(this.p(`/prepayments/${Y}/settings`), settings);
+    for (const q of quarters) {
+      const due = day(q * 3 + 1, payDay);
+      if (!due) break;
+      const d = await this.api.post(this.p(`/prepayments/${Y}/${q}`), {});
+      if (Number(d.amount) <= 0) continue;
+      const text = `Kësti i tatimit në të ardhura T${q}/${Y}`;
+      if (how === 'bank') this.tx({ date: due, text, party: 'ATK', amount: -Number(d.amount), match: { lines: [{ accountId: this.acc['2400'], amount: d.amount }] } });
+      else await this.cash({ kind: 'payment', date: due, person: 'ATK', description: text, lines: [{ accountId: this.acc['2400'], amount: d.amount }] });
+    }
+  }
   /** TVSH-ja e muajit paguhet deri më 20 të muajit pasues. */
   async payVat() {
     for (const m of months) {
@@ -442,6 +455,8 @@ async function market(api: Api, firmId: string) {
   // Dy lëvizje pa përputhur, që të shihen te detyrat
   b.tx({ date: day(CUR_MONTH, 2) ?? TODAY, text: 'Pagesë pa referencë', party: 'Klient i panjohur', amount: 250 });
   b.tx({ date: day(CUR_MONTH, 3) ?? TODAY, text: 'Komision për transfertë ndërkombëtare', party: '', amount: -12 });
+  // Këstet sipas fitimit të vërtetë të vitit (viti i parë në aplikacion)
+  await b.prepayments({ regime: 'corporate', method: 'actual' }, 'bank');
   await b.importBank();
 
   // Fiskalizimi: pajisja dhe kuponët e sotëm (mjedisi i simulimit)
@@ -605,6 +620,8 @@ async function studio(api: Api, firmId: string) {
   await b.payroll(emp, CUR_MONTH - 1);
   await b.payVat();
   b.bankFees();
+  // Shoqëri me fitim edhe vitin e kaluar: këstet sipas tatimit të deklaruar për vitin e kaluar (110% / 4)
+  await b.prepayments({ regime: 'corporate', method: 'prior_year', priorYearTax: '1450' }, 'bank');
   await b.importBank();
   await b.depreciate(CUR_MONTH - 1);
   await api.put(b.p('/reminders/settings'), { enabled: true, steps: [5, 20, 45], replyTo: 'financa@studio-bardhi.test', message: '' });
@@ -627,10 +644,13 @@ async function barber(api: Api, firmId: string) {
   // Lokali është me qira nga një person fizik: 9% tatim në burim mbahet dhe i paguhet ATK-së deri më 15 të muajit pasues.
   const landlord = await b.partner({ name: 'Fatmir Gashi', personalNumber: '1003456789', isCustomer: false, isSupplier: true, address: 'Rr. Adem Jashari 12', city: 'Prizren' });
   let whtDue = 0;
+  // Biznes individual me qarkullim nën 30.000 €: tatimi 9% i të hyrave bruto të tremujorit (shërbime)
+  await api.put(b.p(`/prepayments/${Y}/settings`), { regime: 'gross_services' });
   for (const m of months) {
     const d1 = day(m, 3);
     if (!d1) break;
     await b.cash({ kind: 'receipt', date: d1, description: `Të hyrat në para të gatshme, java 1 (${pad(m)})`, lines: [{ accountId: b.acc['4200'], amount: money(between(380, 620)) }] });
+    if (m > 1 && (m - 1) % 3 === 0) await b.prepayments(null, 'cash', [(m - 1) / 3], 3);
     if (whtDue > 0) {
       await b.cash({ kind: 'payment', date: d1, person: 'ATK', description: `Tatimi në burim për qiranë (${pad(m - 1)}/${Y})`, lines: [{ accountId: b.acc['2330'], amount: money(whtDue) }] });
       whtDue = 0;

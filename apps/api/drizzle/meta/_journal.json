@@ -267,6 +267,20 @@
       "when": 1796596559967,
       "tag": "0037_withholding_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796597368694,
+      "tag": "0038_prepayments",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796597369330,
+      "tag": "0039_prepayments_rules",
+      "breakpoints": true
     }
   ]
 }

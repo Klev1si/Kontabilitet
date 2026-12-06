@@ -20,6 +20,7 @@ export const BASE_CHART: TemplateAccount[] = [
   { code: '1300', name: 'Stoqet', type: 'asset', parentCode: '1' },
   { code: '1400', name: 'TVSH e zbritshme', type: 'asset', parentCode: '1' },
   { code: '1500', name: 'Parapagimet', type: 'asset', parentCode: '1' },
+  { code: '1510', name: 'Tatimi në fitim i parapaguar', type: 'asset', parentCode: '1' },
   { code: '1600', name: 'Pajisjet dhe makineritë', type: 'asset', parentCode: '1' },
   { code: '1690', name: 'Amortizimi i akumuluar', type: 'asset', parentCode: '1' },
 

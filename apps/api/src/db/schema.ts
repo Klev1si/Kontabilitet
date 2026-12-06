@@ -1019,3 +1019,54 @@ export const depreciationLines = pgTable('depreciation_lines', {
   check('depreciation_lines_months_ck', sql`${t.fromMonth} <= ${t.toMonth} and extract(day from ${t.fromMonth}) = 1 and extract(day from ${t.toMonth}) = 1`),
   check('depreciation_lines_amount_ck', sql`${t.amount} > 0`),
 ]);
+
+// ---------- Parapagimet tremujore të tatimit në të ardhura ----------
+
+/** Regjimi i tatimit në të ardhura dhe mënyra e llogaritjes së kësteve për një vit (mund të ndryshojë nga viti në vit). */
+export const incomeTaxYears = pgTable('income_tax_years', {
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  year: integer('year').notNull(),
+  regime: text('regime').notNull(),
+  method: text('method').notNull(),
+  /** Tatimi i vitit të kaluar sipas deklaratës vjetore; kur mungon, vlerësohet nga libri kryesor */
+  priorYearTax: numeric('prior_year_tax', { precision: 18, scale: 2 }),
+  updatedBy: uuid('updated_by').notNull().references(() => users.id),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.businessId, t.year] }),
+  check('income_tax_years_regime_ck', sql`${t.regime} in ('corporate', 'personal', 'gross_trade', 'gross_services', 'exempt')`),
+  check('income_tax_years_method_ck', sql`${t.method} in ('prior_year', 'actual')`),
+  check('income_tax_years_prior_ck', sql`${t.priorYearTax} is null or ${t.priorYearTax} >= 0`),
+]);
+
+export const prepaymentStatus = pgEnum('prepayment_status', ['posted', 'cancelled']);
+
+/** Deklarata e kështit tremujor: Dt 1510 parapagimi / Kr 2400 detyrimi ndaj ATK-së, në ditën e fundit të tremujorit. */
+export const taxPrepayments = pgTable('tax_prepayments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  year: integer('year').notNull(),
+  quarter: integer('quarter').notNull(),
+  regime: text('regime').notNull(),
+  method: text('method'),
+  /** Baza: të ardhurat bruto të tremujorit, fitimi deri në fund të tremujorit, ose tatimi i vitit të kaluar */
+  base: numeric('base', { precision: 18, scale: 2 }).notNull(),
+  /** Shuma e llogaritur nga aplikacioni */
+  computed: numeric('computed', { precision: 18, scale: 2 }).notNull(),
+  /** Shuma e deklaruar (mund të ndryshojë nga e llogaritura, p.sh. me vlerësimin e kontabilistit) */
+  amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
+  due: date('due').notNull(),
+  note: text('note'),
+  status: prepaymentStatus('status').notNull().default('posted'),
+  /** Mungon kur kësti është 0 (deklarata dorëzohet, por pa regjistrim) */
+  journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
+  reversalEntryId: uuid('reversal_entry_id').references(() => journalEntries.id),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('tax_prepayments_quarter_uq').on(t.businessId, t.year, t.quarter).where(sql`${t.status} = 'posted'`),
+  check('tax_prepayments_quarter_ck', sql`${t.quarter} between 1 and 4`),
+  check('tax_prepayments_amount_ck', sql`${t.amount} >= 0 and ${t.computed} >= 0`),
+  check('tax_prepayments_entry_ck', sql`(${t.amount} = 0) = (${t.journalEntryId} is null)`),
+]);
