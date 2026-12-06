@@ -11,7 +11,7 @@ import { Reflector } from '@nestjs/core';
 import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import type { AuthedRequest } from '../auth/auth.guard';
-import { PERMISSIONS, type Permission } from '../common/permissions';
+import { PERMISSION_LABELS, PERMISSIONS, type Permission } from '../common/permissions';
 import { DbService, type Tx } from '../db/db.service';
 import { businessMembers, businesses, firmMembers, roles } from '../db/schema';
 
@@ -60,7 +60,7 @@ export class BusinessGuard implements CanActivate {
     if (!access) throw new NotFoundException('Biznesi nuk u gjet');
     const needed = this.reflector.getAllAndOverride<Permission | undefined>(REQUIRED_PERMISSION, [ctx.getHandler(), ctx.getClass()]);
     if (needed && !access.permissions.includes(needed)) {
-      throw new ForbiddenException(`Nuk keni lejen "${needed}"`);
+      throw new ForbiddenException(`Roli juaj nuk lejon ${PERMISSION_LABELS[needed]}`);
     }
     req.business = { userId: req.userId, businessId, ...access };
     return true;

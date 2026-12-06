@@ -30,3 +30,34 @@ export const PERMISSIONS = [
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
+
+/** Emrat e lejeve për mesazhet e gabimit ("Roli juaj nuk lejon ..."). */
+export const PERMISSION_LABELS: Record<Permission, string> = {
+  'business.read': 'shikimin e biznesit',
+  'business.manage': 'ndryshimin e të dhënave të biznesit',
+  'members.manage': 'menaxhimin e përdoruesve',
+  'accounts.read': 'shikimin e planit kontabël',
+  'accounts.manage': 'ndryshimin e planit kontabël',
+  'journal.read': 'shikimin e regjistrimeve kontabël',
+  'journal.create': 'krijimin e regjistrimeve kontabël',
+  'journal.post': 'postimin e regjistrimeve kontabël',
+  'journal.reverse': 'stornimin e regjistrimeve kontabël',
+  'period.close': 'mbylljen e periudhave',
+  'reports.read': 'raportet dhe TVSH-në',
+  'partners.manage': 'shtimin dhe ndryshimin e partnerëve',
+  'invoices.read': 'shikimin e faturave',
+  'invoices.create': 'krijimin dhe ndryshimin e faturave',
+  'invoices.issue': 'lëshimin, anulimin dhe kujtesat e faturave',
+  'bank.read': 'shikimin e bankës',
+  'bank.manage': 'importin dhe përputhjen e bankës',
+  'opening.manage': 'gjendjen fillestare',
+  'cash.read': 'shikimin e arkës',
+  'cash.manage': 'mandatet e arkës',
+  'fiscal.read': 'shikimin e kuponëve fiskalë',
+  'fiscal.issue': 'lëshimin e kuponëve fiskalë',
+  'fiscal.manage': 'cilësimet dhe pajisjet fiskale',
+  'payroll.read': 'shikimin e pagave',
+  'payroll.manage': 'llogaritjen e pagave dhe punonjësit',
+  'inventory.read': 'shikimin e inventarit',
+  'inventory.manage': 'artikujt dhe dokumentet e magazinës',
+};

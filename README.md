@@ -208,7 +208,7 @@ Te **Përdoruesit** (menyja e biznesit, vetëm për pronarin/administratorin e z
 - I ftuari merr një lidhje që vlen 7 ditë dhe përdoret një herë. Pa llogari, krijon fjalëkalimin; me llogari, kyçet. Ftesën e pranon vetëm llogaria me email-in e ftesës.
 - Pa `SMTP_URL` email-i nuk dërgohet, por lidhja shfaqet te zyra për ta dërguar vetë (butoni "Kopjo").
 - Ftesat ridërgohen (lidhja e vjetër nuk vlen më) ose anulohen; rolet ndryshohen dhe qasja hiqet nga e njëjta faqe.
-- Menyja dhe paneli shfaqin vetëm atë që lejon roli; lejet i zbaton edhe API-ja dhe baza (RLS).
+- Menyja, paneli dhe butonat e veprimeve shfaqin vetëm atë që lejon roli; një faqe pa leje (edhe me lidhje direkte) tregon "Nuk keni qasje në këtë faqe". Lejet i zbaton edhe API-ja (me mesazh si "Roli juaj nuk lejon krijimin dhe ndryshimin e faturave") dhe baza (RLS).
 - Në bazë ruhet vetëm hash-i i tokenit. Ftesat i sheh vetëm zyra; pranimi bëhet me funksionin `app_accept_invitation`, që kontrollon afatin, statusin dhe email-in (`drizzle/0023_invitations_rules.sql`).
 
 ## Struktura

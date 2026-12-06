@@ -76,7 +76,9 @@ describe('Përdoruesit e biznesit: ftesat, pranimi, rolet', () => {
     expect(list).toHaveLength(1);
     expect(list[0].access.role).toBe('client_owner');
     // Vetëm lexim: nuk krijon fatura, nuk menaxhon përdorues
-    expect((await owner.post(`/businesses/${b}/partners`).send({ name: 'X' })).status).toBe(403);
+    const denied = await owner.post(`/businesses/${b}/partners`).send({ name: 'X' });
+    expect(denied.status).toBe(403);
+    expect(denied.body.message).toBe('Roli juaj nuk lejon shtimin dhe ndryshimin e partnerëve');
     expect((await owner.get(`/businesses/${b}/users`)).status).toBe(403);
     expect((await owner.post(`/businesses/${b}/invitations`).send({ email: 'x@x.test', roleKey: 'cashier' })).status).toBe(403);
     // Kyçja normale funksionon
