@@ -950,6 +950,7 @@ const PEOPLE = [
   { biz: 'studio', email: 'blerta@studio-bardhi.test', roleKey: 'client_owner', fullName: 'Blerta Bardhi', label: 'pronarja e Studio Bardhi (raportet + portali i dokumenteve)' },
   { biz: 'market', email: 'kryesori@zyra-demo.test', roleKey: 'chief_accountant', fullName: 'Liridona Hoxha', label: 'kontabilistja kryesore e Market Dardania (edhe përdoruesit)' },
   { biz: 'market', email: 'kontabilisti@zyra-demo.test', roleKey: 'accountant', fullName: 'Arben Kastrati', label: 'kontabilisti i Market Dardania (puna e përditshme)' },
+  { biz: 'studio', email: 'kryesori.studio@zyra-demo.test', roleKey: 'chief_accountant', fullName: 'Valbona Shala', label: 'kontabilistja kryesore e Studio Bardhi (edhe përdoruesit)' },
 ] as const;
 
 async function people(api: Api, base: string, biz: { market: Biz; studio: Biz }) {
