@@ -18,6 +18,7 @@ export function ItemForm({ businessId, accounts, item, onCancel, onSaved }: {
     stockAccountId: item?.stockAccountId ?? stockAccounts.find((a) => a.code === '1300')?.id ?? '',
     revenueAccountId: item?.revenueAccountId ?? revenueAccounts.find((a) => a.code === '4100')?.id ?? '',
     active: item?.active ?? true,
+    kind: item?.kind ?? 'stock' as 'stock' | 'recipe',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -66,6 +67,14 @@ export function ItemForm({ businessId, accounts, item, onCancel, onSaved }: {
         <label className="label" htmlFor="it-unit">Njësia</label>
         <input id="it-unit" className="input" value={f.unit} onChange={(e) => set({ unit: e.target.value })} list="units" />
         <datalist id="units">{['copë', 'kg', 'l', 'm', 'm²', 'pako', 'kuti'].map((u) => <option key={u} value={u} />)}</datalist>
+      </div>
+      <div className="md:col-span-2">
+        <label className="label" htmlFor="it-kind">Lloji</label>
+        <select id="it-kind" className="input" value={f.kind} disabled={!!item && Number(item.totalQuantity) !== 0}
+          onChange={(e) => set({ kind: e.target.value as 'stock' | 'recipe' })}>
+          <option value="stock">Artikull me stok (mall, lëndë, produkt)</option>
+          <option value="recipe">Recetë: pjatë/pije pa stok, dalin përbërësit</option>
+        </select>
       </div>
       <div>
         <label className="label" htmlFor="it-barcode">Barkodi</label>

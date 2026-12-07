@@ -1,8 +1,8 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
 import { ZodPipe } from '../common/zod.pipe';
-import { DocumentQuery, DocumentSchema, InventoryService, ItemSchema, ItemUpdateSchema, WarehouseSchema, type DocumentInput } from './inventory.service';
+import { ComponentsSchema, DocumentQuery, DocumentSchema, InventoryService, ProductionSchema, ItemSchema, ItemUpdateSchema, WarehouseSchema, type DocumentInput } from './inventory.service';
 
 const WarehouseQuery = z.object({ warehouseId: z.uuid().optional() });
 const CardQuery = z.object({ from: z.iso.date(), to: z.iso.date(), warehouseId: z.uuid().optional() });
@@ -55,6 +55,25 @@ export class InventoryController {
   @RequirePermission('inventory.manage')
   deleteItem(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.inv.deleteItem(ctx, id);
+  }
+
+  /** Receta (restorant) ose norma e prodhimit, me koston e sotme dhe marzhin. */
+  @Get('items/:id/components')
+  @RequirePermission('inventory.read')
+  components(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.inv.components(ctx, id);
+  }
+
+  @Put('items/:id/components')
+  @RequirePermission('inventory.manage')
+  setComponents(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(ComponentsSchema)) body: z.infer<typeof ComponentsSchema>) {
+    return this.inv.setComponents(ctx, id, body);
+  }
+
+  @Post('production')
+  @RequirePermission('inventory.manage')
+  produce(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(ProductionSchema)) body: z.infer<typeof ProductionSchema>) {
+    return this.inv.produce(ctx, body);
   }
 
   @Get('items/:id/card')

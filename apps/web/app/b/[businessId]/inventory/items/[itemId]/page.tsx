@@ -7,6 +7,8 @@ import { api, eur, qty } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
 import { useQueryParams } from '../../../reports/shell';
 import type { ItemCard, Warehouse } from '@/lib/inventory';
+import { useCan } from '@/components/business-context';
+import { Recipe } from './recipe';
 
 const yearStart = () => `${new Date().getFullYear()}-01-01`;
 const today = () => new Date().toISOString().slice(0, 10);
@@ -14,6 +16,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 function Card() {
   const { businessId, itemId } = useParams<{ businessId: string; itemId: string }>();
   const business = useBusiness();
+  const can = useCan();
   const [q, setQ] = useQueryParams({ from: yearStart(), to: today(), wh: '' });
   const [card, setCard] = useState<ItemCard>();
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -53,6 +56,7 @@ function Card() {
         </div>
       </header>
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      <Recipe businessId={businessId} itemId={itemId} canManage={can('inventory.manage')} />
       {card && (
         <div className="card overflow-x-auto p-0 print:border-0 print:shadow-none">
           <table className="table min-w-[920px] print:min-w-0 print:text-xs">

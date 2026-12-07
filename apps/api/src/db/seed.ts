@@ -829,6 +829,67 @@ async function construction(api: Api, firmId: string) {
   return { b, situations };
 }
 
+// ---------- 5. Furra Dukagjini: prodhim me normë (buka, kroasanët) dhe recetë (sanduiçi) ----------
+
+async function bakery(api: Api, firmId: string) {
+  const b = new Biz(api, (await api.post('/businesses', { firmId, name: 'Furra Dukagjini Sh.p.k.', categoryKey: 'manufacturing', legalForm: 'shpk', vatRegistered: true, nui: '810999222', vatNumber: '330999222', address: 'Rr. Remzi Ademaj 21', municipality: 'Prizren' })).id, 'Furra Dukagjini Sh.p.k.');
+  await b.load();
+  b.bankId = (await api.post(b.p('/bank/accounts'), { name: 'Llogaria e furrës', iban: 'XK051212012345678914' })).id;
+  await api.put(b.p('/opening'), { date: `${Y}-01-01`, lines: [{ accountId: b.acc['1110'], debit: '15000' }, { accountId: b.acc['3100'], credit: '15000' }] });
+  await api.post(b.p('/opening/post'));
+  const item = async (body: J) => (await api.post(b.p('/inventory/items'), body)).id as string;
+  const raw = { stockAccountId: b.acc['1310'], vatRate: 8 };
+  const flour = await item({ ...raw, code: 'L01', name: 'Miell T-500', unit: 'kg' });
+  const yeast = await item({ ...raw, code: 'L02', name: 'Maja e bukës', unit: 'kg' });
+  const butter = await item({ ...raw, code: 'L03', name: 'Gjalpë', unit: 'kg', vatRate: 18 });
+  const cheese = await item({ ...raw, code: 'L04', name: 'Djathë i bardhë', unit: 'kg' });
+  const bread = await item({ code: 'P01', name: 'Bukë shtëpie 600 g', unit: 'copë', vatRate: 8, salePrice: '0.54', stockAccountId: b.acc['1320'] });
+  const croissant = await item({ code: 'P02', name: 'Kroasant me gjalpë', unit: 'copë', vatRate: 18, salePrice: '0.71', stockAccountId: b.acc['1320'] });
+  const sandwich = await item({ code: 'R01', name: 'Sanduiç me djathë', unit: 'copë', vatRate: 18, salePrice: '1.77', kind: 'recipe' });
+  await api.put(b.p(`/inventory/items/${bread}/components`), { components: [{ itemId: flour, quantity: '0.42' }, { itemId: yeast, quantity: '0.008' }] });
+  await api.put(b.p(`/inventory/items/${croissant}/components`), { components: [{ itemId: flour, quantity: '0.05' }, { itemId: butter, quantity: '0.025' }, { itemId: yeast, quantity: '0.002' }] });
+  await api.put(b.p(`/inventory/items/${sandwich}/components`), { components: [{ itemId: bread, quantity: '0.5' }, { itemId: cheese, quantity: '0.06' }] });
+  const mill = await b.partner({ name: 'Mulliri i Dukagjinit', isCustomer: false, isSupplier: true, nui: '810700001' });
+  const dairy = await b.partner({ name: 'Bylmeti Sh.p.k.', isCustomer: false, isSupplier: true, nui: '810700002' });
+  const shopNames = ['Market Dardania Sh.p.k.', 'Kafe Shadërvani', 'Shkolla "Lidhja e Prizrenit"'];
+  const shops = [await b.partner({ name: shopNames[0], nui: '810123456' }), await b.partner({ name: shopNames[1] }), await b.partner({ name: shopNames[2] })];
+  const wh = (await api.get(b.p('/inventory/warehouses')))[0].id;
+
+  let runs = 0;
+  for (const m of months.filter((x) => x >= CUR_MONTH - 2)) {
+    const pd = day(m, 1);
+    if (!pd) continue;
+    const f = await b.invoice({ kind: 'purchase', partnerId: mill, number: `MD-${pad(m)}`, issueDate: pd, dueDate: addDays(pd, 15), lines: [
+      { description: 'Miell T-500 (thasë 25 kg)', accountId: b.acc['1310'], itemId: flour, quantity: 3000, unitPrice: 0.46, vatRate: 8 },
+      { description: 'Maja e bukës', accountId: b.acc['1310'], itemId: yeast, quantity: 60, unitPrice: 3.2, vatRate: 8 }] });
+    b.payInvoiceByBank(f, addDays(pd, 14), f.total, 'Mulliri i Dukagjinit', false);
+    const d = await b.invoice({ kind: 'purchase', partnerId: dairy, number: `BY-${pad(m)}`, issueDate: pd, dueDate: addDays(pd, 10), lines: [
+      { description: 'Gjalpë 82%', accountId: b.acc['1310'], itemId: butter, quantity: 120, unitPrice: 6.9, vatRate: 18 },
+      { description: 'Djathë i bardhë', accountId: b.acc['1310'], itemId: cheese, quantity: 40, unitPrice: 5.4, vatRate: 8 }] });
+    b.payInvoiceByBank(d, addDays(pd, 9), d.total, 'Bylmeti Sh.p.k.', false);
+    for (const wd of [3, 10, 17, 24]) {
+      const date = day(m, wd);
+      if (!date) break;
+      await api.post(b.p('/inventory/production'), { date, warehouseId: wh, itemId: bread, quantity: '1500', extraCost: '180', extraAccountId: b.acc['5200'] });
+      await api.post(b.p('/inventory/production'), { date, warehouseId: wh, itemId: croissant, quantity: '800', extraCost: '60', extraAccountId: b.acc['5200'] });
+      runs += 2;
+      const sd = day(m, wd + 3);
+      if (!sd) continue;
+      for (const [i, shop] of shops.entries()) {
+        const inv = await b.invoice({ kind: 'sales', partnerId: shop, issueDate: sd, dueDate: addDays(sd, 15), lines: [
+          { description: 'Bukë shtëpie 600 g', accountId: b.acc['4100'], itemId: bread, quantity: [700, 250, 300][i], unitPrice: 0.5, vatRate: 8 },
+          { description: 'Kroasant me gjalpë', accountId: b.acc['4100'], itemId: croissant, quantity: [300, 250, 150][i], unitPrice: 0.6, vatRate: 18 },
+          ...(i === 2 ? [{ description: 'Sanduiç me djathë', accountId: b.acc['4100'], itemId: sandwich, quantity: 120, unitPrice: 1.5, vatRate: 18 }] : [])] });
+        if (addDays(sd, 15) < TODAY) b.payInvoiceByBank(inv, addDays(sd, 15), inv.total, shopNames[i], true);
+      }
+    }
+  }
+  await b.payVat();
+  b.bankFees();
+  await b.importBank();
+  return { b, runs };
+}
+
 // ---------- 3. Berberi Ardi: biznes individual, pa TVSH, vetëm arkë ----------
 
 async function barber(api: Api, firmId: string) {
@@ -981,6 +1042,8 @@ async function main() {
     console.log(`  ✓ ${r.b.name}: ${r.b.stats.sales} fatura shitjeje, ${r.b.stats.purchases} blerjeje, ${r.b.stats.cashDocs} mandate arke`);
     const c = await construction(api, firmId);
     console.log(`  ✓ ${c.b.name}: 2 projekte, preventivi i shkollës me ${BOQ.length} pozicione dhe ${c.situations} situacione`);
+    const k = await bakery(api, firmId);
+    console.log(`  ✓ ${k.b.name}: normat e bukës dhe kroasantëve, ${k.runs} prodhime dhe receta e sanduiçit`);
     const users = await people(api, base, { market: m.b, studio: s.b });
     console.log(`  ✓ ${PEOPLE.length} përdorues të bizneseve dhe 1 ftesë në pritje`);
     const n = await portal(api, users['pronari@market-dardania.test'], m.b);

@@ -4,14 +4,25 @@ export type Item = {
   id: string; code: string; barcode: string | null; name: string; unit: string; vatRate: string; salePrice: string;
   stockAccountId: string; stockAccountCode: string; revenueAccountId: string; revenueAccountCode: string; active: boolean;
   totalQuantity: string; totalValue: string; avgCost: string | null;
+  /** stock: me gjendje në magazinë; recipe: pjatë pa stok (në shitje dalin përbërësit) */
+  kind: 'stock' | 'recipe';
+  /** Numri i përbërësve të recetës / normës */
+  components: number;
   /** Sasia në magazinën e filtruar (ose gjithsej) */
   quantity: string;
 };
 
-export type StockKind = 'receipt' | 'issue' | 'transfer' | 'count' | 'sale' | 'purchase' | 'pos' | 'sale_return' | 'purchase_return' | 'pos_return';
+export type StockKind = 'receipt' | 'issue' | 'transfer' | 'count' | 'sale' | 'purchase' | 'pos' | 'sale_return' | 'purchase_return' | 'pos_return' | 'production';
 export const KIND_LABEL: Record<StockKind, string> = {
   receipt: 'Hyrje në magazinë', issue: 'Dalje nga magazina', transfer: 'Transferim', count: 'Inventarizim',
-  sale: 'Shitje me faturë', purchase: 'Blerje me faturë', pos: 'Shitje me kupon fiskal', sale_return: 'Kthim nga blerësi', purchase_return: 'Kthim te furnitori', pos_return: 'Kthim në arkën fiskale',
+  sale: 'Shitje me faturë', purchase: 'Blerje me faturë', pos: 'Shitje me kupon fiskal', sale_return: 'Kthim nga blerësi', purchase_return: 'Kthim te furnitori', pos_return: 'Kthim në arkën fiskale', production: 'Prodhim',
+};
+
+/** Receta ose norma e prodhimit me koston e sotme të përbërësve. */
+export type Recipe = {
+  itemId: string; kind: 'stock' | 'recipe';
+  components: { itemId: string; code: string; name: string; unit: string; quantity: string; avgCost: string | null; cost: string }[];
+  cost: string; missingCost: boolean; salePriceNet: string; margin: string; marginPct: number | null;
 };
 /** Llojet që krijohen me dorë te Inventari */
 export const MANUAL_KINDS = ['receipt', 'issue', 'transfer', 'count'] as const;

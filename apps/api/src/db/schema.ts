@@ -797,6 +797,9 @@ export const warehouses = pgTable('warehouses', {
 ]);
 
 /** Artikulli i stokut. Çmimi i shitjes përfshin TVSH-në (si në pakicë); kosto mbahet nga lëvizjet. */
+/** stock: artikull me gjendje në magazinë; recipe: pjatë/produkt pa stok, në shitje dalin përbërësit e recetës */
+export const itemKind = pgEnum('item_kind', ['stock', 'recipe']);
+
 export const items = pgTable('items', {
   id: uuid('id').primaryKey().defaultRandom(),
   businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
@@ -808,6 +811,7 @@ export const items = pgTable('items', {
   salePrice: numeric('sale_price', { precision: 18, scale: 4 }).notNull().default('0'),
   stockAccountId: uuid('stock_account_id').notNull().references(() => accounts.id),
   revenueAccountId: uuid('revenue_account_id').notNull().references(() => accounts.id),
+  kind: itemKind('kind').notNull().default('stock'),
   active: boolean('active').notNull().default(true),
   createdAt: createdAt(),
 }, (t) => [
@@ -817,7 +821,24 @@ export const items = pgTable('items', {
   check('items_price_ck', sql`${t.salePrice} >= 0`),
 ]);
 
-export const stockDocKind = pgEnum('stock_doc_kind', ['receipt', 'issue', 'transfer', 'count', 'sale', 'purchase', 'pos', 'sale_return', 'purchase_return', 'pos_return']);
+export const stockDocKind = pgEnum('stock_doc_kind', ['receipt', 'issue', 'transfer', 'count', 'sale', 'purchase', 'pos', 'sale_return', 'purchase_return', 'pos_return', 'production']);
+
+/**
+ * Receta (restorant) ose norma e prodhimit (fabrikë): sasia e përbërësit për 1 njësi të artikullit.
+ * Përbërësit janë gjithmonë artikuj me stok.
+ */
+export const itemComponents = pgTable('item_components', {
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  itemId: uuid('item_id').notNull().references(() => items.id, { onDelete: 'cascade' }),
+  componentId: uuid('component_id').notNull().references(() => items.id),
+  lineNo: integer('line_no').notNull(),
+  quantity: numeric('quantity', { precision: 18, scale: 4 }).notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.itemId, t.componentId] }),
+  index('item_components_component_idx').on(t.componentId),
+  check('item_components_qty_ck', sql`${t.quantity} > 0`),
+  check('item_components_self_ck', sql`${t.itemId} <> ${t.componentId}`),
+]);
 export const stockDocStatus = pgEnum('stock_doc_status', ['posted', 'cancelled']);
 
 /**
@@ -873,6 +894,8 @@ export const stockMovements = pgTable('stock_movements', {
   value: numeric('value', { precision: 18, scale: 2 }).notNull(),
   /** Lëvizje e anulimit të dokumentit */
   reversal: boolean('reversal').notNull().default(false),
+  /** Përbërësi doli për shitjen e kësaj recete (pjate): kosto i takon recetës në analitikë */
+  soldItemId: uuid('sold_item_id').references((): AnyPgColumn => items.id),
   createdAt: createdAt(),
 }, (t) => [
   uniqueIndex('stock_movements_seq_uq').on(t.seq),

@@ -212,8 +212,8 @@ export class AnalyticsService {
           from fiscal_coupon_items ci join fiscal_coupons c on c.id = ci.coupon_id join fiscal_settings s on s.environment = c.environment
          where ci.item_id is not null and c.date between ${from}::date and ${to}::date),
       cost as (
-        select m.item_id, -sum(m.value) as cost from stock_movements m join stock_documents d on d.id = m.document_id
-         where d.kind in ('sale', 'pos', 'sale_return', 'pos_return') and m.date between ${from}::date and ${to}::date group by m.item_id)
+        select coalesce(m.sold_item_id, m.item_id) as item_id, -sum(m.value) as cost from stock_movements m join stock_documents d on d.id = m.document_id
+         where d.kind in ('sale', 'pos', 'sale_return', 'pos_return') and m.date between ${from}::date and ${to}::date group by 1)
       select it.id, it.code, it.name, it.unit, sum(r.qty)::numeric(18,3)::text as qty, sum(r.revenue)::numeric(18,2)::text as revenue,
              coalesce(max(c.cost), 0)::numeric(18,2)::text as cost
         from rev r join items it on it.id = r.item_id left join cost c on c.item_id = r.item_id

@@ -4,7 +4,7 @@ import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
-import { accounts, businesses, creditNoteLines, creditNotes, invoiceLines, invoices, items, partners, stockDocuments, stockMovements, warehouses } from '../db/schema';
+import { accounts, businesses, creditNoteLines, creditNotes, invoiceLines, invoices, itemComponents, items, partners, stockDocuments, stockMovements, warehouses } from '../db/schema';
 import { CONTROL_ACCOUNTS, CUSTOMS_PAYABLE } from '../invoices/invoice-math';
 import { LedgerService } from '../ledger/ledger.service';
 
@@ -23,9 +23,27 @@ export const ItemSchema = z.object({
   salePrice: decimal(4, 'Çmimi').default('0'),
   stockAccountId: z.uuid().optional(),
   revenueAccountId: z.uuid().optional(),
+  /** recipe: pjatë/produkt pa stok; në shitje dalin përbërësit */
+  kind: z.enum(['stock', 'recipe']).optional(),
   active: z.boolean().optional(),
 });
 export const ItemUpdateSchema = ItemSchema.partial();
+
+/** Receta / norma: sasia e çdo përbërësi për 1 njësi të artikullit. */
+export const ComponentsSchema = z.object({
+  components: z.array(z.object({ itemId: z.uuid(), quantity: positive(4, 'Sasia') })).max(100),
+});
+
+/** Prodhimi: përbërësit dalin me koston mesatare (sipas normës ose sasive të vërteta), produkti hyn me koston e tyre + kosto shtesë. */
+export const ProductionSchema = z.object({
+  date: z.iso.date(), warehouseId: z.uuid(), itemId: z.uuid(), quantity: positive(3, 'Sasia e prodhuar'),
+  description: z.string().trim().max(300).optional(),
+  /** Puna, energjia etj. që i shtohen kostos së produktit (kreditohen në llogarinë e zgjedhur) */
+  extraCost: decimal(2, 'Kosto shtesë').optional(),
+  extraAccountId: z.uuid().optional(),
+  /** Sasitë e vërteta të përbërësve; mungojnë: norma × sasia */
+  lines: z.array(z.object({ itemId: z.uuid(), quantity: positive(3, 'Sasia') })).min(1).max(200).optional(),
+});
 
 export const DocumentSchema = z.discriminatedUnion('kind', [
   z.object({
@@ -50,11 +68,11 @@ export const DocumentSchema = z.discriminatedUnion('kind', [
 ]);
 export type DocumentInput = z.infer<typeof DocumentSchema>;
 
-export const DocumentQuery = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional(), kind: z.enum(['receipt', 'issue', 'transfer', 'count', 'sale', 'purchase', 'pos', 'sale_return', 'purchase_return', 'pos_return']).optional() });
+export const DocumentQuery = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional(), kind: z.enum(['receipt', 'issue', 'transfer', 'count', 'sale', 'purchase', 'pos', 'sale_return', 'purchase_return', 'pos_return', 'production']).optional() });
 
 export const KIND_LABEL = {
   receipt: 'Hyrje në magazinë', issue: 'Dalje nga magazina', transfer: 'Transferim', count: 'Inventarizim',
-  sale: 'Shitje me faturë', purchase: 'Blerje me faturë', pos: 'Shitje me kupon fiskal', sale_return: 'Kthim nga blerësi', purchase_return: 'Kthim te furnitori', pos_return: 'Kthim në arkën fiskale',
+  sale: 'Shitje me faturë', purchase: 'Blerje me faturë', pos: 'Shitje me kupon fiskal', sale_return: 'Kthim nga blerësi', purchase_return: 'Kthim te furnitori', pos_return: 'Kthim në arkën fiskale', production: 'Prodhim',
 } as const;
 type Kind = keyof typeof KIND_LABEL;
 
@@ -63,7 +81,8 @@ const COGS = '5100';
 const SHORTAGE = '5900';
 const SURPLUS = '4900';
 
-type Move = { itemId: string; warehouseId: string; quantity: Decimal; value: Decimal };
+type Move = { itemId: string; warehouseId: string; quantity: Decimal; value: Decimal; soldItemId?: string | null };
+type MoveIn = { itemId: string; warehouseId: string; quantity: Decimal; value?: Decimal; soldItemId?: string | null };
 
 @Injectable()
 export class InventoryService {
@@ -118,7 +137,8 @@ export class InventoryService {
       const rows = await tx.execute<Record<string, string | boolean | null>>(sql`
         select i.id, i.code, i.barcode, i.name, i.unit, i.vat_rate::text as "vatRate", i.sale_price::text as "salePrice",
                i.stock_account_id as "stockAccountId", sa.code as "stockAccountCode", i.revenue_account_id as "revenueAccountId",
-               ra.code as "revenueAccountCode", i.active,
+               ra.code as "revenueAccountCode", i.active, i.kind,
+               (select count(*)::int from item_components c where c.item_id = i.id) as components,
                coalesce(t.q, 0)::numeric(18,3)::text as "totalQuantity", coalesce(t.v, 0)::numeric(18,2)::text as "totalValue",
                case when coalesce(t.q, 0) > 0 then (t.v / t.q)::numeric(18,4)::text end as "avgCost",
                coalesce(w.q, 0)::numeric(18,3)::text as quantity
@@ -163,6 +183,109 @@ export class InventoryService {
       const r = await tx.delete(items).where(eq(items.id, id)).returning({ id: items.id });
       if (!r.length) throw new NotFoundException('Artikulli nuk u gjet');
       await this.ledger.audit(tx, ctx, 'delete', 'item', id);
+    });
+  }
+
+  /** Receta / norma me koston e sotme të përbërësve (kosto mesatare) dhe marzhin ndaj çmimit të shitjes. */
+  components(ctx: BusinessContext, id: string) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => this.loadComponents(tx, id));
+  }
+
+  private async loadComponents(tx: Tx, id: string) {
+    const [it] = await tx.select().from(items).where(eq(items.id, id));
+    if (!it) throw new NotFoundException('Artikulli nuk u gjet');
+    const rows = (await tx.execute<{ itemId: string; code: string; name: string; unit: string; quantity: string; avgCost: string | null }>(sql`
+      select c.component_id as "itemId", i.code, i.name, i.unit, c.quantity::text,
+             (select case when sum(m.quantity) > 0 then (sum(m.value) / sum(m.quantity))::text end from stock_movements m where m.item_id = c.component_id) as "avgCost"
+        from item_components c join items i on i.id = c.component_id where c.item_id = ${id} order by c.line_no`)).rows;
+    const lines = rows.map((r) => ({ ...r, avgCost: r.avgCost ? new Decimal(r.avgCost).toFixed(4) : null, cost: new Decimal(r.quantity).mul(r.avgCost ?? 0).toFixed(4) }));
+    const cost = lines.reduce((s, l) => s.plus(l.cost), new Decimal(0)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    // Çmimi i shitjes përfshin TVSH-në: marzhi llogaritet mbi çmimin pa TVSH
+    const net = new Decimal(it.salePrice).div(new Decimal(it.vatRate).div(100).plus(1)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    const margin = net.minus(cost);
+    return {
+      itemId: it.id, kind: it.kind, components: lines, cost: cost.toFixed(2), missingCost: lines.some((l) => l.avgCost === null),
+      salePriceNet: net.toFixed(2), margin: margin.toFixed(2), marginPct: net.isZero() ? null : margin.div(net).times(100).toDecimalPlaces(1).toNumber(),
+    };
+  }
+
+  setComponents(ctx: BusinessContext, id: string, input: z.infer<typeof ComponentsSchema>) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const [it] = await tx.select({ id: items.id }).from(items).where(eq(items.id, id)).for('update');
+      if (!it) throw new NotFoundException('Artikulli nuk u gjet');
+      const seen = new Set<string>();
+      for (const c of input.components) {
+        if (c.itemId === id) throw new BadRequestException('Artikulli nuk është përbërës i vetvetes');
+        if (seen.has(c.itemId)) throw new BadRequestException('Një përbërës përsëritet');
+        seen.add(c.itemId);
+      }
+      await tx.delete(itemComponents).where(eq(itemComponents.itemId, id));
+      if (input.components.length) {
+        await tx.insert(itemComponents).values(input.components.map((c, i) => ({ businessId: ctx.businessId, itemId: id, componentId: c.itemId, lineNo: i + 1, quantity: c.quantity })));
+      }
+      await this.ledger.audit(tx, ctx, 'set_components', 'item', id, input);
+      return this.loadComponents(tx, id);
+    });
+  }
+
+  /** Rreshtat e shitjes: receta zëvendësohet me përbërësit e saj (sasia × sasia e shitur). */
+  private async expandRecipes(tx: Tx, lines: { itemId: string; quantity: Decimal }[], warehouseId: string): Promise<MoveIn[]> {
+    const ids = [...new Set(lines.map((l) => l.itemId))];
+    const recipes = new Set((await tx.select({ id: items.id }).from(items).where(and(inArray(items.id, ids), eq(items.kind, 'recipe')))).map((r) => r.id));
+    const comps = new Map<string, { componentId: string; quantity: string }[]>();
+    if (recipes.size) {
+      const rows = await tx.select().from(itemComponents).where(inArray(itemComponents.itemId, [...recipes])).orderBy(asc(itemComponents.lineNo));
+      for (const r of rows) comps.set(r.itemId, [...(comps.get(r.itemId) ?? []), { componentId: r.componentId, quantity: r.quantity }]);
+    }
+    return lines.flatMap((l) => {
+      if (!recipes.has(l.itemId)) return [{ itemId: l.itemId, warehouseId, quantity: l.quantity.neg() }];
+      // Receta pa përbërës (p.sh. shërbim): nuk lëviz stokun
+      return (comps.get(l.itemId) ?? []).map((c) => ({
+        itemId: c.componentId, warehouseId, soldItemId: l.itemId, quantity: l.quantity.mul(c.quantity).toDecimalPlaces(3, Decimal.ROUND_HALF_UP).neg(),
+      })).filter((m) => !m.quantity.isZero());
+    });
+  }
+
+  private async recipeIds(tx: Tx, ids: string[]) {
+    if (!ids.length) return new Set<string>();
+    return new Set((await tx.select({ id: items.id }).from(items).where(and(inArray(items.id, ids), eq(items.kind, 'recipe')))).map((r) => r.id));
+  }
+
+  /** Dokumenti i prodhimit. */
+  produce(ctx: BusinessContext, input: z.infer<typeof ProductionSchema>) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      await this.lock(tx, ctx);
+      const wh = await this.warehouse(tx, input.warehouseId);
+      const [it] = await tx.select().from(items).where(eq(items.id, input.itemId));
+      if (!it) throw new NotFoundException('Artikulli nuk u gjet');
+      if (it.kind !== 'stock') throw new BadRequestException('Receta nuk prodhohet në stok: përbërësit e saj dalin në shitje');
+      const qty = new Decimal(input.quantity);
+      let lines = input.lines?.map((l) => ({ itemId: l.itemId, quantity: new Decimal(l.quantity) }));
+      if (!lines) {
+        const bom = await tx.select().from(itemComponents).where(eq(itemComponents.itemId, it.id)).orderBy(asc(itemComponents.lineNo));
+        if (!bom.length) throw new BadRequestException(`"${it.name}" nuk ka normë: shto përbërësit ose shëno sasitë e përdorura`);
+        lines = bom.map((c) => ({ itemId: c.componentId, quantity: qty.mul(c.quantity).toDecimalPlaces(3, Decimal.ROUND_HALF_UP) })).filter((l) => l.quantity.gt(0));
+      }
+      if (lines.some((l) => l.itemId === it.id)) throw new BadRequestException('Produkti nuk është përbërës i vetvetes');
+      if (new Set(lines.map((l) => l.itemId)).size !== lines.length) throw new BadRequestException('Një përbërës përsëritet');
+      const extra = new Decimal(input.extraCost ?? 0);
+      let counterpart: string | null = null;
+      if (extra.gt(0)) {
+        if (!input.extraAccountId) throw new BadRequestException('Zgjidh llogarinë e kostos shtesë (p.sh. pagat ose shpenzimet e prodhimit)');
+        const [a] = await tx.select({ id: accounts.id, code: accounts.code, isPostable: accounts.isPostable }).from(accounts).where(eq(accounts.id, input.extraAccountId));
+        const control = [...Object.values(CONTROL_ACCOUNTS), CUSTOMS_PAYABLE] as string[];
+        if (!a || !a.isPostable || a.code.startsWith('13') || control.includes(a.code)) throw new BadRequestException('Llogaria e kostos shtesë: zgjidh një llogari analitike (jo stoqe, klientë, furnitorë ose TVSH)');
+        counterpart = a.id;
+      }
+      const id = await this.post(tx, ctx, {
+        kind: 'production', date: input.date, warehouseId: wh.id, counterpartAccountId: counterpart, extraCost: extra,
+        description: input.description || `Prodhim: ${qty.toString()} ${it.unit} ${it.name}`,
+        moves: [
+          ...lines.map((l) => ({ itemId: l.itemId, warehouseId: wh.id, quantity: l.quantity.neg() })),
+          { itemId: it.id, warehouseId: wh.id, quantity: qty },
+        ],
+      });
+      return this.load(tx, id);
     });
   }
 
@@ -255,18 +378,20 @@ export class InventoryService {
     const wh = inv.warehouseId ? await this.warehouse(tx, inv.warehouseId) : await this.defaultWarehouse(tx, ctx);
     const [p] = await tx.select({ name: partners.name }).from(partners).where(eq(partners.id, inv.partnerId));
     const sale = inv.kind === 'sales';
+    if (!sale && (await this.recipeIds(tx, lines.map((l) => l.itemId!))).size) throw new BadRequestException('Receta nuk blihet: bliji përbërësit e saj');
     // Kosto e mallit të shitur i ngarkohet projektit kur të gjithë artikujt e faturës janë të një projekti
     const projectIds = [...new Set(lines.map((l) => l.projectId))];
+    const moves: MoveIn[] = sale ? await this.expandRecipes(tx, lines.map((l) => ({ itemId: l.itemId!, quantity: new Decimal(l.quantity) })), wh.id) : lines.map((l) => ({
+      itemId: l.itemId!, warehouseId: wh.id, quantity: new Decimal(l.quantity),
+      // Blerja hyn me koston e faturës: neto, ose me TVSH kur ajo nuk zbritet (biznes pa TVSH ose rresht i pazbritshëm)
+      value: new Decimal(l.vatDeductible ? l.net : l.total),
+    }));
+    if (!moves.length) return null;
     return this.post(tx, ctx, {
       kind: sale ? 'sale' : 'purchase', date: inv.issueDate, warehouseId: wh.id, invoiceId,
       projectId: sale && projectIds.length === 1 ? projectIds[0] : null,
       description: `Fatura ${sale ? 'e shitjes' : 'e blerjes'} nr. ${inv.number} · ${p.name}`,
-      moves: lines.map((l) => ({
-        itemId: l.itemId!, warehouseId: wh.id,
-        quantity: sale ? new Decimal(l.quantity).neg() : new Decimal(l.quantity),
-        // Blerja hyn me koston e faturës: neto, ose me TVSH kur ajo nuk zbritet (biznes pa TVSH ose rresht i pazbritshëm)
-        value: sale ? undefined : new Decimal(l.vatDeductible ? l.net : l.total),
-      })),
+      moves,
     });
   }
 
@@ -330,8 +455,11 @@ export class InventoryService {
    */
   async fromCreditNote(tx: Tx, ctx: BusinessContext, creditNoteId: string) {
     const [n] = await tx.select().from(creditNotes).where(eq(creditNotes.id, creditNoteId));
-    const lines = await tx.select().from(creditNoteLines)
+    let lines = await tx.select().from(creditNoteLines)
       .where(and(eq(creditNoteLines.creditNoteId, creditNoteId), sql`${creditNoteLines.itemId} is not null`)).orderBy(asc(creditNoteLines.lineNo));
+    // Receta (pjata) nuk kthehet në magazinë: përbërësit u konsumuan
+    const recipes = await this.recipeIds(tx, lines.map((l) => l.itemId!));
+    lines = lines.filter((l) => !recipes.has(l.itemId!));
     if (!n.returnGoods || !lines.length) return null;
     await this.lock(tx, ctx);
     const [orig] = await tx.select({ id: stockDocuments.id, warehouseId: stockDocuments.warehouseId }).from(stockDocuments)
@@ -366,10 +494,9 @@ export class InventoryService {
     if (!withItems.length) return null;
     await this.lock(tx, ctx);
     const wh = await this.defaultWarehouse(tx, ctx);
-    return this.post(tx, ctx, {
-      kind: 'pos', date, warehouseId: wh.id, couponId, description: `Kupon fiskal nr. ${couponNo}`,
-      moves: withItems.map((l) => ({ itemId: l.itemId!, warehouseId: wh.id, quantity: new Decimal(l.quantity).neg() })),
-    });
+    const moves = await this.expandRecipes(tx, withItems.map((l) => ({ itemId: l.itemId!, quantity: new Decimal(l.quantity) })), wh.id);
+    if (!moves.length) return null;
+    return this.post(tx, ctx, { kind: 'pos', date, warehouseId: wh.id, couponId, description: `Kupon fiskal nr. ${couponNo}`, moves });
   }
 
   /**
@@ -377,7 +504,8 @@ export class InventoryService {
    * (jo me koston mesatare të sotme), kështu kosto e mallrave të shitura ulet saktësisht sa u rrit.
    */
   async fromReturnCoupon(tx: Tx, ctx: BusinessContext, couponId: string, couponNo: number, date: string, saleCouponId: string, saleCouponNo: number, lines: { itemId?: string | null; quantity: string }[]) {
-    const withItems = lines.filter((l) => l.itemId);
+    const recipes = await this.recipeIds(tx, lines.filter((l) => l.itemId).map((l) => l.itemId!));
+    const withItems = lines.filter((l) => l.itemId && !recipes.has(l.itemId));
     if (!withItems.length) return null;
     await this.lock(tx, ctx);
     const [orig] = await tx.select({ id: stockDocuments.id, warehouseId: stockDocuments.warehouseId }).from(stockDocuments)
@@ -420,7 +548,9 @@ export class InventoryService {
    */
   private async post(tx: Tx, ctx: BusinessContext, d: {
     kind: Kind; date: string; warehouseId: string; toWarehouseId?: string | null; description: string; counterpartAccountId?: string | null;
-    invoiceId?: string; couponId?: string; creditNoteId?: string; moves: { itemId: string; warehouseId: string; quantity: Decimal; value?: Decimal }[];
+    invoiceId?: string; couponId?: string; creditNoteId?: string; moves: MoveIn[];
+    /** Prodhimi: kosto shtesë që i shtohet produktit (kreditohet te llogaria kundërparti) */
+    extraCost?: Decimal;
     /** Projekti: rreshti i kostos (kundërparti ose 5100) i ngarkohet atij */
     projectId?: string | null;
   }) {
@@ -437,6 +567,7 @@ export class InventoryService {
     }
     const moves: Move[] = [];
     let lastOut = new Decimal(0);
+    let allOut = new Decimal(0);
     for (const m of d.moves) {
       const s = state.get(m.itemId) ?? { q: new Decimal(0), v: new Decimal(0) };
       let value: Decimal;
@@ -447,8 +578,12 @@ export class InventoryService {
         }
         value = m.value !== undefined ? m.value : (q.eq(s.q) ? s.v : s.v.mul(q).div(s.q).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)).neg();
         lastOut = value;
+        allOut = allOut.plus(value);
       } else if (m.value !== undefined) {
         value = m.value;
+      } else if (d.kind === 'production') {
+        // Produkti hyn me koston e përbërësve që dolën + kosto shtesë
+        value = allOut.neg().plus(d.extraCost ?? 0);
       } else if (d.kind === 'transfer') {
         value = lastOut.neg();
       } else if (s.q.gt(0)) {
@@ -457,7 +592,7 @@ export class InventoryService {
         throw new BadRequestException(`"${byId.get(m.itemId)!.name}" nuk ka kosto mesatare (stoku është zero): shëno koston për njësi`);
       }
       state.set(m.itemId, { q: s.q.plus(m.quantity), v: s.v.plus(value) });
-      moves.push({ itemId: m.itemId, warehouseId: m.warehouseId, quantity: m.quantity, value });
+      moves.push({ itemId: m.itemId, warehouseId: m.warehouseId, quantity: m.quantity, value, soldItemId: m.soldItemId ?? null });
     }
 
     // Regjistrimi kontabël sipas llogarisë së stokut
@@ -497,7 +632,7 @@ export class InventoryService {
     }).returning({ id: stockDocuments.id });
     await tx.insert(stockMovements).values(moves.map((m) => ({
       businessId: ctx.businessId, documentId: doc.id, itemId: m.itemId, warehouseId: m.warehouseId, date: d.date,
-      quantity: m.quantity.toFixed(3), value: m.value.toFixed(2),
+      quantity: m.quantity.toFixed(3), value: m.value.toFixed(2), soldItemId: m.soldItemId ?? null,
     })));
     await this.ledger.audit(tx, ctx, 'create', 'stock_document', doc.id, { number, kind: d.kind });
     return doc.id;
@@ -566,7 +701,7 @@ export class InventoryService {
         creditNoteId: stockDocuments.creditNoteId,
         toWarehouseName: sql<string | null>`(select w2.name from warehouses w2 where w2.id = ${stockDocuments.toWarehouseId})`,
         value: sql<string>`(select coalesce(sum(abs(m.value)), 0)::numeric(18,2)::text from stock_movements m
-          where m.document_id = ${stockDocuments.id} and not m.reversal and (${stockDocuments.kind} <> 'transfer' or m.quantity < 0))`,
+          where m.document_id = ${stockDocuments.id} and not m.reversal and (${stockDocuments.kind} <> 'transfer' or m.quantity < 0) and (${stockDocuments.kind} <> 'production' or m.quantity > 0))`,
         lines: sql<number>`(select count(distinct m.item_id)::int from stock_movements m where m.document_id = ${stockDocuments.id})`,
       }).from(stockDocuments).innerJoin(warehouses, eq(warehouses.id, stockDocuments.warehouseId))
         .where(and(q.from ? gte(stockDocuments.date, q.from) : undefined, q.to ? lte(stockDocuments.date, q.to) : undefined, q.kind ? eq(stockDocuments.kind, q.kind) : undefined))

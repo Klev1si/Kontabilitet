@@ -9,6 +9,7 @@ import { useQueryParams } from '../reports/shell';
 import { KIND_LABEL, type Item, type StockDocSummary, type StockKind, type Valuation, type Warehouse } from '@/lib/inventory';
 import { ItemForm } from './item-form';
 import { NewDocument } from './new-document';
+import { ProductionForm } from './production-form';
 import { Warehouses } from './warehouses';
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -25,6 +26,7 @@ function Inventory() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [editing, setEditing] = useState<Item | 'new' | null>(null);
   const [newDoc, setNewDoc] = useState(false);
+  const [production, setProduction] = useState(false);
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string>();
 
@@ -52,7 +54,10 @@ function Inventory() {
         </div>
         {canManage && q.tab === 'items' && !editing && <button className="btn" onClick={() => setEditing('new')}>+ Artikull</button>}
         {canManage && q.tab === 'documents' && !newDoc && (
-          <button className="btn" disabled={!items?.length} title={items?.length ? undefined : 'Shto së pari artikujt'} onClick={() => setNewDoc(true)}>+ Dokument</button>
+          <div className="flex gap-2">
+            {items?.some((i) => i.kind === 'stock' && i.components > 0) && <button className="btn-secondary" onClick={() => setProduction(true)}>+ Prodhim</button>}
+            <button className="btn" disabled={!items?.length} title={items?.length ? undefined : 'Shto së pari artikujt'} onClick={() => setNewDoc(true)}>+ Dokument</button>
+          </div>
         )}
       </div>
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
@@ -97,6 +102,8 @@ function Inventory() {
                     <td>
                       <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/inventory/items/${i.id}`}>{i.name}</Link>
                       {!i.active && <span className="ml-1 rounded bg-slate-200 px-1.5 text-xs text-slate-600">Joaktiv</span>}
+                      {i.kind === 'recipe' && <span className="ml-1 rounded bg-amber-100 px-1.5 text-xs text-amber-900">Recetë · {i.components} përbërës</span>}
+                      {i.kind === 'stock' && i.components > 0 && <span className="ml-1 rounded bg-blue-50 px-1.5 text-xs text-blue-800">Me normë prodhimi</span>}
                       {i.barcode && <div className="text-xs text-slate-500">{i.barcode}</div>}
                     </td>
                     <td>{i.unit}</td>
@@ -118,6 +125,10 @@ function Inventory() {
 
       {q.tab === 'documents' && (
         <>
+          {production && items && (
+            <ProductionForm businessId={businessId} warehouses={warehouses} items={items} accounts={accounts}
+              onCancel={() => setProduction(false)} onDone={(d) => router.push(`/b/${businessId}/inventory/${d.id}`)} />
+          )}
           {newDoc && items && (
             <NewDocument businessId={businessId} warehouses={warehouses} items={items} accounts={accounts}
               onCancel={() => setNewDoc(false)} onDone={(d) => router.push(`/b/${businessId}/inventory/${d.id}`)} />
