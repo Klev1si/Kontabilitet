@@ -2,11 +2,29 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, eur, type Account, type Invoice, type InvoiceKind, type Partner, type WithholdingCategory } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
 import { PartnerForm } from '@/components/partner-form';
 import type { Item, Warehouse } from '@/lib/inventory';
+
+/** Propozimi i API-së nga leximi i faturës së blerjes (asgjë nuk ruhet pa e konfirmuar përdoruesi). */
+type InvoiceReading = {
+  engine: 'local' | 'claude';
+  source: 'pdf-text' | 'pdf-ocr' | 'image-ocr' | 'claude';
+  supplier: { nui: string | null; vatNumber: string | null; name: string | null };
+  number: string | null;
+  issueDate: string | null;
+  dueDate: string | null;
+  total: string | null;
+  lines: { vatRate: number; base: string; vat: string }[];
+  items: { description: string; quantity: string; unitPrice: string; vatRate: number }[];
+  warnings: string[];
+  confidence: 'high' | 'medium' | 'low';
+  partner: { id: string; name: string; matchedBy: 'nui' | 'vat' | 'name' } | null;
+  accountId: string | null;
+  duplicateOf: { id: string; number: string | null } | null;
+};
 
 type Line = {
   itemId: string;
@@ -163,6 +181,56 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
 
   const relevantPartners = partners.filter((p) => (kind === 'sales' ? p.isCustomer : p.isSupplier) || p.id === partnerId);
 
+  // ---------- Leximi automatik i faturës së blerjes ----------
+  const [reading, setReading] = useState<InvoiceReading>();
+  const [readingBusy, setReadingBusy] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const autoRead = useRef(false);
+  const canRead = kind === 'purchase' && !invoice;
+
+  function applyReading(r: InvoiceReading) {
+    setReading(r);
+    if (r.partner) setPartnerId(r.partner.id);
+    if (r.number) setNumber(r.number);
+    if (r.issueDate) setIssueDate(r.issueDate);
+    if (r.dueDate) setDueDate(r.dueDate);
+    const accountId = r.accountId && lineAccounts.some((a) => a.id === r.accountId) ? r.accountId : defaultAccount;
+    const rate = (v: number) => (vatAllowed ? String(v) : '0');
+    const next: Line[] = r.items.length
+      ? r.items.map((it) => ({ ...emptyLine(), description: it.description, accountId, quantity: it.quantity, unitPrice: it.unitPrice, vatRate: rate(it.vatRate) }))
+      : r.lines.map((l) => ({
+          ...emptyLine(), accountId, unitPrice: l.base, vatRate: rate(l.vatRate),
+          description: `${r.supplier.name ? `${r.supplier.name} · ` : ''}fatura ${r.number ?? ''}${r.lines.length > 1 ? ` · TVSH ${l.vatRate}%` : ''}`.trim(),
+        }));
+    if (next.length) setLines(next);
+  }
+
+  async function readFile(file: File) {
+    setReadingBusy(true);
+    setError(undefined);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      applyReading(await api<InvoiceReading>(`/businesses/${businessId}/ocr/invoice`, { method: 'POST', body: fd }));
+    } catch (e) {
+      setError(`Leximi i faturës: ${(e as Error).message}`);
+    } finally {
+      setReadingBusy(false);
+      if (fileInput.current) fileInput.current.value = '';
+    }
+  }
+
+  // Dokumenti i klientit lexohet vetë sapo dihen llogaritë
+  useEffect(() => {
+    if (!canRead || !documentId || !defaultAccount || autoRead.current || !can('invoices.create')) return;
+    autoRead.current = true;
+    setReadingBusy(true);
+    api<InvoiceReading>(`/businesses/${businessId}/client-documents/${documentId}/read`)
+      .then(applyReading, (e) => setError(`Leximi i dokumentit: ${(e as Error).message}`))
+      .finally(() => setReadingBusy(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [documentId, defaultAccount]);
+
   function setLine(i: number, patch: Partial<Line>) {
     setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   }
@@ -233,6 +301,24 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
 
       {documentId && !invoice && <ClientDocumentPreview businessId={businessId} id={documentId} />}
 
+      {canRead && (
+        <div className="card space-y-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex-1">
+              <p className="font-medium">Lexo faturën automatikisht</p>
+              <p className="text-sm text-slate-500">PDF ose foto e faturës: plotësohen furnitori, numri, datat dhe shumat sipas TVSH-së. Kontrolloni para ruajtjes.</p>
+            </div>
+            <input ref={fileInput} type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="hidden" aria-label="Skedari i faturës"
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) void readFile(f); }} />
+            <button type="button" className="btn-secondary" disabled={readingBusy} onClick={() => fileInput.current?.click()}>
+              {readingBusy ? 'Duke lexuar…' : documentId ? 'Lexo një skedar tjetër' : 'Lexo faturën (PDF/foto)'}
+            </button>
+          </div>
+          {reading && <ReadingSummary r={reading} businessId={businessId} canAddPartner={can('partners.manage') && !reading.partner}
+            onAddPartner={() => setShowPartner(true)} />}
+        </div>
+      )}
+
       <div className="card grid gap-4 md:grid-cols-4">
         <div className="md:col-span-2">
           <label className="label" htmlFor="partner">{L.partner}</label>
@@ -277,7 +363,10 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
           <div className="rounded-md border border-slate-200 bg-slate-50 p-4 md:col-span-4">
             <PartnerForm
               businessId={businessId}
-              defaults={{ isCustomer: kind === 'sales', isSupplier: kind === 'purchase' }}
+              defaults={{
+                isCustomer: kind === 'sales', isSupplier: kind === 'purchase',
+                ...(reading && !reading.partner ? { name: reading.supplier.name ?? undefined, nui: reading.supplier.nui, vatNumber: reading.supplier.vatNumber } : {}),
+              }}
               onSaved={(p) => {
                 setPartners((ps) => [...ps, p].sort((a, b) => a.name.localeCompare(b.name)));
                 setPartnerId(p.id);
@@ -417,6 +506,42 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
 }
 
 type ClientDoc = { id: string; fileName: string; mimeType: string; note: string | null; uploadedBy: string; createdAt: string };
+
+const SOURCE: Record<InvoiceReading['source'], string> = { 'pdf-text': 'teksti i PDF-së', 'pdf-ocr': 'PDF e skanuar', 'image-ocr': 'foto', claude: 'Claude' };
+const MATCH: Record<NonNullable<InvoiceReading['partner']>['matchedBy'], string> = { nui: 'sipas NUI-së', vat: 'sipas nr. të TVSH-së', name: 'sipas emrit' };
+
+function ReadingSummary({ r, businessId, canAddPartner, onAddPartner }: { r: InvoiceReading; businessId: string; canAddPartner: boolean; onAddPartner: () => void }) {
+  const tone = r.confidence === 'high' ? 'bg-emerald-50 text-emerald-800' : r.confidence === 'medium' ? 'bg-amber-50 text-amber-800' : 'bg-red-50 text-red-700';
+  return (
+    <div className="space-y-2 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={`rounded px-2 py-0.5 text-xs font-medium ${tone}`}>
+          {r.confidence === 'high' ? 'Lexim i sigurt' : r.confidence === 'medium' ? 'Lexim i pjesshëm' : 'Lexim i pasigurt'}
+        </span>
+        <span className="text-slate-500">nga {r.engine === 'claude' ? 'Claude' : SOURCE[r.source]}</span>
+        {r.total && <span className="text-slate-700">· totali në faturë <b>{eur(r.total)}</b></span>}
+        {r.partner
+          ? <span className="text-slate-700">· furnitori <b>{r.partner.name}</b> ({MATCH[r.partner.matchedBy]})</span>
+          : (r.supplier.name || r.supplier.nui) && (
+            <span className="text-slate-700">· furnitori i lexuar: <b>{r.supplier.name ?? '—'}</b>{r.supplier.nui && ` · NUI ${r.supplier.nui}`}
+              {canAddPartner && <button type="button" className="ml-2 text-blue-700 hover:underline" onClick={onAddPartner}>Shtoje te partnerët</button>}
+            </span>
+          )}
+      </div>
+      {r.duplicateOf && (
+        <p className="rounded-md bg-red-50 p-2 text-red-700">
+          Kujdes: kjo faturë duket e regjistruar tashmë —{' '}
+          <Link className="underline" href={`/b/${businessId}/invoices/${r.duplicateOf.id}`}>hape faturën {r.duplicateOf.number}</Link>.
+        </p>
+      )}
+      {r.warnings.filter((w) => !r.duplicateOf || !w.includes('regjistruar tashmë')).length > 0 && (
+        <ul className="list-disc space-y-0.5 pl-5 text-amber-800">
+          {r.warnings.filter((w) => !r.duplicateOf || !w.includes('regjistruar tashmë')).map((w) => <li key={w}>{w}</li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 /** Dokumenti që ngarkoi klienti, pranë formularit: kontabilisti e lexon dhe i shkruan të dhënat pa e hapur veç. */
 function ClientDocumentPreview({ businessId, id }: { businessId: string; id: string }) {

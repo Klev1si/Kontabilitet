@@ -8,7 +8,7 @@ export function PartnerForm({
 }: {
   businessId: string;
   partner?: Partner;
-  defaults?: Partial<Pick<Partner, 'isCustomer' | 'isSupplier'>>;
+  defaults?: Partial<Pick<Partner, 'isCustomer' | 'isSupplier' | 'name' | 'nui' | 'vatNumber'>>;
   onSaved: (p: Partner) => void;
   onCancel?: () => void;
 }) {
@@ -46,15 +46,15 @@ export function PartnerForm({
     <form onSubmit={submit} className="grid gap-3 md:grid-cols-4">
       <div className="md:col-span-2">
         <label className="label" htmlFor="p-name">Emri</label>
-        <input className="input" id="p-name" name="name" required minLength={2} defaultValue={v?.name} />
+        <input className="input" id="p-name" name="name" required minLength={2} defaultValue={v?.name ?? defaults?.name ?? undefined} />
       </div>
       <div>
         <label className="label" htmlFor="p-nui">NUI</label>
-        <input className="input" id="p-nui" name="nui" pattern="\d{9}" title="9 shifra" defaultValue={v?.nui ?? ''} />
+        <input className="input" id="p-nui" name="nui" pattern="\d{9}" title="9 shifra" defaultValue={v?.nui ?? defaults?.nui ?? ''} />
       </div>
       <div>
         <label className="label" htmlFor="p-vat">Nr. i TVSH-së</label>
-        <input className="input" id="p-vat" name="vatNumber" defaultValue={v?.vatNumber ?? ''} />
+        <input className="input" id="p-vat" name="vatNumber" defaultValue={v?.vatNumber ?? defaults?.vatNumber ?? ''} />
       </div>
       <div>
         <label className="label" htmlFor="p-personal">Nr. personal</label>
