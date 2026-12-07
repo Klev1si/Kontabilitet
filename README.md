@@ -744,6 +744,8 @@ Shkarkohet raporti me filtrat që janë në ekran: `GET /businesses/:id/exports/
 
 ## Si ta nisësh lokalisht
 
+> Në një server testimi (Docker + HTTPS automatik): shih [`deploy/README.md`](deploy/README.md).
+
 Kërkesat: Node.js 22+, pnpm 10+, Docker (ose PostgreSQL 16 lokal).
 
 ```bash

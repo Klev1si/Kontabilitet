@@ -13,6 +13,12 @@ export async function runMigrations(url = process.env.DATABASE_ADMIN_URL) {
     const db = drizzle(pool);
     await migrate(db, { migrationsFolder: path.join(__dirname, '../../drizzle') });
     await seedReferenceData(db);
+    // Në server: fjalëkalimi i rolit të aplikacionit nuk mbetet ai i migrimit të parë.
+    const password = process.env.APP_DB_PASSWORD;
+    if (password) {
+      const r = await pool.query<{ q: string }>(`select format('ALTER ROLE kontabilist_app WITH PASSWORD %L', $1::text) as q`, [password]);
+      await pool.query(r.rows[0].q);
+    }
   } finally {
     await pool.end();
   }

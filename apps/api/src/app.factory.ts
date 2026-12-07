@@ -12,6 +12,8 @@ export async function createApp(opts: { logger?: LogLevel[] } = {}): Promise<INe
   app.use(cookieParser());
   app.useGlobalFilters(new AppExceptionFilter());
   app.enableCors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:3000', credentials: true });
+  // Pas proxy-ve (Caddy → web → API) adresa e vërtetë e klientit vjen nga X-Forwarded-For; p.sh. TRUST_PROXY=loopback,uniquelocal
+  if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY.split(',').map((s) => s.trim()));
   app.enableShutdownHooks();
   return app;
 }

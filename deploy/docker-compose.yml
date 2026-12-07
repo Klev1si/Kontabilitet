@@ -1,0 +1,94 @@
+# Kontabilist në një server (test): Postgres + migrimet + API + web + Caddy (HTTPS automatik).
+#   cd deploy && cp .env.example .env   # ose: bash setup.sh
+#   docker compose up -d --build
+name: kontabilist
+
+x-api-env: &api-env
+  TZ: Europe/Belgrade
+  JWT_SECRET: ${JWT_SECRET:?}
+  FISCAL_KEY_SECRET: ${FISCAL_KEY_SECRET:?}
+  TWO_FACTOR_SECRET: ${TWO_FACTOR_SECRET:?}
+  FISCAL_KEY_STORE: local
+  FISCAL_RESEND_ENABLED: ${FISCAL_RESEND_ENABLED:-true}
+  SMTP_URL: ${SMTP_URL:-}
+  MAIL_FROM: ${MAIL_FROM:-Kontabilist <no-reply@example.com>}
+  REMINDERS_ENABLED: ${REMINDERS_ENABLED:-false}
+  REMINDERS_HOUR: ${REMINDERS_HOUR:-8}
+  OCR_ENGINE: ${OCR_ENGINE:-local}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  BANK_SYNC_ENABLED: ${BANK_SYNC_ENABLED:-true}
+  BANK_PSD2_URL: ${BANK_PSD2_URL:-}
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: kontabilist
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: kontabilist
+      TZ: Europe/Belgrade
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kontabilist -d kontabilist"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # Pa port të hapur jashtë: vetëm kontejnerët e tjerë e shohin.
+
+  migrate:
+    build: { context: .., target: api }
+    image: kontabilist-api
+    command: ["node", "dist/db/migrate.js"]
+    environment:
+      <<: *api-env
+      DATABASE_ADMIN_URL: postgres://kontabilist:${POSTGRES_PASSWORD}@postgres:5432/kontabilist
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
+      # vetëm për të dhënat demo: docker compose run --rm migrate node dist/db/seed.js
+      DATABASE_URL: postgres://kontabilist_app:${APP_DB_PASSWORD}@postgres:5432/kontabilist
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    image: kontabilist-api
+    restart: unless-stopped
+    environment:
+      <<: *api-env
+      DATABASE_URL: postgres://kontabilist_app:${APP_DB_PASSWORD}@postgres:5432/kontabilist
+      WEB_ORIGIN: https://${DOMAIN:?}
+      TRUST_PROXY: loopback,uniquelocal
+    volumes:
+      - attachments:/data/attachments
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  web:
+    build: { context: .., target: web, args: { API_URL: "http://api:4000" } }
+    image: kontabilist-web
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Belgrade
+    depends_on: [api]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [web]
+
+volumes:
+  pgdata:
+  attachments:
+  caddy_data:
+  caddy_config:
