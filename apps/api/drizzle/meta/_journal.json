@@ -421,6 +421,20 @@
       "when": 1796665782083,
       "tag": "0059_production_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1796666832025,
+      "tag": "0060_bank_connections",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796666832875,
+      "tag": "0061_bank_connections_rules",
+      "breakpoints": true
     }
   ]
 }

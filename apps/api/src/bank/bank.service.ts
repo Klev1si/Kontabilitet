@@ -8,7 +8,7 @@ import { DbService, type Tx } from '../db/db.service';
 import { accounts, bankAccounts, bankImports, bankTransactions, invoicePayments, invoices, partners } from '../db/schema';
 import { CONTROL_ACCOUNTS } from '../invoices/invoice-math';
 import { LedgerService } from '../ledger/ledger.service';
-import { StatementError, fingerprints, parseCamt053, parseCsv, type StatementRow } from './statement-parsers';
+import { StatementError, fingerprints, parseCamt053, parseCsv, parseMt940, type StatementRow } from './statement-parsers';
 
 const money = z
   .union([z.string(), z.number()])
@@ -52,6 +52,11 @@ export const ImportSchema = z.discriminatedUnion('format', [
   }),
   z.object({
     format: z.literal('camt053'),
+    fileName: z.string().max(200).optional(),
+    content: z.string().min(1).max(5_000_000),
+  }),
+  z.object({
+    format: z.literal('mt940'),
     fileName: z.string().max(200).optional(),
     content: z.string().min(1).max(5_000_000),
   }),
@@ -199,6 +204,8 @@ export class BankService {
     try {
       if (input.format === 'csv') {
         rows = parseCsv(input.content, input);
+      } else if (input.format === 'mt940') {
+        ({ iban, rows } = parseMt940(input.content));
       } else {
         ({ iban, rows } = parseCamt053(input.content));
       }
@@ -207,33 +214,40 @@ export class BankService {
       throw e;
     }
     if (!rows.length) throw new BadRequestException('Ekstrakti nuk ka transaksione');
-    const prints = fingerprints(rows);
-
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const [acc] = await tx.select().from(bankAccounts).where(eq(bankAccounts.id, bankAccountId));
       if (!acc) throw new NotFoundException('Llogaria bankare nuk u gjet');
       if (iban && acc.iban && iban !== acc.iban) {
         throw new BadRequestException(`Ekstrakti është për ${iban}, kurse llogaria e zgjedhur ka IBAN ${acc.iban}`);
       }
-      const importId = randomUUID();
-      await tx.insert(bankImports).values({
-        id: importId, businessId: ctx.businessId, bankAccountId, fileName: input.fileName, format: input.format, imported: 0, skipped: 0, createdBy: ctx.userId,
-      });
-      const inserted = await tx
-        .insert(bankTransactions)
-        .values(rows.map((r, i) => ({
-          businessId: ctx.businessId, bankAccountId, importId, date: r.date, amount: r.amount, description: r.description,
-          counterparty: r.counterparty, reference: r.reference, fingerprint: prints[i],
-        })))
-        .onConflictDoNothing({ target: [bankTransactions.bankAccountId, bankTransactions.fingerprint] })
-        .returning({ id: bankTransactions.id, date: bankTransactions.date });
-      const imported = inserted.length;
-      const skipped = rows.length - imported;
-      await tx.update(bankImports).set({ imported, skipped }).where(eq(bankImports.id, importId));
-      await this.ledger.audit(tx, ctx, 'import', 'bank_statement', importId, { fileName: input.fileName, format: input.format, imported, skipped });
-      const dates = rows.map((r) => r.date).sort();
-      return { importId, imported, skipped, from: dates[0], to: dates.at(-1) };
+      return this.storeRows(tx, ctx, bankAccountId, rows, { fileName: input.fileName ?? null, format: input.format });
     });
+  }
+
+  /**
+   * Ruan rreshtat e ekstraktit si një import: rreshtat që janë importuar më parë (e njëjta gjurmë) anashkalohen.
+   * E përdorin edhe importi i skedarëve, edhe sinkronizimi me bankën.
+   */
+  async storeRows(tx: Tx, ctx: BusinessContext, bankAccountId: string, rows: StatementRow[], meta: { fileName: string | null; format: string }) {
+    const prints = fingerprints(rows);
+    const importId = randomUUID();
+    await tx.insert(bankImports).values({
+      id: importId, businessId: ctx.businessId, bankAccountId, fileName: meta.fileName, format: meta.format, imported: 0, skipped: 0, createdBy: ctx.userId,
+    });
+    const inserted = rows.length ? await tx
+      .insert(bankTransactions)
+      .values(rows.map((r, i) => ({
+        businessId: ctx.businessId, bankAccountId, importId, date: r.date, amount: r.amount, description: r.description,
+        counterparty: r.counterparty, reference: r.reference, fingerprint: prints[i],
+      })))
+      .onConflictDoNothing({ target: [bankTransactions.bankAccountId, bankTransactions.fingerprint] })
+      .returning({ id: bankTransactions.id }) : [];
+    const imported = inserted.length;
+    const skipped = rows.length - imported;
+    await tx.update(bankImports).set({ imported, skipped }).where(eq(bankImports.id, importId));
+    await this.ledger.audit(tx, ctx, 'import', 'bank_statement', importId, { fileName: meta.fileName, format: meta.format, imported, skipped });
+    const dates = rows.map((r) => r.date).sort();
+    return { importId, imported, skipped, from: dates[0] ?? null, to: dates.at(-1) ?? null };
   }
 
   // ---------- Transaksionet ----------

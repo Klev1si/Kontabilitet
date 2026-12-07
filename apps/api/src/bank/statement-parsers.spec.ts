@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { suggest } from './bank.service';
-import { detectDelimiter, fingerprints, parseAmount, parseCamt053, parseCsv, parseDate, splitCsv } from './statement-parsers';
+import { StatementError, detectDelimiter, fingerprints, parseAmount, parseCamt053, parseCsv, parseDate, parseMt940, splitCsv } from './statement-parsers';
 
 describe('CSV', () => {
   it('ndan fushat me thonjëza, ndarës brenda tyre dhe CRLF', () => {
@@ -152,5 +152,41 @@ describe('sugjerimet', () => {
 
   it('pa sugjerim kur nuk ka asnjë lidhje të fortë', () => {
     expect(suggest({ amount: '17.00', description: 'Diçka', counterparty: null, reference: null }, open)).toEqual([]);
+  });
+});
+
+describe('MT940', () => {
+  const mt = [
+    '{1:F01BANKXKPRAXXX0000000000}{2:I940BANKXKPRXXXXN}{4:',
+    ':20:STMT2611',
+    ':25:XK05 1212 0123 4567 8906',
+    ':28C:00011/001',
+    ':60F:C261031EUR1000,00',
+    ':61:2611030103CR306,24NTRFNONREF//B26110300012',
+    ':86:/EREF/2026-0001/NAME/Hotel Prishtina Sh.p.k./REMI/Pagese fatura 2026-0001',
+    ':61:2611050105D2,50NCHGNONREF',
+    ':86:Tarife mirembajtjeje',
+    ':61:261106D120,00NTRFPO-77//B261106',
+    ':86:?00Urdherpagese?20Furnizim zyre?21fatura F-88?32Letra Sh.p.k.',
+    ':61:261107RC10,00NTRFNONREF',
+    ':86:Anulim i kreditimit',
+    ':62F:C261107EUR1173,74',
+    '-}',
+  ].join('\r\n');
+
+  it('lexon lëvizjet, IBAN-in, :86: në tre formatet dhe anulimet', () => {
+    const r = parseMt940(mt);
+    expect(r.iban).toBe('XK051212012345678906');
+    expect(r.rows).toEqual([
+      { date: '2026-11-03', amount: '306.24', description: 'Pagese fatura 2026-0001', counterparty: 'Hotel Prishtina Sh.p.k.', reference: '2026-0001' },
+      { date: '2026-11-05', amount: '-2.50', description: 'Tarife mirembajtjeje', counterparty: null, reference: null },
+      { date: '2026-11-06', amount: '-120.00', description: 'Furnizim zyre fatura F-88', counterparty: 'Letra Sh.p.k.', reference: 'PO-77' },
+      { date: '2026-11-07', amount: '-10.00', description: 'Anulim i kreditimit', counterparty: null, reference: null },
+    ]);
+  });
+
+  it('refuzon ekstraktin që nuk mbyllet me saldon dhe skedarët që s’janë MT940', () => {
+    expect(() => parseMt940(mt.replace(':62F:C261107EUR1173,74', ':62F:C261107EUR1173,75'))).toThrow(/nuk përputhet/);
+    expect(() => parseMt940('Data;Shuma\n1;2')).toThrow(StatementError);
   });
 });

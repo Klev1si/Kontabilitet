@@ -213,6 +213,131 @@ export function parseCamt053(xml: string): { iban: string | null; rows: Statemen
   return { iban, rows };
 }
 
+// ---------- MT940 (SWIFT) ----------
+
+/** Fushat e një deklarate MT940: rreshtat që vazhdojnë pa etiketë i bashkohen etiketës së mëparshme. */
+function mt940Fields(text: string): { tag: string; value: string }[] {
+  const out: { tag: string; value: string }[] = [];
+  for (const raw of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    const line = raw.replace(/\s+$/, '');
+    const m = /^:(\d{2}[A-Z]?):(.*)$/.exec(line);
+    if (m) out.push({ tag: m[1], value: m[2] });
+    else if (/^-\}?$|^\{[1-5]:|^\}$/.test(line.trim()) || line.trim() === '-') continue; // kufijtë e mesazhit SWIFT
+    else if (out.length && line.trim()) out[out.length - 1].value += `\n${line}`;
+  }
+  return out;
+}
+
+const mt940Amount = (s: string) => {
+  if (!/^\d+(,\d{0,2})?$/.test(s)) throw new StatementError(`Shuma "${s}" në MT940 nuk lexohet`);
+  return new Decimal(s.replace(',', '.'));
+};
+const mt940Date = (yymmdd: string) => {
+  const d = `20${yymmdd.slice(0, 2)}-${yymmdd.slice(2, 4)}-${yymmdd.slice(4, 6)}`;
+  if (Number.isNaN(Date.parse(`${d}T00:00:00Z`)) || new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) !== d) throw new StatementError(`Data "${yymmdd}" në MT940 nuk lexohet`);
+  return d;
+};
+/** Saldo :60F:/:62F: → C|D, data, monedha, shuma. */
+const mt940Balance = (v: string) => {
+  const m = /^([CD])(\d{6})([A-Z]{3})([\d,]+)/.exec(v.trim());
+  if (!m) throw new StatementError(`Saldo "${v}" në MT940 nuk lexohet`);
+  const a = mt940Amount(m[4]);
+  return { amount: m[1] === 'D' ? a.neg() : a, currency: m[3] };
+};
+
+/**
+ * Lexon informacionin :86:. Formati i strukturuar (?20–?29 qëllimi, ?32/?33 emri i palës) ose kodet SWIFT
+ * (/REMI/, /NAME/, /EREF/) ose tekst i lirë.
+ */
+function mt940Info(v: string): { description: string; counterparty: string | null; reference: string | null } {
+  const flat = v.replace(/\n/g, '');
+  if (/\?2\d/.test(flat)) {
+    const parts = new Map<string, string>();
+    for (const m of flat.matchAll(/\?(\d{2})([^?]*)/g)) parts.set(m[1], (parts.get(m[1]) ?? '') + m[2]);
+    const purpose = [...parts.entries()].filter(([k]) => k >= '20' && k <= '29' || k >= '60' && k <= '63').map(([, x]) => x.trim()).join(' ').trim();
+    const eref = /EREF\+(\S+)/.exec(purpose)?.[1] ?? null;
+    return {
+      description: purpose.replace(/(EREF|SVWZ|KREF|MREF)\+/g, '').replace(/\s+/g, ' ').trim() || (parts.get('00') ?? '').trim(),
+      counterparty: `${parts.get('32') ?? ''}${parts.get('33') ?? ''}`.trim() || null,
+      reference: eref,
+    };
+  }
+  if (/^\/[A-Z]{3,4}\//.test(flat)) {
+    const codes = new Map<string, string>();
+    for (const m of flat.matchAll(/\/([A-Z]{3,4})\/([^/]*(?:\/(?![A-Z]{3,4}\/)[^/]*)*)/g)) codes.set(m[1], m[2].trim());
+    return {
+      description: codes.get('REMI') ?? codes.get('PURP') ?? flat,
+      counterparty: codes.get('NAME') ?? null,
+      reference: codes.get('EREF') ?? null,
+    };
+  }
+  return { description: v.replace(/\n/g, ' ').replace(/\s+/g, ' ').trim(), counterparty: null, reference: null };
+}
+
+/**
+ * Lexon ekstraktin MT940 (SWIFT): çdo :61: bëhet rresht, me përshkrimin nga :86: që e pason.
+ * Kontrollon që saldo fillestare + lëvizjet = saldo përfundimtare për çdo deklaratë.
+ */
+export function parseMt940(text: string): { iban: string | null; rows: StatementRow[] } {
+  const fields = mt940Fields(text);
+  if (!fields.some((f) => f.tag === '61') && !fields.some((f) => f.tag === '60F' || f.tag === '60M')) {
+    throw new StatementError('Skedari nuk është ekstrakt MT940 (mungojnë :60F: dhe :61:)');
+  }
+  let iban: string | null = null;
+  const rows: StatementRow[] = [];
+  let opening: Decimal | null = null;
+  let moved = new Decimal(0);
+  let last: StatementRow | null = null;
+  for (const f of fields) {
+    switch (f.tag) {
+      case '25': {
+        const acct = f.value.replace(/\s+/g, '').toUpperCase();
+        const m = /[A-Z]{2}\d{2}[A-Z0-9]{8,30}/.exec(acct);
+        if (m) iban ??= m[0];
+        break;
+      }
+      case '60F': case '60M':
+        opening = mt940Balance(f.value).amount;
+        moved = new Decimal(0);
+        break;
+      case '61': {
+        const m = /^(\d{6})(\d{4})?(RC|RD|C|D)([A-Z])?([\d,]+)([NFS][A-Z0-9]{3})([^\n]*?)(?:\/\/([^\n]*))?(?:\n([\s\S]*))?$/.exec(f.value);
+        if (!m) throw new StatementError(`Rreshti :61:${f.value.split('\n')[0]} nuk lexohet`);
+        const a = mt940Amount(m[5]);
+        // RC = anulim i një kreditimi (del), RD = anulim i një debitimi (hyn)
+        const amount = m[3] === 'C' || m[3] === 'RD' ? a : a.neg();
+        moved = moved.plus(amount);
+        const ref = m[7].trim();
+        last = {
+          date: mt940Date(m[1]), amount: amount.toFixed(2), description: (m[9] ?? '').trim(), counterparty: null,
+          reference: ref && ref !== 'NONREF' ? ref : (m[8]?.trim() || null),
+        };
+        if (!a.isZero()) rows.push(last);
+        break;
+      }
+      case '86': {
+        if (!last) break;
+        const info = mt940Info(f.value);
+        last.description = [info.description, last.description].filter(Boolean).join(' · ');
+        last.counterparty = info.counterparty;
+        if (info.reference) last.reference = info.reference;
+        last = null;
+        break;
+      }
+      case '62F': case '62M': {
+        const closing = mt940Balance(f.value).amount;
+        if (opening && !opening.plus(moved).equals(closing)) {
+          throw new StatementError(`Ekstrakti MT940 nuk përputhet: saldo fillestare ${opening.toFixed(2)} + lëvizjet ${moved.toFixed(2)} ≠ saldo përfundimtare ${closing.toFixed(2)}`);
+        }
+        opening = null;
+        last = null;
+        break;
+      }
+    }
+  }
+  return { iban, rows };
+}
+
 // ---------- Gjurmët kundër importit të dyfishtë ----------
 
 /**

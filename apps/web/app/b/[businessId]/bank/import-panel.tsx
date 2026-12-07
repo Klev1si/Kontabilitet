@@ -16,7 +16,7 @@ const DELIMS = [
 ];
 
 export function ImportPanel({ businessId, bank, onDone }: { businessId: string; bank: BankAccount; onDone: (r: Result) => void }) {
-  const [file, setFile] = useState<{ name: string; text: string; xml: boolean }>();
+  const [file, setFile] = useState<{ name: string; text: string; kind: 'csv' | 'camt053' | 'mt940' }>();
   const [delimiter, setDelimiter] = useState(';');
   const [hasHeader, setHasHeader] = useState(true);
   const [roles, setRoles] = useState<Role[]>([]);
@@ -25,7 +25,7 @@ export function ImportPanel({ businessId, bank, onDone }: { businessId: string; 
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
-  const rows = useMemo(() => (file && !file.xml ? splitCsv(file.text, delimiter, 40) : []), [file, delimiter]);
+  const rows = useMemo(() => (file && file.kind === 'csv' ? splitCsv(file.text, delimiter, 40) : []), [file, delimiter]);
   const width = Math.max(0, ...rows.map((r) => r.length));
 
   function guess(text: string, d: string, header: boolean) {
@@ -43,9 +43,10 @@ export function ImportPanel({ businessId, bank, onDone }: { businessId: string; 
     if (!f) return setFile(undefined);
     if (f.size > 5_000_000) return setError('Skedari është më i madh se 5 MB. Ndaje ekstraktin në periudha më të shkurtra.');
     const text = await readText(f);
-    const xml = /\.xml$/i.test(f.name) || text.trimStart().startsWith('<');
-    setFile({ name: f.name, text, xml });
-    if (!xml) {
+    const kind = /\.xml$/i.test(f.name) || text.trimStart().startsWith('<') ? 'camt053'
+      : /\.(sta|mt940|940)$/i.test(f.name) || (/^:(20|25):/m.test(text) && /^:(60F|61):/m.test(text)) ? 'mt940' : 'csv';
+    setFile({ name: f.name, text, kind });
+    if (kind === 'csv') {
       const d = detectDelimiter(text);
       setDelimiter(d);
       const first = splitCsv(text, d, 1)[0] ?? [];
@@ -57,7 +58,7 @@ export function ImportPanel({ businessId, bank, onDone }: { businessId: string; 
   }
 
   const has = (r: Role) => roles.includes(r);
-  const mappingError = file && !file.xml
+  const mappingError = file && file.kind === 'csv'
     ? !has('date') ? 'Zgjidh kolonën e datës'
       : !has('amount') && !(has('debit') && has('credit')) ? 'Zgjidh kolonën e shumës, ose kolonat debi dhe kredi'
         : has('amount') && (has('debit') || has('credit')) ? 'Zgjidh ose shumën me shenjë, ose debi/kredi, jo të dyja'
@@ -70,8 +71,8 @@ export function ImportPanel({ businessId, bank, onDone }: { businessId: string; 
     setError(undefined);
     try {
       const idx = (r: Role) => { const i = roles.indexOf(r); return i < 0 ? undefined : i; };
-      const body = file.xml
-        ? { format: 'camt053', fileName: file.name, content: file.text }
+      const body = file.kind !== 'csv'
+        ? { format: file.kind, fileName: file.name, content: file.text }
         : {
             format: 'csv', fileName: file.name, content: file.text, delimiter, hasHeader, dateFormat, decimal,
             mapping: {
@@ -93,18 +94,23 @@ export function ImportPanel({ businessId, bank, onDone }: { businessId: string; 
       <div className="flex flex-wrap items-end gap-4">
         <div>
           <label className="label" htmlFor="file">Ekstrakti për {bank.name}</label>
-          <input id="file" type="file" accept=".csv,.txt,.xml" className="block text-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-sm hover:file:bg-slate-200"
+          <input id="file" type="file" accept=".csv,.txt,.xml,.sta,.mt940,.940" className="block text-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-sm hover:file:bg-slate-200"
             onChange={(e) => void pick(e.target.files?.[0])} />
         </div>
         <p className="max-w-xl text-xs text-slate-500">
-          CSV nga e-banking (çdo bankë: kolonat i zgjedh më poshtë) ose XML CAMT.053. Rreshtat që janë importuar më parë anashkalohen,
+          CSV nga e-banking (çdo bankë: kolonat i zgjedh më poshtë), XML CAMT.053 ose MT940 (SWIFT). Rreshtat që janë importuar më parë anashkalohen,
           kështu që mund të importosh ekstrakte që mbivendosen.
         </p>
       </div>
 
-      {file?.xml && <p className="text-sm text-slate-700">Ekstrakt XML (CAMT.053): <span className="font-medium">{file.name}</span>. Kolonat lexohen vetë.</p>}
+      {file && file.kind !== 'csv' && (
+        <p className="text-sm text-slate-700">
+          Ekstrakt {file.kind === 'mt940' ? 'MT940 (SWIFT)' : 'XML (CAMT.053)'}: <span className="font-medium">{file.name}</span>. Fushat lexohen vetë
+          {file.kind === 'mt940' && ' dhe kontrollohet që saldo fillestare + lëvizjet = saldo përfundimtare'}.
+        </p>
+      )}
 
-      {file && !file.xml && (
+      {file && file.kind === 'csv' && (
         <>
           <div className="flex flex-wrap items-end gap-4">
             <div className="w-40">

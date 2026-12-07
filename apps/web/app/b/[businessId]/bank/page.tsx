@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { api, eur, type Account, type BankAccount, type BankTransaction, type BankTxStatus, type OpenInvoice } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
+import { ConnectionPanel, type BankConnection, type Connector } from './connection-panel';
 import { ImportPanel } from './import-panel';
 import { MatchPanel } from './match-panel';
 
@@ -30,6 +31,10 @@ export default function BankPage() {
   const [expanded, setExpanded] = useState<string>();
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  const [connections, setConnections] = useState<BankConnection[]>([]);
+  const [connectors, setConnectors] = useState<Connector[]>([]);
+  const loadConnections = useCallback(
+    () => api<BankConnection[]>(`/businesses/${businessId}/bank/connections`).then(setConnections, () => undefined), [businessId]);
 
   const loadBanks = useCallback(async () => {
     const b = await api<BankAccount[]>(`/businesses/${businessId}/bank/accounts`);
@@ -52,7 +57,9 @@ export default function BankPage() {
   useEffect(() => {
     loadBanks().catch((e) => setError(e.message));
     api<Account[]>(`/businesses/${businessId}/accounts`).then(setAccounts, () => undefined);
-  }, [businessId, loadBanks]);
+    api<Connector[]>(`/businesses/${businessId}/bank/connectors`).then(setConnectors, () => undefined);
+    void loadConnections();
+  }, [businessId, loadBanks, loadConnections]);
 
   useEffect(() => {
     loadTxs().catch((e) => setError(e.message));
@@ -103,7 +110,7 @@ export default function BankPage() {
         <div>
           <h1 className="text-2xl font-semibold">Banka</h1>
           <p className="text-sm text-slate-500">
-            Importo ekstraktin (CSV ose CAMT.053) dhe lidh çdo lëvizje me faturat ose me një llogari. Çdo përputhje bën regjistrimin kontabël vetë.
+            Lidh llogarinë me bankën (Open Banking) ose importo ekstraktin (CSV, CAMT.053, MT940) dhe lidh çdo lëvizje me faturat ose me një llogari. Çdo përputhje bën regjistrimin kontabël vetë.
           </p>
         </div>
         {can('bank.manage') && (
@@ -142,6 +149,11 @@ export default function BankPage() {
                 {b.unmatched > 0 ? <span className="text-amber-700">{b.unmatched} për t’u përputhur</span> : 'Gjithçka e përputhur'}
                 {b.lastDate && <> · deri më {b.lastDate}</>}
               </div>
+              {connections.some((c) => c.bankAccountId === b.id) && (
+                <div className={`mt-1 text-xs ${connections.find((c) => c.bankAccountId === b.id)!.status === 'error' ? 'text-red-700' : 'text-blue-700'}`}>
+                  {connections.find((c) => c.bankAccountId === b.id)!.status === 'error' ? 'Lidhja me bankën ka gabim' : 'E lidhur me bankën'}
+                </div>
+              )}
             </button>
           ))}
         </div>
@@ -156,6 +168,16 @@ export default function BankPage() {
             setNotice(r.imported === 0
               ? `Asgjë e re: të ${r.skipped} rreshtat ishin importuar më parë.`
               : `U ${r.imported === 1 ? 'importua 1 transaksion' : `importuan ${r.imported} transaksione`}${r.skipped ? `, ${r.skipped} ishin importuar më parë` : ''} (${r.from} – ${r.to}).`);
+          }} />
+      )}
+
+      {bank && (connectors.length > 0) && (can('bank.manage') || connections.some((c) => c.bankAccountId === bank.id)) && (
+        <ConnectionPanel key={bank.id} businessId={businessId} bank={bank} connection={connections.find((c) => c.bankAccountId === bank.id)}
+          connectors={connectors} canManage={can('bank.manage')}
+          onChange={async (msg) => {
+            setNotice(msg);
+            setStatus('unmatched');
+            await Promise.all([refresh(), loadConnections()]);
           }} />
       )}
 

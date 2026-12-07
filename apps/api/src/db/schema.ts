@@ -418,6 +418,35 @@ export const bankTransactions = pgTable('bank_transactions', {
   check('bank_transactions_amount_ck', sql`${t.amount} <> 0`),
 ]);
 
+export const bankConnectionStatus = pgEnum('bank_connection_status', ['active', 'paused', 'error']);
+
+/**
+ * Lidhja direkte me bankën (Open Banking / NextGenPSD2 ose sandbox): transaksionet merren vetë dhe hyjnë si importe
+ * të zakonshme. Një lidhje për llogari bankare. `secret` (tokeni i qasjes) ruhet i enkriptuar.
+ */
+export const bankConnections = pgTable('bank_connections', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  bankAccountId: uuid('bank_account_id').notNull().references(() => bankAccounts.id),
+  provider: text('provider').notNull(),
+  status: bankConnectionStatus('status').notNull().default('active'),
+  /** Identifikuesi i llogarisë te banka (resourceId në PSD2) */
+  externalAccountId: text('external_account_id').notNull(),
+  consentId: text('consent_id'),
+  secret: text('secret'),
+  consentValidUntil: date('consent_valid_until'),
+  /** Nga cila datë merren transaksionet në sinkronizimin e parë */
+  syncFrom: date('sync_from').notNull(),
+  lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
+  lastSyncedTo: date('last_synced_to'),
+  lastImported: integer('last_imported'),
+  lastError: text('last_error'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('bank_connections_account_uq').on(t.bankAccountId),
+]);
+
 /** Pjesa e një transaksioni bankar që paguan një faturë (pagesë e pjesshme ose disa fatura me një pagesë). */
 export const invoicePayments = pgTable('invoice_payments', {
   id: uuid('id').primaryKey().defaultRandom(),

@@ -835,6 +835,9 @@ async function bakery(api: Api, firmId: string) {
   const b = new Biz(api, (await api.post('/businesses', { firmId, name: 'Furra Dukagjini Sh.p.k.', categoryKey: 'manufacturing', legalForm: 'shpk', vatRegistered: true, nui: '810999222', vatNumber: '330999222', address: 'Rr. Remzi Ademaj 21', municipality: 'Prizren' })).id, 'Furra Dukagjini Sh.p.k.');
   await b.load();
   b.bankId = (await api.post(b.p('/bank/accounts'), { name: 'Llogaria e furrës', iban: 'XK051212012345678914' })).id;
+  // Llogaria e POS-it e lidhur me "bankën provë": lëvizjet vijnë vetë (Open Banking), pa import skedari.
+  const pos = (await api.post(b.p('/bank/accounts'), { name: 'Llogaria e POS-it (e lidhur)' })).id;
+  await api.post(b.p(`/bank/accounts/${pos}/connection`), { provider: 'sandbox', syncFrom: addDays(kosovoToday(), -45) });
   await api.put(b.p('/opening'), { date: `${Y}-01-01`, lines: [{ accountId: b.acc['1110'], debit: '15000' }, { accountId: b.acc['3100'], credit: '15000' }] });
   await api.post(b.p('/opening/post'));
   const item = async (body: J) => (await api.post(b.p('/inventory/items'), body)).id as string;
