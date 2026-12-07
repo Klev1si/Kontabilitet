@@ -133,10 +133,10 @@ Faqja **Banka** mban llogaritë bankare, importon ekstraktet dhe lidh çdo lëvi
 
 - Llogaria e parë bankare lidhet me 1110; të tjerat marrin 1111, 1112, … që saldot të ndahen për çdo bankë.
 - Importi: CSV nga çdo e-banking (ndarësi, formati i datës, presja dhjetore dhe kolonat gjenden vetë nga koka e skedarit
-  dhe mund të ndryshohen në parapamje; shuma me shenjë ose kolona debi/kredi) ose XML CAMT.053 (ISO 20022, vetëm hyrjet BOOK).
+  dhe mund të ndryshohen në parapamje; shuma me shenjë ose kolona debi/kredi) ose XML CAMT.053 (ISO 20022, vetëm hyrjet BOOK) ose MT940 (SWIFT, kontrollohet saldo fillestare + lëvizjet = saldo përfundimtare).
   Skedarët në Windows-1250 lexohen saktë.
 - Çdo rresht ka gjurmë, kështu që i njëjti ekstrakt ose ekstraktet që mbivendosen nuk importohen dy herë,
-  ndërsa dy tarifa identike në të njëjtën ditë mbeten dy. CAMT.053 me IBAN tjetër nga llogaria refuzohet.
+  ndërsa dy tarifa identike në të njëjtën ditë mbeten dy. CAMT.053/MT940 me IBAN tjetër nga llogaria refuzohet.
 - Sugjerimet: shuma e mbetur, numri i faturës në përshkrim, NUI ose emri i partnerit. Një pagesë që mbyll disa fatura
   të të njëjtit partner sugjerohet si grup.
 
@@ -489,6 +489,50 @@ Kontabilist instalohet si aplikacion (Chrome/Edge/Android: "Instalo aplikacionin
 - **Dërgo dokument** (`/share`): "Fotografo" hap kamerën direkt; ose zgjidhen PDF/foto. Pas instalimit, Kontabilist del te **Ndaj** i galerisë, email-it dhe aplikacioneve të skanimit: skedarët mbahen në telefon derisa përdoruesi zgjedh biznesin (edhe nëse duhet të kyçet më parë) dhe shkojnë te Dokumentet.
 - Pa lidhje shfaqet faqja "Pa lidhje"; arka punon si më parë pa lidhje. Në dalje fshihen kopjet në telefon.
 
+## Faza 4: analitika, kategoritë e specializuara, e-fatura dhe bankat
+
+### Analitika
+
+Faqja **Analitika** e biznesit: shifrat kryesore ndaj të njëjtës periudhë një vit më parë (të hyrat, fitimi bruto dhe marzhi,
+shpenzimet, rezultati, paraja, ditët e arkëtimit/pagesës), trendi mujor, shpenzimet sipas llogarisë, klientët dhe furnitorët
+kryesorë, marzhi sipas artikullit, parashikimi i parasë për 8 javë (faturat sipas afatit, pagat, TVSH-ja, afatet e veta)
+dhe vërejtje automatike. Faqja e zyrës krahason bizneset.
+
+### Projektet dhe ndërtimi
+
+- Projekti (qendra e kostos) zgjidhet te rreshtat e faturave, notave të kreditit, daljeve të materialit dhe regjistrimeve me dorë;
+  fitimi, buxheti dhe përqindja e faturuar llogariten nga libri.
+- Preventivi (pozicionet me sasi dhe çmim) dhe **situacionet** kumulative: faturohet vetëm diferenca, si faturë në draft te investitori,
+  me garancinë e mbajtur. Baza nuk lejon sasi mbi kontratën dhe kosto te projekti i mbyllur.
+- Llogaritë e ndërtimit (4250, 5110, 5150) për bizneset e reja të kategorisë ndërtim.
+
+### Prodhimi dhe recetat
+
+- **Norma / receta** e artikullit: përbërësit për 1 njësi, me koston e sotme dhe marzhin.
+- Dokumenti **Prodhim**: lëndët dalin me koston mesatare, produkti hyn me koston e tyre + punën/energjinë.
+- Artikulli **recetë** (pjatë, pije) nuk ka stok: shitja me faturë ose kupon nxjerr përbërësit; kostoja shkon te pjata në analitikë.
+
+### E-fatura (UBL 2.1 / EN 16931)
+
+- Fatura e shitjes dhe nota e kreditit e lëshuar shkarkohen si XML UBL 2.1 sipas EN 16931 ("Shkarko e-faturën (XML)"):
+  kategoritë e TVSH-së S/Z/E/O (biznesi pa TVSH: O), njësitë UN/ECE, zbritjet si AllowanceCharge, IBAN-i për pagesë,
+  referenca e faturës te nota e kreditit. Totalet ndjekin rregullat BR-CO; XML-ja validohet me skemat zyrtare UBL.
+- Emaili i faturës bashkëngjit edhe XML-në (mund të çaktivizohet).
+- "Lexo faturën" pranon e-faturën XML të furnitorit: lexim i saktë pa OCR, me paralajmërim nëse blerësi s'është ky biznes.
+- Kanalet: shkarkim dhe email; dërgimi te ATK shtohet kur ATK të publikojë sistemin e e-faturës (`ATK_EINVOICE_URL`).
+
+### Lidhjet me bankat (Open Banking)
+
+Te **Banka**, për çdo llogari: "Lidh me bankën". Transaksionet merren vetë dhe dalin te "Për t’u përputhur", si importet.
+
+- **NextGenPSD2** (Berlin Group): pronari i llogarisë jep pëlqimin te banka (SCA); shënohen ID e pëlqimit dhe tokeni,
+  i cili ruhet i enkriptuar. Adresa e bankës `BANK_PSD2_URL`; certifikata eIDAS (QWAC) e ofruesit të licencuar vendoset në proxy.
+  Pëlqimi që skadon (zakonisht pas 180 ditësh) shfaqet si gabim dhe ripërtërihet nga paneli.
+- **Banka provë (sandbox)**: lëvizje shembull për demo dhe teste (`BANK_SANDBOX_ENABLED=false` e çaktivizon).
+- Sinkronizimi në sfond çdo `BANK_SYNC_MINUTES` (parazgjedhur 360 = 4 herë në ditë, aq sa lejon PSD2 pa praninë e përdoruesit;
+  `BANK_SYNC_ENABLED=false` e ndal). Çdo herë rimerren 3 ditët e fundit; dyfishimet anashkalohen nga gjurmët.
+- Pauzë, "Sinkronizo tani" dhe ndërprerja (transaksionet mbeten, tokeni fshihet).
+
 ## Struktura
 
 ```
@@ -766,11 +810,13 @@ nga furnitori**). Lista është te Blerjet → Kthimet te furnitorët.
 pnpm db:seed
 ```
 
-Krijon zyrën "Zyra e Kontabilitetit Demo" me tre biznese dhe veprimtari nga 1 janari i vitit aktual deri sot. Hyrja: `demo@kontabilist.test` / `demo-kontabilist`.
+Krijon zyrën "Zyra e Kontabilitetit Demo" me pesë biznese dhe veprimtari nga 1 janari i vitit aktual deri sot. Hyrja: `demo@kontabilist.test` / `demo-kontabilist`.
 
 - **Market Dardania Sh.p.k.** (pakicë, TVSH): 10 artikuj në dy magazina, blerje dhe shitje me faturë çdo muaj, transferime, mall i skaduar, inventarizim, import nga Italia me deklaratë doganore (makina e kafesë në regjistrin e aseteve, e amortizuar çdo muaj), 3 punonjës, ekstrakti bankar i vitit i përputhur me faturat, pagat, TVSH-në dhe tarifat, mandate arke, derdhje në bankë, kuponë fiskalë të sotëm dhe një kupon kthimi, një kthim malli dhe një zbritje pas faturës me nota krediti (kthimi i parave nga arka), një kthim te furnitori (paratë kthehen në arkë), dy lëvizje pa përputhje dhe dy drafte.
 - **Studio Arkitekture Bardhi** (shërbime, TVSH): fatura shërbimesh, qira, licenca, 3 punonjës, banka, tre asete fikse (dy nga gjendja fillestare, një laptop i blerë në mars) me amortizimin mujor.
 - **Berberi Ardi** (individual, pa TVSH): vetëm arkë, me tërheqje të pronarit.
+- **Ndërtimi Dukagjini Sh.p.k.** (ndërtim, TVSH): shkolla SH-01 me preventiv 8 pozicionesh dhe situacione mujore (e fundit në draft), shtëpia SHT-02, pagat dhe nënkontraktori i kulmit sipas projektit.
+- **Furra Dukagjini Sh.p.k.** (prodhim, TVSH): normat e bukës dhe kroasantëve, 18 prodhime, receta e sanduiçit dhe llogaria e POS-it e lidhur me bankën provë (lëvizjet e 45 ditëve të fundit vijnë vetë).
 
 Kthimi te furnitori në Market është dokument KF me rabat ekstra 3%, i dërguar me email. Veçoritë e reja në demo: te Market një faturë e dërguar me email, një turn i mbyllur me mungesë 0,40 € dhe një turn i hapur
 pasdite; te Studio skanimi i faturës së laptopit dhe garancia e asetit si bashkëngjitje, dhe klienti gjerman
@@ -833,7 +879,9 @@ dhe portalin e klientit (kërkesat e muajit, ngarkimi dhe dyfishimet, regjistrim
 rihapja e kërkesës, pronari pa qasje në regjistrimet kontabël, ndarja mes bizneseve, rregullat e bazës) dhe kalendarin e afateve
 (përsëritjet në fund të muajit, statusi nga deklaratat, afatet e veta dhe "kryer" sipas datës, lidhja .ics me kujtesat, njoftimet sipas ditëve)
 dhe leximin e faturave (shumat në formate të ndryshme, dy norma TVSH-je, blerësi i anashkaluar, PDF me tekst dhe foto me OCR,
-furnitori sipas NUI-së, llogaria e zakonshme, fatura e dyfishtë, lejet, kthimi te leximi lokal kur Claude s'arrihet).
+furnitori sipas NUI-së, llogaria e zakonshme, fatura e dyfishtë, lejet, kthimi te leximi lokal kur Claude s'arrihet) dhe fazën 4: analitikën, projektet dhe situacionet, prodhimin dhe recetat,
+e-faturën UBL (rregullat EN 16931, nota e kreditit, leximi i XML-së së furnitorit, email-i me XML) dhe lidhjet me bankat
+(MT940, banka provë pa dyfishime, NextGenPSD2 kundër një banke të rreme: faqet, pëlqimi që skadon dhe ripërtëritja).
 
 ## Shënime
 
