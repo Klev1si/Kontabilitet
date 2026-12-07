@@ -251,7 +251,6 @@ export class InventoryService {
     if (!lines.length) return null;
     await this.lock(tx, ctx);
     const wh = inv.warehouseId ? await this.warehouse(tx, inv.warehouseId) : await this.defaultWarehouse(tx, ctx);
-    const [biz] = await tx.select({ vatRegistered: businesses.vatRegistered }).from(businesses).where(eq(businesses.id, ctx.businessId));
     const [p] = await tx.select({ name: partners.name }).from(partners).where(eq(partners.id, inv.partnerId));
     const sale = inv.kind === 'sales';
     return this.post(tx, ctx, {
@@ -260,8 +259,8 @@ export class InventoryService {
       moves: lines.map((l) => ({
         itemId: l.itemId!, warehouseId: wh.id,
         quantity: sale ? new Decimal(l.quantity).neg() : new Decimal(l.quantity),
-        // Blerja hyn me koston e faturës: neto, ose me TVSH kur biznesi nuk e zbret
-        value: sale ? undefined : new Decimal(biz.vatRegistered ? l.net : l.total),
+        // Blerja hyn me koston e faturës: neto, ose me TVSH kur ajo nuk zbritet (biznes pa TVSH ose rresht i pazbritshëm)
+        value: sale ? undefined : new Decimal(l.vatDeductible ? l.net : l.total),
       })),
     });
   }

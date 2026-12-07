@@ -61,6 +61,9 @@ export type Business = {
   municipality?: string | null;
   categoryKey: string;
   vatRegistered: boolean;
+  /** Data e regjistrimit në TVSH; bosh = që nga fillimi */
+  vatRegisteredFrom?: string | null;
+  legalForm?: string | null;
   access?: { role: string; permissions: string[] };
 };
 export type Category = { key: string; name: string; requiresFiscalization: boolean };
@@ -133,6 +136,8 @@ export type InvoiceLine = {
   unitPrice: string;
   discountPercent: string;
   vatRate: string;
+  vatExempt?: boolean;
+  vatDeductible?: boolean;
   net: string;
   vat: string;
   total: string;

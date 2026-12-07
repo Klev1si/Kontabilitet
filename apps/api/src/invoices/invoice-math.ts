@@ -81,12 +81,14 @@ export type JournalLine = { accountId: string; debit: string; credit: string; me
  * Regjistrimi kontabël i një fature.
  *  Shitje:  Dt 1200 Klientët (totali) / Kr të hyrat (neto, sipas llogarisë) / Kr 2200 TVSH e pagueshme
  *  Blerje:  Dt shpenzimi ose aseti (neto) / Dt 1400 TVSH e zbritshme / Kr 2100 Furnitorët (totali)
- * Biznesi që nuk është i regjistruar për TVSH nuk e zbret TVSH-në e blerjeve: ajo shtohet në kosto.
+ * Biznesi që nuk është i regjistruar për TVSH nuk e zbret TVSH-në e blerjeve: ajo shtohet në kosto;
+ * po ashtu TVSH e rreshtave të shënuar si të pazbritshëm.
  */
 export function invoiceJournalLines(args: {
   kind: 'sales' | 'purchase';
   vatRegistered: boolean;
-  lines: (LineAmounts & { accountId: string })[];
+  /** Blerje: `vatDeductible: false` e çon TVSH-në e rreshtit në kosto (p.sh. përfaqësim, vetura) */
+  lines: (LineAmounts & { accountId: string; vatDeductible?: boolean })[];
   control: { receivables: string; payables: string; vatPayable: string; vatDeductible: string };
   memo: string;
 }): JournalLine[] {
@@ -95,7 +97,7 @@ export function invoiceJournalLines(args: {
   let vat = new Decimal(0);
   let total = new Decimal(0);
   for (const l of lines) {
-    const deductible = kind === 'sales' || vatRegistered;
+    const deductible = kind === 'sales' || (vatRegistered && l.vatDeductible !== false);
     const amount = deductible ? new Decimal(l.net) : new Decimal(l.total);
     byAccount.set(l.accountId, (byAccount.get(l.accountId) ?? new Decimal(0)).plus(amount));
     if (deductible) vat = vat.plus(l.vat);
@@ -184,7 +186,8 @@ export function creditNoteJournalLines(args: {
  * diferenca deri te shuma e notës shkon në 5100 (edhe e gjithë shuma kur malli nuk kthehet, p.sh. zbritje).
  */
 export function purchaseCreditNoteJournalLines(args: {
-  lines: (LineAmounts & { accountId: string; stock?: { accountId: string; value: string } | null; item?: boolean })[];
+  /** `vatDeductible`: si në rreshtin e faturës; i pazbritshëm del nga kosto me TVSH */
+  lines: (LineAmounts & { accountId: string; stock?: { accountId: string; value: string } | null; item?: boolean; vatDeductible?: boolean })[];
   vatRegistered: boolean;
   applied: string;
   refund: string;
@@ -197,8 +200,9 @@ export function purchaseCreditNoteJournalLines(args: {
   const add = (acc: string, v: Decimal) => credit.set(acc, (credit.get(acc) ?? new Decimal(0)).plus(v));
   let vat = new Decimal(0);
   for (const l of lines) {
-    const amount = new Decimal(vatRegistered ? l.net : l.total);
-    if (vatRegistered) vat = vat.plus(l.vat);
+    const deductible = vatRegistered && l.vatDeductible !== false;
+    const amount = new Decimal(deductible ? l.net : l.total);
+    if (deductible) vat = vat.plus(l.vat);
     if (!l.item) {
       add(l.accountId, amount);
       continue;

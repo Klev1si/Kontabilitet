@@ -5,6 +5,7 @@ import { useParams, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { api, eur } from '@/lib/api';
 import { fmtDate } from '@/lib/dashboard';
+import { DeclarationBox } from '@/components/declaration-box';
 
 type Row = {
   invoiceId: string; number: string; date: string; partnerId: string; partnerName: string; nui: string | null; personalNumber: string | null;
@@ -16,6 +17,7 @@ type Period = {
   cancelled: Row[];
   account: { code: string; opening: string; credit: string; debit: string; closing: string };
   missingIds: { invoiceId: string; number: string; partnerName: string }[];
+  declaration: { id: string; changedSinceFiling: boolean } | null;
 };
 type Annual = {
   year: number; due: string; base: string; total: string; months: string[];
@@ -51,12 +53,13 @@ function WithholdingPage() {
     setSel(d.getMonth() === 0 ? { year: d.getFullYear() - 1, month: 12 } : { year: d.getFullYear(), month: d.getMonth() });
   }, [params]);
 
+  const [reload, setReload] = useState(0);
   useEffect(() => {
     if (!sel) return;
     setError(undefined);
     if (tab === 'month') api<Period>(`/businesses/${businessId}/withholding?year=${sel.year}&month=${sel.month}`).then(setData, (e) => setError(e.message));
     else api<Annual>(`/businesses/${businessId}/withholding/annual?year=${sel.year}`).then(setAnnual, (e) => setError(e.message));
-  }, [businessId, sel, tab]);
+  }, [businessId, sel, tab, reload]);
 
   function shift(delta: number) {
     setSel((s) => {
@@ -116,6 +119,11 @@ function WithholdingPage() {
               </dl>
             </div>
           </div>
+
+          {(Number(data.total) !== 0 || data.declaration) && (
+            <DeclarationBox businessId={businessId} kind="withholding" year={data.year} month={data.month}
+              changedSinceFiling={data.declaration?.changedSinceFiling} onChange={() => setReload((x) => x + 1)} />
+          )}
 
           {data.missingIds.length > 0 && (
             <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">

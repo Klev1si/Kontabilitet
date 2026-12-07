@@ -1,3 +1,4 @@
+import { loadVatStatus, vatActiveOn } from '../common/vat-status';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, desc, eq, gte, ilike, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -54,7 +55,11 @@ export const InvoiceLineSchema = z.object({
     .refine((v): v is (typeof VAT_RATES)[number] => (VAT_RATES as readonly string[]).includes(v), 'Norma e TVSH-së: 18, 8 ose 0'),
   /** Artikulli i stokut: shitja nxjerr nga magazina, blerja fut në magazinë */
   itemId: z.uuid().nullish().transform((v) => v ?? null),
-});
+  /** E liruar nga TVSH (jo 0% me të drejtë zbritjeje si eksporti); vetëm me normë 0 */
+  vatExempt: z.boolean().default(false),
+  /** Vetëm blerje: false = TVSH nuk zbritet, shkon në kosto */
+  vatDeductible: z.boolean().default(true),
+}).refine((l) => !l.vatExempt || l.vatRate === '0', { message: 'Furnizimi i liruar ka TVSH 0%', path: ['vatExempt'] });
 
 export const InvoiceSchema = z
   .object({
@@ -220,12 +225,21 @@ export class InvoicesService {
       if (inv.kind === 'purchase' && !inv.number) throw new BadRequestException('Shëno numrin e faturës së furnitorit');
       if (Number(inv.total) <= 0) throw new BadRequestException('Totali i faturës duhet të jetë më i madh se 0');
 
-      const [biz] = await tx.select({ vatRegistered: businesses.vatRegistered }).from(businesses).where(eq(businesses.id, ctx.businessId));
+      // Statusi i TVSH-së në datën e faturës: blerja e biznesit jashtë TVSH-së nuk zbritet dhe kjo ruhet në rreshta.
+      const vs = await loadVatStatus(tx, ctx.businessId);
+      const vatActive = vatActiveOn(vs, inv.issueDate);
+      if (inv.kind === 'sales' && !vatActive && Number(inv.vatTotal) !== 0) {
+        throw new BadRequestException('Biznesi nuk është në TVSH në datën e faturës: rreshtat duhet të kenë TVSH 0%');
+      }
+      if (inv.kind === 'purchase' && !vatActive && full.lines.some((l) => l.vatDeductible)) {
+        await tx.update(invoiceLines).set({ vatDeductible: false }).where(eq(invoiceLines.invoiceId, id));
+        for (const l of full.lines) l.vatDeductible = false;
+      }
       const control = await this.controlAccounts(tx);
       const memo = `${full.partner.name}${inv.kind === 'purchase' ? ` · ${inv.number}` : ''}`;
       const journalLines = invoiceJournalLines({
-        kind: inv.kind, vatRegistered: biz.vatRegistered, control, memo,
-        lines: full.lines.map((l) => ({ accountId: l.accountId, net: l.net, vat: l.vat, total: l.total })),
+        kind: inv.kind, vatRegistered: vatActive, control, memo,
+        lines: full.lines.map((l) => ({ accountId: l.accountId, net: l.net, vat: l.vat, total: l.total, vatDeductible: l.vatDeductible })),
       });
       // Tatimi i mbajtur: furnitorit i detyrohemi më pak (Dt 2100), ATK-së sa tatimi (Kr 2330).
       const wht = new Decimal(inv.whtAmount);
@@ -286,9 +300,14 @@ export class InvoicesService {
     const [partner] = await tx.select({ id: partners.id }).from(partners).where(eq(partners.id, input.partnerId));
     if (!partner) throw new BadRequestException('Partneri nuk u gjet');
 
-    const [biz] = await tx.select({ vatRegistered: businesses.vatRegistered }).from(businesses).where(eq(businesses.id, ctx.businessId));
-    if (input.kind === 'sales' && !biz.vatRegistered && input.lines.some((l) => l.vatRate !== '0')) {
-      throw new BadRequestException('Biznesi nuk është i regjistruar për TVSH: faturat e shitjes kanë TVSH 0%');
+    const vs = await loadVatStatus(tx, ctx.businessId);
+    if (input.kind === 'sales' && !vatActiveOn(vs, input.issueDate) && input.lines.some((l) => l.vatRate !== '0')) {
+      throw new BadRequestException(vs.vatRegistered && vs.vatRegisteredFrom
+        ? `Biznesi është në TVSH nga ${vs.vatRegisteredFrom}: faturat e shitjes para kësaj date kanë TVSH 0%`
+        : 'Biznesi nuk është i regjistruar për TVSH: faturat e shitjes kanë TVSH 0%');
+    }
+    if (input.kind === 'sales' && input.lines.some((l) => !l.vatDeductible)) {
+      throw new BadRequestException('TVSH e pazbritshme vlen vetëm për blerjet');
     }
 
     const ids = [...new Set(input.lines.map((l) => l.accountId))];
@@ -328,7 +347,7 @@ export class InvoicesService {
       lines.map((l, i) => ({
         businessId: ctx.businessId, invoiceId, lineNo: i + 1, description: l.description, accountId: l.accountId,
         quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, discountPercent: l.discountPercent, vatRate: l.vatRate,
-        net: l.net, vat: l.vat, total: l.total, itemId: l.itemId,
+        net: l.net, vat: l.vat, total: l.total, itemId: l.itemId, vatExempt: l.vatExempt, vatDeductible: l.vatDeductible,
       })),
     );
   }
@@ -374,6 +393,7 @@ export class InvoicesService {
         quantity: invoiceLines.quantity, unit: invoiceLines.unit, unitPrice: invoiceLines.unitPrice,
         discountPercent: invoiceLines.discountPercent, vatRate: invoiceLines.vatRate,
         net: invoiceLines.net, vat: invoiceLines.vat, total: invoiceLines.total, itemId: invoiceLines.itemId, itemCode: items.code,
+        vatExempt: invoiceLines.vatExempt, vatDeductible: invoiceLines.vatDeductible,
       })
       .from(invoiceLines)
       .innerJoin(accounts, eq(accounts.id, invoiceLines.accountId))

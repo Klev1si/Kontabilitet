@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { ExportButtons } from '@/components/export-buttons';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { DeclarationBox } from '@/components/declaration-box';
 import { api, eur } from '@/lib/api';
 
 type BookRow = {
@@ -15,18 +16,20 @@ type BookRow = {
   number: string;
   partnerName: string;
   partnerNui: string | null;
-  net18: string; vat18: string; net8: string; vat8: string; net0: string;
-  totalNet: string; totalVat: string; total: string;
+  net18: string; vat18: string; net8: string; vat8: string; net0: string; netExempt: string;
+  totalNet: string; totalVat: string; nonDeductibleVat: string; total: string;
 };
 type Book = { rows: BookRow[]; totals: Omit<BookRow, 'documentType' | 'documentId' | 'event' | 'bookDate' | 'invoiceDate' | 'number' | 'partnerName' | 'partnerNui'> };
 type VatPeriod = {
-  business: { vatRegistered: boolean };
+  business: { vatRegistered: boolean; vatRegisteredFrom: string | null; vatActive: boolean };
   period: { year: number; month: number; from: string; to: string; due: string };
   sales: Book;
   purchases: Book;
   summary: Record<
-    'taxable18' | 'outputVat18' | 'taxable8' | 'outputVat8' | 'zeroRated' | 'outputVat' | 'purchasesNet' |
-    'inputVat18' | 'inputVat8' | 'importVat' | 'inputVat' | 'netVat' | 'payable' | 'credit', string>;
+    'taxable18' | 'outputVat18' | 'taxable8' | 'outputVat8' | 'zeroRated' | 'exempt' | 'outputVat' | 'purchasesNet' |
+    'inputVat18' | 'inputVat8' | 'importVat' | 'inputVat' | 'nonDeductibleVat' | 'carriedIn' | 'netVat' | 'payable' | 'credit', string>
+    & { carriedInSource: 'declaration' | 'books' | 'none' };
+  declaration: { id: string; changedSinceFiling: boolean } | null;
   ledgerCheck: { ok: boolean; accounts: { account: string; label: string; ledger: string; books: string; difference: string }[] };
 };
 
@@ -47,13 +50,20 @@ export default function VatPage() {
   const [error, setError] = useState<string>();
 
   // Data e sotme lexohet vetëm në shfletues, që serveri dhe klienti të japin të njëjtin HTML.
-  useEffect(() => setSel(previousMonth()), []);
-
   useEffect(() => {
+    // Lidhja nga paneli: ?year=2026&month=11
+    const q = new URLSearchParams(window.location.search);
+    const y = Number(q.get('year')), m = Number(q.get('month'));
+    setSel(y && m >= 1 && m <= 12 ? { year: y, month: m } : previousMonth());
+  }, []);
+
+  const load = () => {
     if (!sel) return;
     setError(undefined);
     api<VatPeriod>(`/businesses/${businessId}/vat?year=${sel.year}&month=${sel.month}`).then(setData, (e) => setError(e.message));
-  }, [businessId, sel]);
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(load, [businessId, sel]);
 
   function shift(delta: number) {
     setSel((s) => {
@@ -88,9 +98,12 @@ export default function VatPage() {
 
       {data && s && (
         <>
-          {!data.business.vatRegistered && (
+          {!data.business.vatActive && (
             <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
-              Biznesi nuk është i regjistruar për TVSH: nuk ka deklaratë TVSH-je, dhe TVSH-ja e blerjeve është pjesë e kostos.
+              {data.business.vatRegistered && data.business.vatRegisteredFrom
+                ? `Biznesi është në TVSH nga ${data.business.vatRegisteredFrom}. `
+                : 'Biznesi nuk është i regjistruar për TVSH: nuk ka deklaratë TVSH-je, dhe '}
+              {data.business.vatRegistered ? 'Para kësaj date ' : ''}TVSH-ja e blerjeve është pjesë e kostos.
               Librat më poshtë janë vetëm për informim.
             </p>
           )}
@@ -102,7 +115,8 @@ export default function VatPage() {
                 <dt className="text-slate-400" /><dd className="text-right text-xs text-slate-400">Baza</dd><dd className="text-right text-xs text-slate-400">TVSH</dd>
                 <dt>18%</dt><dd className="num">{eur(s.taxable18)}</dd><dd className="num">{eur(s.outputVat18)}</dd>
                 <dt>8%</dt><dd className="num">{eur(s.taxable8)}</dd><dd className="num">{eur(s.outputVat8)}</dd>
-                <dt>0%</dt><dd className="num">{eur(s.zeroRated)}</dd><dd className="num">—</dd>
+                <dt title="Furnizime me normë zero, me të drejtë zbritjeje (p.sh. eksporti)">0%</dt><dd className="num">{eur(s.zeroRated)}</dd><dd className="num">—</dd>
+                <dt title="Furnizime të liruara nga TVSH, pa të drejtë zbritjeje">Të liruara</dt><dd className="num">{eur(s.exempt)}</dd><dd className="num">—</dd>
                 <dt className="border-t border-slate-200 pt-1 font-medium">Gjithsej</dt><dd className="border-t border-slate-200 pt-1" />
                 <dd className="num border-t border-slate-200 pt-1 font-medium">{eur(s.outputVat)}</dd>
               </dl>
@@ -116,10 +130,20 @@ export default function VatPage() {
                 <dt className="text-slate-500">Blerjet neto</dt><dd className="num text-slate-500">{eur(s.purchasesNet)}</dd>
                 <dt className="border-t border-slate-200 pt-1 font-medium">Gjithsej</dt>
                 <dd className="num border-t border-slate-200 pt-1 font-medium">{eur(s.inputVat)}</dd>
+                {Number(s.nonDeductibleVat) !== 0 && (
+                  <><dt className="text-amber-800" title="Biznes jashtë TVSH-së ose rreshta të shënuar pa zbritje: TVSH është në kosto">TVSH e pazbritshme (në kosto)</dt>
+                    <dd className="num text-amber-800">{eur(s.nonDeductibleVat)}</dd></>
+                )}
               </dl>
             </div>
             <div className={`card ${Number(s.payable) > 0 ? 'border-blue-200 bg-blue-50' : 'border-green-200 bg-green-50'}`}>
               <h2 className="mb-3 text-sm font-medium text-slate-500">{MONTHS[data.period.month - 1]} {data.period.year}</h2>
+              <dl className="mb-3 grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-sm text-slate-600">
+                <dt>TVSH dalëse − e zbritshme</dt><dd className="num">{eur((Number(s.outputVat) - Number(s.inputVat)).toFixed(2))}</dd>
+                <dt title={s.carriedInSource === 'declaration' ? 'Nga deklarata e dorëzuar e muajit të kaluar' : s.carriedInSource === 'books' ? 'E llogaritur nga librat e muajve të mëparshëm (pa deklaratë të shënuar)' : undefined}>
+                  − teprica e bartur{s.carriedInSource === 'declaration' ? ' (nga deklarata)' : s.carriedInSource === 'books' ? ' (nga librat)' : ''}
+                </dt><dd className="num">{eur(s.carriedIn)}</dd>
+              </dl>
               {Number(s.payable) > 0 ? (
                 <>
                   <p className="text-sm text-slate-600">TVSH për pagesë</p>
@@ -127,13 +151,18 @@ export default function VatPage() {
                 </>
               ) : (
                 <>
-                  <p className="text-sm text-slate-600">Tepricë e TVSH-së (kredi që bartet)</p>
+                  <p className="text-sm text-slate-600">Tepricë e TVSH-së (kredi që bartet ose kërkohet të kthehet)</p>
                   <p className="text-3xl font-semibold tabular-nums">{eur(s.credit)} €</p>
                 </>
               )}
               <p className="mt-3 text-sm text-slate-600">Afati i deklarimit dhe pagesës: <span className="font-medium tabular-nums">{data.period.due}</span></p>
             </div>
           </div>
+
+          {(data.business.vatActive || data.declaration) && sel && (
+            <DeclarationBox businessId={businessId} kind="vat" year={sel.year} month={sel.month} credit={s.credit}
+              changedSinceFiling={data.declaration?.changedSinceFiling} onChange={load} />
+          )}
 
           <div className={`card py-4 text-sm ${data.ledgerCheck.ok ? '' : 'border-amber-300 bg-amber-50'}`}>
             {data.ledgerCheck.ok ? (
@@ -185,6 +214,7 @@ export default function VatPage() {
                   <th className="num">Baza 8%</th>
                   <th className="num">TVSH 8%</th>
                   <th className="num">Baza 0%</th>
+                  <th className="num">Të liruara</th>
                   <th className="num">Totali</th>
                 </tr>
               </thead>
@@ -205,10 +235,14 @@ export default function VatPage() {
                     <td className="num">{eur(r.net8)}</td>
                     <td className="num">{eur(r.vat8)}</td>
                     <td className="num">{eur(r.net0)}</td>
-                    <td className="num font-medium">{eur(r.total)}</td>
+                    <td className="num">{eur(r.netExempt)}</td>
+                    <td className="num font-medium">
+                      {eur(r.total)}
+                      {Number(r.nonDeductibleVat) !== 0 && <span className="block text-xs font-normal text-amber-700" title="TVSH që nuk zbritet">pa zbritje {eur(r.nonDeductibleVat)}</span>}
+                    </td>
                   </tr>
                 ))}
-                {book?.rows.length === 0 && <tr><td colSpan={10} className="text-center text-slate-500">Nuk ka fatura në këtë muaj.</td></tr>}
+                {book?.rows.length === 0 && <tr><td colSpan={11} className="text-center text-slate-500">Nuk ka fatura në këtë muaj.</td></tr>}
               </tbody>
               {book && book.rows.length > 0 && (
                 <tfoot>
@@ -219,6 +253,7 @@ export default function VatPage() {
                     <td className="num px-3 py-2">{eur(book.totals.net8)}</td>
                     <td className="num px-3 py-2">{eur(book.totals.vat8)}</td>
                     <td className="num px-3 py-2">{eur(book.totals.net0)}</td>
+                    <td className="num px-3 py-2">{eur(book.totals.netExempt)}</td>
                     <td className="num px-3 py-2">{eur(book.totals.total)}</td>
                   </tr>
                 </tfoot>
@@ -229,7 +264,8 @@ export default function VatPage() {
           <p className="text-xs text-slate-500">
             Fatura hyn në muajin e lëshimit. Fatura e anuluar në një muaj të mëvonshëm del me minus në muajin e anulimit,
             kështu muajt e deklaruar nuk ndryshojnë. Nota e kreditit (NK: kthim malli ose zbritje pas faturës) ul shitjen dhe TVSH-në dalëse,
-            ndërsa ajo e furnitorit blerjen dhe TVSH-në e zbritshme, në muajin e datës së notës. CSV-ja ka kolonat e zakonshme të librave; para ngarkimit në EDI
+            ndërsa ajo e furnitorit blerjen dhe TVSH-në e zbritshme, në muajin e datës së notës. Teprica e muajit bartet në muajin pasues:
+            nga deklarata e dorëzuar kur është shënuar, përndryshe nga librat; kur kërkohet rimbursim, nuk bartet. CSV-ja ka kolonat e zakonshme të librave; para ngarkimit në EDI
             krahasoje me shabllonin aktual të ATK-së.
           </p>
         </>

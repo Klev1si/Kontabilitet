@@ -120,7 +120,8 @@ describe('Importi: deklaratat doganore dhe TVSH e importit', () => {
     expect(dec.body.purchases.rows).toEqual([
       expect.objectContaining({ documentType: 'customs', event: 'cancelled', net18: '-2200.00', vat18: '-396.00' }),
     ]);
-    expect(dec.body.summary).toMatchObject({ importVat: '-396.00', inputVat: '-396.00', netVat: '396.00', payable: '396.00' });
+    // Teprica e nëntorit (396) bartet në dhjetor dhe e mbulon TVSH-në që kthehet me anulimin
+    expect(dec.body.summary).toMatchObject({ importVat: '-396.00', inputVat: '-396.00', carriedIn: '396.00', carriedInSource: 'books', netVat: '0.00', payable: '0.00' });
     expect(dec.body.ledgerCheck.ok).toBe(true);
     const nov = await http.get(`/businesses/${b}/vat?year=2026&month=11`);
     expect(nov.body.summary.importVat).toBe('396.00');

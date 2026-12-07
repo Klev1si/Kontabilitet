@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { api, eur } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
+import { DeclarationBox } from '@/components/declaration-box';
 import { monthEnd, period, type PayrollRun } from '@/lib/payroll';
 
 export default function PayrollRunPage() {
@@ -50,6 +51,11 @@ export default function PayrollRunPage() {
         </div>
       </div>
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700 print:hidden">{error}</p>}
+      {posted && (
+        <div className="print:hidden">
+          <DeclarationBox businessId={businessId} kind="payroll" year={run.year} month={run.month} />
+        </div>
+      )}
       {!posted && <p className="rounded-md bg-slate-100 p-3 text-sm text-slate-700 print:hidden">Kjo listëpagesë është anuluar më {run.cancelledAt?.slice(0, 10)} (storno në librin kryesor).</p>}
 
       {view === 'sheet' && (

@@ -200,6 +200,6 @@ describe('Tatimi i mbajtur në burim: faturat e blerjes, deklarata mujore dhe li
 
   it('paneli tregon afatin e tatimit në burim', async () => {
     const d = (await http.get(`/businesses/${b}/dashboard?date=2026-11-10`)).body;
-    expect(d.deadlines).toContainEqual(expect.objectContaining({ key: 'withholding', due: '2026-11-15', amount: '106.67', daysLeft: 5, href: 'withholding' }));
+    expect(d.deadlines).toContainEqual(expect.objectContaining({ key: 'withholding', due: '2026-11-15', amount: '106.67', daysLeft: 5, done: false, href: 'withholding?year=2026&month=10' }));
   });
 });

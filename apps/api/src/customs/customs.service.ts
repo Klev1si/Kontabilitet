@@ -4,6 +4,7 @@ import { and, desc, eq, gte, inArray, lte, ne } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
+import { loadVatStatus, vatActiveOn } from '../common/vat-status';
 import { DbService, type Tx } from '../db/db.service';
 import { accounts, businesses, customsDeclarations, invoices, partners } from '../db/schema';
 import {
@@ -113,7 +114,7 @@ export class CustomsService {
         }
       }
 
-      const [biz] = await tx.select({ vatRegistered: businesses.vatRegistered }).from(businesses).where(eq(businesses.id, ctx.businessId));
+      const vatDeductible = vatActiveOn(await loadVatStatus(tx, ctx.businessId), input.date);
       const [vatAcc] = await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.code, CONTROL_ACCOUNTS.vatDeductible));
       if (!vatAcc) throw new BadRequestException(`Mungon llogaria ${CONTROL_ACCOUNTS.vatDeductible} në planin kontabël`);
 
@@ -121,14 +122,14 @@ export class CustomsService {
       const entryId = await this.ledger.insertEntry(tx, ctx, {
         date: input.date, description: `Deklaratë doganore nr. ${input.number}`, source: 'customs', post: true,
         lines: customsJournalLines({
-          vatRegistered: biz.vatRegistered, duty: input.duty, excise: input.excise, vat18: input.vat18, vat8: input.vat8,
+          vatRegistered: vatDeductible, duty: input.duty, excise: input.excise, vat18: input.vat18, vat8: input.vat8,
           costAccountId: input.costAccountId, creditAccountId: input.creditAccountId, vatDeductibleId: vatAcc.id, memo,
         }),
       });
       const id = randomUUID();
       await tx.insert(customsDeclarations).values({
         id, businessId: ctx.businessId, ...input, purchaseInvoiceId: input.purchaseInvoiceId ?? null,
-        total: total.toFixed(2), journalEntryId: entryId, createdBy: ctx.userId,
+        total: total.toFixed(2), vatDeductible, journalEntryId: entryId, createdBy: ctx.userId,
       });
       await this.ledger.audit(tx, ctx, 'create', 'customs_declaration', id, input);
       return this.load(tx, id);

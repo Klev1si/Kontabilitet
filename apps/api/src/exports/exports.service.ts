@@ -204,29 +204,33 @@ export class ExportsService {
       { style: 'group', cells: ['Shitjet', null] },
       { indent: 1, cells: ['Baza e tatueshme 18%', s.taxable18] }, { indent: 1, cells: ['TVSH 18%', s.outputVat18] },
       { indent: 1, cells: ['Baza e tatueshme 8%', s.taxable8] }, { indent: 1, cells: ['TVSH 8%', s.outputVat8] },
-      { indent: 1, cells: ['Furnizime 0% / të liruara', s.zeroRated] },
+      { indent: 1, cells: ['Furnizime 0% (me të drejtë zbritjeje)', s.zeroRated] },
+      { indent: 1, cells: ['Furnizime të liruara', s.exempt] },
       { style: 'subtotal', cells: ['TVSH e llogaritur', s.outputVat] },
       { style: 'group', cells: ['Blerjet', null] },
       { indent: 1, cells: ['Blerjet pa TVSH (baza)', s.purchasesNet] },
       { indent: 1, cells: ['TVSH e zbritshme 18%', s.inputVat18] }, { indent: 1, cells: ['TVSH e zbritshme 8%', s.inputVat8] },
       { indent: 1, cells: ['prej saj TVSH e paguar në import', s.importVat] },
       { style: 'subtotal', cells: ['TVSH e zbritshme', s.inputVat] },
+      { indent: 1, cells: ['TVSH e pazbritshme (në kosto, jashtë llogaritjes)', s.nonDeductibleVat] },
+      { indent: 1, cells: ['Teprica e bartur nga muaji i kaluar', s.carriedIn] },
       { style: 'total', cells: [Number(s.netVat) >= 0 ? 'TVSH për pagesë' : 'Tepricë (kredi) që bartet', Number(s.netVat) >= 0 ? s.payable : s.credit] },
     ];
     const bookCols = (sales: boolean): Col[] => [
       { header: 'Nr.', kind: 'int', width: 5 }, { header: 'Data', kind: 'date', width: 11 }, { header: 'Dokumenti', width: 15 },
       { header: sales ? 'Blerësi' : 'Shitësi', width: 26 }, { header: 'NUI', width: 11 },
       { header: 'Baza 18%', kind: 'money', width: 12 }, { header: 'TVSH 18%', kind: 'money', width: 11 }, { header: 'Baza 8%', kind: 'money', width: 11 },
-      { header: 'TVSH 8%', kind: 'money', width: 10 }, { header: 'Baza 0%', kind: 'money', width: 11 }, { header: 'Totali', kind: 'money', width: 12 },
+      { header: 'TVSH 8%', kind: 'money', width: 10 }, { header: 'Baza 0%', kind: 'money', width: 11 }, { header: 'Të liruara', kind: 'money', width: 11 },
+      { header: 'Totali', kind: 'money', width: 12 },
     ];
     const book = (b: typeof v.sales): Row[] => [
       ...b.rows.map((r, i): Row => ({
         style: r.event === 'cancelled' ? 'muted' : undefined,
         cells: [i + 1, r.bookDate,
           `${r.number}${r.documentType === 'credit_note' ? (r.event === 'cancelled' ? ' (anulim NK)' : ' (NK)') : r.event === 'cancelled' ? ' (anulim)' : r.documentType === 'customs' ? ' (doganë)' : ''}`,
-          r.partnerName, r.partnerNui, r.net18, r.vat18, r.net8, r.vat8, r.net0, r.total],
+          r.partnerName, r.partnerNui, r.net18, r.vat18, r.net8, r.vat8, r.net0, r.netExempt, r.total],
       })),
-      { style: 'total', cells: [null, null, null, 'Gjithsej', null, b.totals.net18, b.totals.vat18, b.totals.net8, b.totals.vat8, b.totals.net0, b.totals.total] },
+      { style: 'total', cells: [null, null, null, 'Gjithsej', null, b.totals.net18, b.totals.vat18, b.totals.net8, b.totals.vat8, b.totals.net0, b.totals.netExempt, b.totals.total] },
     ];
     return {
       fileName: `tvsh-${year}-${String(month).padStart(2, '0')}`, title: `TVSH: ${MONTHS[month - 1]} ${year}`, business: await this.business(ctx),

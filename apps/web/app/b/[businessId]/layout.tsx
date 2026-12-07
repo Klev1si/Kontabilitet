@@ -19,7 +19,11 @@ export default function BusinessLayout({ children }: { children: React.ReactNode
   const denied = business?.access && !hasAccess(business.access, routePermission(rest));
 
   useEffect(() => {
-    api<Business>(`/businesses/${businessId}`).then(setBusiness, (e) => setError(e.message));
+    const load = () => api<Business>(`/businesses/${businessId}`).then(setBusiness, (e) => setError(e.message));
+    load();
+    // Faqja "Të dhënat" njofton pas ruajtjes: emri në krye dhe statusi i TVSH-së rifreskohen
+    window.addEventListener('kontabilist:business-updated', load);
+    return () => window.removeEventListener('kontabilist:business-updated', load);
   }, [businessId]);
 
   return (

@@ -323,6 +323,20 @@
       "when": 1796599981732,
       "tag": "0045_fiscal_offline_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796637873218,
+      "tag": "0046_vat_declarations",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796637892059,
+      "tag": "0047_vat_declarations_rules",
+      "breakpoints": true
     }
   ]
 }

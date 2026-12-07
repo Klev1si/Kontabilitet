@@ -57,6 +57,7 @@ const NAV: Entry[] = [
     ],
   },
   { href: 'reports', label: 'Raportet', also: ['trial-balance'], perm: 'reports.read' },
+  { href: 'settings', label: 'Të dhënat', perm: 'business.read' },
   { href: 'users', label: 'Përdoruesit', adminOnly: true },
 ];
 

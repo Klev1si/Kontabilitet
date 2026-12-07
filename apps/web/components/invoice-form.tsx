@@ -17,7 +17,16 @@ type Line = {
   unitPrice: string;
   discountPercent: string;
   vatRate: string;
+  /** I liruar nga TVSH (jo 0% me të drejtë zbritjeje); vetëm me normë 0 */
+  vatExempt: boolean;
+  /** Blerje: TVSH zbritet apo shkon në kosto */
+  vatDeductible: boolean;
 };
+
+/** Trajtimi i TVSH-së në një fushë: "18", "18nd" (pa zbritje), "8", "8nd", "0", "exempt". */
+const vatCode = (l: Pick<Line, 'vatRate' | 'vatExempt' | 'vatDeductible'>) => (l.vatExempt ? 'exempt' : `${l.vatRate}${l.vatDeductible || l.vatRate === '0' ? '' : 'nd'}`);
+const fromVatCode = (c: string): Pick<Line, 'vatRate' | 'vatExempt' | 'vatDeductible'> =>
+  c === 'exempt' ? { vatRate: '0', vatExempt: true, vatDeductible: true } : { vatRate: c.replace('nd', ''), vatExempt: false, vatDeductible: !c.endsWith('nd') };
 
 const today = () => new Date().toISOString().slice(0, 10);
 const plusDays = (d: string, n: number) => {
@@ -71,8 +80,6 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
   const router = useRouter();
   const business = useBusiness();
   const L = LABELS[kind];
-  const vatAllowed = kind === 'purchase' || (business?.vatRegistered ?? true);
-  const defaultRate = vatAllowed ? '18' : '0';
 
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [partners, setPartners] = useState<Partner[]>([]);
@@ -85,6 +92,10 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
 
   const [partnerId, setPartnerId] = useState(invoice?.partnerId ?? '');
   const [issueDate, setIssueDate] = useState(invoice?.issueDate ?? today());
+  // Shitja ka TVSH vetëm kur biznesi është në TVSH në datën e faturës (nga data e regjistrimit)
+  const vatActive = !business || (business.vatRegistered && (!business.vatRegisteredFrom || issueDate >= business.vatRegisteredFrom));
+  const vatAllowed = kind === 'purchase' || vatActive;
+  const defaultRate = vatAllowed ? '18' : '0';
   const [dueDate, setDueDate] = useState(invoice?.dueDate ?? (kind === 'sales' ? plusDays(today(), 15) : ''));
   const [number, setNumber] = useState(invoice?.number ?? '');
   const [notes, setNotes] = useState(invoice?.notes ?? '');
@@ -96,6 +107,7 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
     invoice?.lines.map((l) => ({
       itemId: l.itemId ?? '', description: l.description, accountId: l.accountId, quantity: String(Number(l.quantity)), unit: l.unit ?? '',
       unitPrice: String(Number(l.unitPrice)), discountPercent: String(Number(l.discountPercent)), vatRate: String(Number(l.vatRate)),
+      vatExempt: !!l.vatExempt, vatDeductible: l.vatDeductible !== false,
     })) ?? [],
   );
 
@@ -109,7 +121,7 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
   }, [lineAccounts, kind]);
 
   const emptyLine = (): Line => ({
-    itemId: '', description: '', accountId: defaultAccount, quantity: '1', unit: 'copë', unitPrice: '', discountPercent: '0', vatRate: defaultRate,
+    itemId: '', description: '', accountId: defaultAccount, quantity: '1', unit: 'copë', unitPrice: '', discountPercent: '0', vatRate: defaultRate, vatExempt: false, vatDeductible: true,
   });
 
   useEffect(() => {
@@ -164,7 +176,7 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
     if (kind === 'sales') {
       // Çmimi i artikullit përfshin TVSH-në; në faturë shkruhet pa TVSH (4 decimale).
       const net = Number(it.salePrice) / (1 + Number(it.vatRate) / 100);
-      Object.assign(patch, { accountId: it.revenueAccountId, vatRate: rate, unitPrice: Number(it.salePrice) ? String(Math.round(net * 10000) / 10000) : '' });
+      Object.assign(patch, { accountId: it.revenueAccountId, vatRate: rate, vatExempt: false, vatDeductible: true, unitPrice: Number(it.salePrice) ? String(Math.round(net * 10000) / 10000) : '' });
     } else {
       Object.assign(patch, { accountId: it.stockAccountId });
     }
@@ -308,10 +320,14 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
                 <td><input className="input num" inputMode="decimal" value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} aria-label={`Çmimi i rreshtit ${i + 1}`} /></td>
                 <td><input className="input num" inputMode="decimal" value={l.discountPercent} onChange={(e) => setLine(i, { discountPercent: e.target.value })} aria-label={`Zbritja e rreshtit ${i + 1}`} /></td>
                 <td>
-                  <select className="input" value={l.vatRate} disabled={!vatAllowed} onChange={(e) => setLine(i, { vatRate: e.target.value })} aria-label={`TVSH e rreshtit ${i + 1}`}>
-                    <option value="18">18%</option>
-                    <option value="8">8%</option>
+                  <select className="input" value={vatCode(l)} onChange={(e) => setLine(i, fromVatCode(e.target.value))} aria-label={`TVSH e rreshtit ${i + 1}`}
+                    title="0%: furnizim me normë zero (p.sh. eksport). Liruar: pa TVSH dhe pa të drejtë zbritjeje. Pa zbritje: TVSH e blerjes shkon në kosto.">
+                    {vatAllowed && <option value="18">18%</option>}
+                    {kind === 'purchase' && vatActive && <option value="18nd">18% pa zbritje</option>}
+                    {vatAllowed && <option value="8">8%</option>}
+                    {kind === 'purchase' && vatActive && <option value="8nd">8% pa zbritje</option>}
                     <option value="0">0%</option>
+                    <option value="exempt">Liruar</option>
                   </select>
                 </td>
                 <td className="num">{eur(preview(l).total)}</td>

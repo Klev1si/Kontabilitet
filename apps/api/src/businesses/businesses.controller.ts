@@ -1,8 +1,9 @@
-import { Body, Controller, ForbiddenException, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AuthedRequest } from '../auth/auth.guard';
+import { LEGAL_FORMS, type LegalForm } from '../common/vat-status';
 import { ZodPipe } from '../common/zod.pipe';
 import { DbService } from '../db/db.service';
 import { accounts, auditLog, businessCategories, businessMembers, businesses, firmMembers, roles } from '../db/schema';
@@ -17,8 +18,25 @@ const CreateBusinessSchema = z.object({
   fiscalNumber: z.string().trim().max(20).optional(),
   vatNumber: z.string().trim().max(20).optional(),
   vatRegistered: z.boolean().default(false),
+  vatRegisteredFrom: z.iso.date().optional(),
+  legalForm: z.enum(Object.keys(LEGAL_FORMS) as [LegalForm, ...LegalForm[]]).optional(),
   address: z.string().trim().max(300).optional(),
   municipality: z.string().trim().max(100).optional(),
+});
+
+const opt = (max: number) => z.string().trim().max(max).nullish().transform((v) => (v ? v : null));
+
+export const UpdateBusinessSchema = z.object({
+  name: z.string().trim().min(2).max(200),
+  legalForm: z.enum(Object.keys(LEGAL_FORMS) as [LegalForm, ...LegalForm[]]).nullish().transform((v) => v ?? null),
+  nui: z.string().trim().regex(/^\d{9}$/, 'NUI duhet të ketë 9 shifra').nullish().or(z.literal('')).transform((v) => (v ? v : null)),
+  fiscalNumber: opt(20),
+  vatNumber: opt(20),
+  vatRegistered: z.boolean(),
+  /** Data e regjistrimit në TVSH; bosh = që nga fillimi i librave */
+  vatRegisteredFrom: z.iso.date().nullish().or(z.literal('')).transform((v) => (v ? v : null)),
+  address: opt(300),
+  municipality: opt(100),
 });
 
 const AddMemberSchema = z.object({ userId: z.uuid(), roleKey: z.string().min(1) });
@@ -30,6 +48,11 @@ export class BusinessesController {
   @Get('categories')
   categories() {
     return this.dbs.db.select().from(businessCategories).orderBy(businessCategories.name);
+  }
+
+  @Get('legal-forms')
+  legalForms() {
+    return Object.entries(LEGAL_FORMS).map(([key, label]) => ({ key, label }));
   }
 
   @Get('roles')
@@ -60,7 +83,7 @@ export class BusinessesController {
       const [cat] = await tx.select().from(businessCategories).where(eq(businessCategories.key, body.categoryKey));
       if (!cat) throw new ForbiddenException('Kategori e panjohur');
 
-      await tx.insert(businesses).values({ id, ...body });
+      await tx.insert(businesses).values({ id, ...body, vatRegisteredFrom: body.vatRegistered ? body.vatRegisteredFrom : undefined });
       await tx.execute(sql`select set_config('app.business_id', ${id}, true)`);
       await tx.insert(accounts).values(chartForCategory(body.categoryKey).map((a) => ({ ...a, businessId: id })));
       await tx.insert(auditLog).values({ businessId: id, userId: req.userId, action: 'create', entity: 'business', entityId: id });
@@ -76,6 +99,62 @@ export class BusinessesController {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const [b] = await tx.select().from(businesses).where(eq(businesses.id, ctx.businessId));
       return { ...b, access: { role: ctx.role, permissions: ctx.permissions } };
+    });
+  }
+
+  /**
+   * Ndryshimi i të dhënave të biznesit. Statusi i TVSH-së vlen për dokumentet e reja: dokumentet e lëshuara e ruajnë
+   * trajtimin e tyre. Data e regjistrimit nuk mund të vihet pas shitjeve që janë lëshuar me TVSH.
+   */
+  @Put('businesses/:businessId')
+  @UseGuards(BusinessGuard)
+  @RequirePermission('business.manage')
+  update(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(UpdateBusinessSchema)) body: z.infer<typeof UpdateBusinessSchema>) {
+    const vatRegisteredFrom = body.vatRegistered ? body.vatRegisteredFrom : null;
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const [before] = await tx.select().from(businesses).where(eq(businesses.id, ctx.businessId));
+      if (!before) throw new NotFoundException('Biznesi nuk u gjet');
+
+      // Shitjet me TVSH duhet të mbeten brenda periudhës në TVSH.
+      const outside = body.vatRegistered ? (vatRegisteredFrom ? sql`< ${vatRegisteredFrom}::date` : null) : null;
+      if (outside) {
+        const r = await tx.execute<{ n: number; first: string | null }>(sql`
+          select count(*)::int as n, min(d)::text as first from (
+            select issue_date as d from invoices where kind = 'sales' and status <> 'draft' and vat_total <> 0 and issue_date ${outside}
+            union all
+            select date from fiscal_coupons where total_tax <> 0 and date ${outside}
+          ) x`);
+        if (r.rows[0].n > 0) {
+          throw new BadRequestException(
+            `Ka ${r.rows[0].n} shitje me TVSH para ${vatRegisteredFrom} (e para më ${r.rows[0].first}); data e regjistrimit në TVSH nuk mund të jetë pas tyre`,
+          );
+        }
+      }
+
+      const vatChanged = before.vatRegistered !== body.vatRegistered || before.vatRegisteredFrom !== vatRegisteredFrom;
+      const [b] = await tx.update(businesses).set({ ...body, vatRegisteredFrom }).where(eq(businesses.id, ctx.businessId)).returning();
+      if (!b) throw new ForbiddenException('Të dhënat e biznesit i ndryshon pronari ose administratori i zyrës');
+
+      // Blerjet e lëshuara në periudhën e re në TVSH që u regjistruan pa zbritje: duhen anuluar dhe regjistruar sërish.
+      const warnings: string[] = [];
+      if (vatChanged && body.vatRegistered) {
+        const r = await tx.execute<{ n: number }>(sql`
+          select count(*)::int as n from invoices i
+           where i.kind = 'purchase' and i.status = 'issued' and i.vat_total <> 0
+             and (${vatRegisteredFrom}::date is null or i.issue_date >= ${vatRegisteredFrom}::date)
+             and not exists (select 1 from invoice_lines l where l.invoice_id = i.id and l.vat_deductible and l.vat <> 0)`);
+        if (r.rows[0].n > 0) {
+          warnings.push(`${r.rows[0].n} fatura blerjeje në periudhën me TVSH janë regjistruar pa zbritje të TVSH-së. Nëse TVSH e tyre zbritet, anuloji dhe regjistroji sërish.`);
+        }
+      }
+      if (vatChanged && !body.vatRegistered && before.vatRegistered) {
+        warnings.push('Dokumentet e lëshuara ruajnë TVSH-në me të cilën u lëshuan. Faturat e reja të shitjes do të kenë TVSH 0% dhe TVSH e blerjeve do të shkojë në kosto.');
+      }
+      const changes = Object.fromEntries(Object.entries({ ...body, vatRegisteredFrom })
+        .filter(([k, v]) => (before as Record<string, unknown>)[k] !== v)
+        .map(([k, v]) => [k, { from: (before as Record<string, unknown>)[k], to: v }]));
+      await tx.insert(auditLog).values({ businessId: ctx.businessId, userId: ctx.userId, action: 'update', entity: 'business', entityId: ctx.businessId, data: changes });
+      return { ...b, access: { role: ctx.role, permissions: ctx.permissions }, warnings };
     });
   }
 

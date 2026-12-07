@@ -35,9 +35,19 @@ export class WithholdingService {
   }
 
   period(ctx: BusinessContext, year: number, month: number) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const p = await this.periodTx(tx, year, month);
+      const [d] = (await tx.execute<{ id: string; filedOn: string; reference: string | null; amount: string; total: string }>(sql`
+        select id, filed_on::text as "filedOn", reference, amount::text, snapshot->>'total' as total from tax_declarations
+         where kind = 'withholding' and status = 'filed' and year = ${year} and month = ${month}`)).rows;
+      return { ...p, declaration: d ? { id: d.id, filedOn: d.filedOn, reference: d.reference, amount: d.amount, changedSinceFiling: d.total !== p.total } : null };
+    });
+  }
+
+  async periodTx(tx: Tx, year: number, month: number) {
     const from = `${year}-${pad(month)}-01`;
     const to = `${year}-${pad(month)}-${pad(lastDay(year, month))}`;
-    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+    {
       const all = await this.rows(tx, from, to);
       const rows = all.filter((r) => r.status === 'issued');
       const byCategory = new Map<string, { category: string; label: string; count: number; base: Decimal; amount: Decimal; rates: Set<string> }>();
@@ -65,7 +75,7 @@ export class WithholdingService {
         account,
         missingIds: rows.filter((r) => !r.personalNumber && !r.nui).map((r) => ({ invoiceId: r.invoiceId, number: r.number, partnerName: r.partnerName })),
       };
-    });
+    }
   }
 
   annual(ctx: BusinessContext, year: number) {

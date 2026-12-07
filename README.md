@@ -44,6 +44,10 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Arka pa lidhje: kur serveri nuk arrihet, arka vazhdon; shitjet ruhen në shfletues me kohën e tyre, blerësi merr kupon
   të përkohshëm dhe kuponi fiskal lëshohet vetë kur kthehet lidhja, pa dyfishime
 - Kthimet: nota krediti për faturën e shitjes (te blerësi), nota e furnitorit për faturën e blerjes dhe kuponi i kthimit në arkën fiskale, me TVSH, magazinë dhe kthim parash
+- Të dhënat e biznesit: emri, forma juridike, NUI, numri fiskal dhe i TVSH-së, adresa, statusi i TVSH-së me datën e regjistrimit
+- TVSH: furnizimet e liruara të ndara nga 0%, TVSH e blerjeve e pazbritshme për rresht, teprica që bartet në muajin pasues
+- Deklaratat e dorëzuara (TVSH, tatimi në burim, pagat): shënohen me datën dhe numrin nga EDI; paneli i quan afatet të kryera vetëm pas tyre
+- Kopjet rezervë të bazës me skript, me rikthim në bazë të re dhe kontroll të saj
 
 ### Faturat dhe libri kryesor
 
@@ -73,6 +77,19 @@ Faqja **TVSH** jep për çdo muaj librin e shitjeve, librin e blerjeve dhe përm
 - Kontrolli me librin kryesor: lëvizja e 2200 dhe 1400 krahasohet me librat. Diferenca tregon TVSH të regjistruar
   me dorë pa dokument që duhet kontrolluar para deklarimit.
 - TVSH e importit: hyn nga deklaratat doganore (shih më poshtë) në librin e blerjeve, me rresht të veçantë në përmbledhje.
+- **0% dhe të liruara**: te rreshti i faturës fusha TVSH ka *0%* (furnizim me normë zero, me të drejtë zbritjeje, p.sh. eksporti)
+  dhe *Liruar* (furnizim i liruar, pa të drejtë zbritjeje). Librat dhe përmbledhja i kanë në kolona të veçanta; te arka
+  fiskale kodet C (0%) dhe A (i liruar) ndahen njësoj.
+- **TVSH e pazbritshme**: te fatura e blerjes zgjidh *18% pa zbritje* ose *8% pa zbritje* për rreshtat, TVSH e të cilëve
+  nuk zbritet (p.sh. sipas ligjit për disa shpenzime përfaqësimi ose vetura; vendos kontabilisti). TVSH e rreshtit shkon në
+  koston e tij, jo në 1400; libri i blerjeve e tregon veç ("pa zbritje") dhe ajo nuk hyn në TVSH-në e zbritshme. Nota e
+  furnitorit ndjek rreshtin e faturës. Biznesi jashtë TVSH-së (ose para datës së regjistrimit) i ka të gjitha blerjet pa zbritje:
+  kjo vendoset në lëshim dhe ruhet në rresht, kështu ndryshimi i mëvonshëm i statusit nuk i ndryshon muajt e kaluar.
+- **Teprica që bartet**: TVSH për pagesë = dalëse − e zbritshme − teprica e muajit të kaluar. Teprica merret nga deklarata
+  e dorëzuar e muajit të kaluar (shih *Deklaratat e dorëzuara*); pa të, llogaritet nga librat muaj pas muaji nga deklarata e
+  fundit e dorëzuar, ose nga muaji i parë me lëvizje. Kur te deklarata kërkohet rimbursimi, teprica nuk bartet.
+  Teprica nga programi i vjetër: shëno deklaratën e muajit para fillimit në aplikacion me shifrat e saj (shuma 0, teprica X)
+  me `POST /businesses/:id/declarations` duke dhënë `amount` dhe `carriedOut`.
 - Eksport CSV për Excel (`;`, presje dhjetore, UTF-8). Kolonat janë ato të zakonshme të librave dhe duhen krahasuar
   me shabllonin aktual të ATK-së para ngarkimit në EDI.
 
@@ -190,8 +207,10 @@ dhe një biznes nuk sheh asnjëherë të dhënat e një tjetri.
 **Paneli** është faqja e parë e biznesit; në faqen kryesore çdo biznes ka afatin e radhës, borxhet e vonuara dhe detyrat.
 Secili përdorues sheh vetëm pjesët që i lejon roli (p.sh. llogaritësi i pagave vetëm afatin e pagave).
 
-- **Afatet** e muajit të kaluar: deklarata e TVSH-së më 20 (me shumën për pagesë ose tepricën nga librat), pagat dhe
-  kontributet më 15 (kryer kur listëpagesa është postuar; shfaqet vetëm kur ka punonjës në atë muaj).
+- **Afatet** e muajit të kaluar: deklarata e TVSH-së më 20 (me shumën për pagesë ose tepricën), tatimi në burim më 15,
+  pagat dhe kontributet më 15 (shfaqet vetëm kur ka punonjës në atë muaj). Afati quhet **i kryer vetëm kur deklarata
+  është shënuar si e dorëzuar** (shih më poshtë), jo kur kalon data; pas datës pa shënim del i vonuar. Kur shifrat e muajit
+  ndryshojnë pas dorëzimit, shënimi e thotë (duhet deklaratë korrigjuese).
 - **Për t'u kryer**: kuponë fiskalë në pritje ose të refuzuar, lëvizje bankare pa përputhje, fatura dhe regjistrime në draft,
   muaji i kaluar i pambyllur (pas datës 20) dhe viti i kaluar i pambyllur.
 - **Shifrat**: të hyrat dhe shpenzimet e muajit (me muajin e kaluar) dhe rezultati i vitit nga libri kryesor, pa mbylljen
@@ -199,7 +218,59 @@ Secili përdorues sheh vetëm pjesët që i lejon roli (p.sh. llogaritësi i pag
 - **Grafiku** i 12 muajve të fundit (me tabelë si alternativë) dhe **borxhet**: të hapura, me afat të kaluar, me afat
   brenda 7 ditëve, dhe 5 faturat më të vonuara.
 
-Ende jo: afatet e tatimit në fitim dhe të tatimit në burim, shënimi i deklaratës si e dorëzuar.
+### Të dhënat e biznesit
+
+Faqja **Të dhënat** (menyja kryesore) tregon dhe ndryshon emrin, formën juridike (biznes individual, SH.P.K., SH.A.,
+ortakëri, tjetër), NUI-në, numrin fiskal, adresën, komunën dhe TVSH-në: i regjistruar apo jo, numri i TVSH-së dhe
+**data e regjistrimit**. Ndryshon vetëm pronari ose administratori i zyrës (`PUT /businesses/:id`, edhe baza e kufizon);
+çdo ndryshim shkon në regjistrin e auditimit me vlerën e vjetër dhe të renë. Veprimtaria (kategoria) nuk ndryshon sepse
+prej saj varet plani kontabël.
+
+- Para datës së regjistrimit faturat e shitjes kanë vetëm TVSH 0% / të liruar dhe TVSH e blerjeve shkon në kosto.
+- Data nuk mund të vihet pas një shitjeje që është lëshuar me TVSH. Aplikacioni mban vetëm statusin e tanishëm dhe një datë
+  regjistrimi (jo historikun e çregjistrimeve): pas çregjistrimit, dokumentet e vjetra mbeten siç u lëshuan dhe të rejat
+  janë pa TVSH.
+- Kur biznesi kalon në TVSH, faqja paralajmëron për faturat e blerjes në periudhën e re që u regjistruan pa zbritje: nëse
+  TVSH e tyre zbritet, anuloji dhe regjistroji sërish.
+
+### Deklaratat e dorëzuara
+
+Pasi deklarata dorëzohet në EDI të ATK-së, shënohet në aplikacion: te faqja **TVSH** (muaji), te **Tatimi në burim**
+(muaji) dhe te listëpagesa e muajit (**Pagat**). Shënohet data e dorëzimit dhe, sipas dëshirës, numri i konfirmimit nga
+EDI; te TVSH-ja me tepricë mund të zgjidhet *kërkoj rimbursimin* (atëherë teprica nuk bartet).
+
+- Ruhen shifrat e aplikacionit në atë çast (pamja e deklaratës). Nëse librat e muajit ndryshojnë më pas (p.sh. faturë e
+  vonuar), faqja dhe paneli tregojnë "ndryshuar pas dorëzimit": dorëzo deklaratë korrigjuese në EDI, anulo shënimin dhe
+  shëno të renë.
+- Shënimi nuk ndryshohet as fshihet; vetëm anulohet me arsye (në regjistrin e auditimit). Një muaj ka një deklaratë të
+  vlefshme për lloj. Shënohet vetëm pasi mbaron muaji dhe me datë jo në të ardhmen.
+- Pagat: kërkohet listëpagesa e postuar; shuma = tatimi + kontributet (punëtori dhe punëdhënësi).
+- Lejet: TVSH dhe tatimi në burim me lejen e postimit të regjistrimeve, pagat me lejen e pagave.
+- Aplikacioni nuk e dërgon deklaratën në EDI (nuk ka API publike); shënimi është evidenca e brendshme.
+
+### Kopjet rezervë dhe rikthimi
+
+```bash
+pnpm db:backup                                   # backups/kontabilist-VVVVMMDD-OOMMSS.dump + .sha256
+USE_DOCKER=1 pnpm db:backup                      # pg_dump brenda kontejnerit postgres të docker compose
+BACKUP_DIR=/mnt/kopjet KEEP_DAYS=60 pnpm db:backup
+pnpm db:restore backups/kontabilist-20261207-020000.dump kontabilist_prova
+```
+
+- `scripts/backup.sh` merr kopjen e plotë me `pg_dump` (format i ngjeshur), kontrollon që lexohet, shkruan sha256 dhe fshin
+  kopjet më të vjetra se `KEEP_DAYS` (30). Për kopje të përditshme, p.sh. në cron: `0 2 * * * cd /rruga/Kontabilitet && pnpm db:backup`.
+  Mbaje të paktën një kopje jashtë serverit (disk tjetër ose ruajtje në re).
+- `scripts/restore.sh` kontrollon sha256, krijon një bazë **të re** (nuk mbishkruan kurrë bazën ekzistuese), krijon rolin
+  `kontabilist_app` nëse mungon, rikthen kopjen dhe ekzekuton `scripts/verify-restore.sql`: migrimet, numri i të dhënave,
+  çdo regjistrim dhe bilanci provë i çdo biznesi në ekuilibër, RLS aktiv në çdo tabelë të biznesit, rregullat e bazës dhe të
+  drejtat e rolit, numërimi i faturave pa boshllëqe. Me `COMPARE_URL=<baza burim>` krahason numrin e rreshtave tabelë për tabelë.
+- Për të kaluar te baza e rikthyer: ndrysho emrin e bazës në `DATABASE_URL` dhe `DATABASE_ADMIN_URL` dhe rinise API-në.
+- **Sekretet nuk janë në kopje**: çelësat e fiskalizimit (me `FISCAL_KEY_STORE=local`) dhe sekretet e verifikimit me dy hapa
+  janë të enkriptuar me `FISCAL_KEY_SECRET` / `TWO_FACTOR_SECRET` (ose `JWT_SECRET`). Ruaji këto (skedari `.env`) veçmas dhe
+  në vend të sigurt: pa to, pajisjet fiskale duhen regjistruar sërish dhe përdoruesit duhet ta rivendosin verifikimin me dy hapa.
+  Me `aws-kms` çelësat janë në KMS dhe nuk fshihen me bazën.
+- Provuar: kopja e bazës demo u rikthye në bazë të re, kontrolli kaloi, numri i rreshtave përputhet në çdo tabelë dhe
+  API e nisur mbi bazën e rikthyer jep të njëjtin bilanc provues si origjinali.
 
 ### Kujtesat me email
 
@@ -426,6 +497,16 @@ pastrimi i të dhënave të shfletuesit para dërgimit i humb.
    Nëse një hap refuzohet, mesazhi i ATK-së tregohet aty (p.sh. formati i zbritjes) dhe hapat e tjerë ndalen.
 5. Pas certifikimit nga ATK: mjedisi **Prodhim (ATK)** dhe pajisje e re në prodhim (çelës i ri, certifikatë e re).
 
+**Lista e provës në mjedisin test të ATK-së** (bëhet nga biznesi me kredencialet e tij; serveri duhet të arrijë
+`fiskalizimi-test.atk-ks.org`). Për çdo hap ruaj përgjigjen e ATK-së (numrin e transaksionit ose gabimin):
+- regjistrimi i pajisjes dhe certifikata (hapi 3); Prova me ATK (hapi 4) me të katër kuponët;
+- një shitje me 18%, 8%, 0% dhe *i liruar* (kodi A) në të njëjtin kupon; një shitje me zbritje te rreshti (formati i `TotalDiscount`);
+- kthimi i pjesshëm i një shitjeje; pagesë e përzier (para + kartelë);
+- kupon nga blloku rezervë me kohë 1 ditë më të vjetër (a pranohet koha e vjetër) dhe shitje nga arka pa lidhje e dërguar pas disa orësh;
+- ridërgimi pas ndërprerjes së rrjetit (kuponi në pritje dërgohet vetë dhe nuk dyfishohet);
+- raporti ditor i një dite me kuponë të të gjitha llojeve, krahasuar me të dhënat në portalin e ATK-së.
+Gabimet e ATK-së shfaqen te kuponi; kodi që duhet ndryshuar zakonisht është te `apps/api/src/fiscal/atk-protocol.ts`.
+
 Kufizime të njohura: provuar vetëm me një ATK të rreme (në teste), jo ende me mjedisin test të ATK-së; softueri duhet
 certifikuar nga ATK para përdorimit me kuponë të vërtetë. Në prodhim përdor `FISCAL_KEY_STORE=aws-kms`. Puna në sfond
 supozon një instancë të API-së (me disa instanca, vetëm njëra duhet ta ketë `FISCAL_RESEND_ENABLED=true`).
@@ -620,7 +701,11 @@ dhe ridorëzimi, TAP me shkallët, regjimi sipas qarkullimit, rregullat e bazës
 mbivendosja e serive, arka e bllokuar gjatë ndërprerjes, kuponi me kohën dhe datën e letrës në libër dhe magazinë, numri i dyfishtë
 ose jashtë vargut, koha jashtë ndërprerjes, kuponi i prishur dhe vrimat, mbyllja e ndërprerjes, rregullat e bazës, paneli) dhe arkën
 pa lidhje (kuponi me kohën e shitjes dhe radha sipas kohës, e vonuara pas 48 orëve, ridërgimi pa kupon të dytë, shitja që arriti
-online por përgjigjja humbi, një gabim nuk ndal të tjerat, koha në të ardhmen, rregullat e bazës).
+online por përgjigjja humbi, një gabim nuk ndal të tjerat, koha në të ardhmen, rregullat e bazës) dhe të dhënat e biznesit me
+deklaratat (forma juridike dhe auditimi, data e regjistrimit në TVSH për shitjet dhe blerjet, rreshti i pazbritshëm 1400/kosto,
+0% ndaj të liruarave në libra dhe CSV, nota e furnitorit për rreshtin e pazbritshëm, teprica nga librat dhe nga deklarata,
+rimbursimi, ndryshimi pas dorëzimit, teprica nga programi i vjetër, tatimi në burim dhe pagat, rregullat e bazës, lejet,
+çregjistrimi dhe rikthimi në TVSH).
 
 ## Shënime
 

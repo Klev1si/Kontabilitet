@@ -144,6 +144,7 @@ export class CreditNotesService {
         return {
           invoiceLineId: o.id, description: o.description, accountId: o.accountId, itemId: o.itemId,
           quantity: l.quantity, unitPrice, discountPercent: o.discountPercent, vatRate: o.vatRate, ...amounts,
+          vatExempt: o.vatExempt, vatDeductible: o.vatDeductible,
         };
       });
       const totals = invoiceTotals(lines);
@@ -161,7 +162,6 @@ export class CreditNotesService {
       // Blerje me kthim malli: vlera me të cilën artikujt dalin nga magazina (kosto mesatare), sipas rreshtit
       const stockValues = new Map<string, Decimal>();
       if (purchase) {
-        const [biz] = await tx.select({ vatRegistered: businesses.vatRegistered }).from(businesses).where(eq(businesses.id, ctx.businessId));
         const itemIds = [...new Set(lines.flatMap((l) => (l.itemId ? [l.itemId] : [])))];
         const stockAcc = new Map(itemIds.length
           ? (await tx.select({ id: items.id, acc: items.stockAccountId }).from(items).where(inArray(items.id, itemIds))).map((i) => [i.id, i.acc]) : []);
@@ -171,7 +171,8 @@ export class CreditNotesService {
           withItems.forEach((l, i) => stockValues.set(l.invoiceLineId, vals[i]));
         }
         journal = purchaseCreditNoteJournalLines({
-          vatRegistered: biz.vatRegistered, applied: applied.toFixed(2), refund: refund.toFixed(2), memo,
+          // Zbritshmëria ndjek rreshtin e faturës (ruajtur në lëshim sipas statusit të TVSH-së në atë datë)
+          vatRegistered: true, applied: applied.toFixed(2), refund: refund.toFixed(2), memo,
           accounts: { payables: acc.payables, vatDeductible: acc.vatDeductible, refunds: acc.supplierRefunds, cogs: acc.cogs },
           lines: lines.map((l) => ({
             ...l, item: !!l.itemId,
@@ -273,6 +274,7 @@ export class CreditNotesService {
         accountId: creditNoteLines.accountId, accountCode: accounts.code, accountName: accounts.name, itemId: creditNoteLines.itemId, itemCode: items.code,
         quantity: creditNoteLines.quantity, unit: invoiceLines.unit, unitPrice: creditNoteLines.unitPrice, discountPercent: creditNoteLines.discountPercent,
         vatRate: creditNoteLines.vatRate, net: creditNoteLines.net, vat: creditNoteLines.vat, total: creditNoteLines.total,
+        vatExempt: creditNoteLines.vatExempt, vatDeductible: creditNoteLines.vatDeductible,
       })
       .from(creditNoteLines)
       .innerJoin(accounts, eq(accounts.id, creditNoteLines.accountId))

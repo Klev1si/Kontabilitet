@@ -190,7 +190,17 @@ class Biz {
         const lines = [{ accountId: this.acc['2320'], amount: money(pension) }];
         if (Number(run.tax) > 0) lines.push({ accountId: this.acc['2310'], amount: run.tax });
         this.tx({ date: atk, text: `Tatimi dhe kontributet ${pad(m)}/${Y}`, party: 'ATK / Trusti', amount: -r2(pension + Number(run.tax)), match: { lines } });
+        // Deklarata e pagave e dorëzuar në EDI (paneli e quan afatin të kryer vetëm me këtë shënim)
+        await this.api.post(this.p('/declarations'), { kind: 'payroll', year: Y, month: m, filedOn: day(m + 1, 12) ?? atk, reference: `EDI-P-${pad(m)}` });
       }
+    }
+  }
+  /** Deklaratat e TVSH-së të dorëzuara më 18 të muajit pasues (muaji i fundit mbetet pa shënim, për panelin). */
+  async vatDeclarations() {
+    for (const m of months) {
+      const filedOn = day(m + 1, 18);
+      if (!filedOn) break;
+      await this.api.post(this.p('/declarations'), { kind: 'vat', year: Y, month: m, filedOn, reference: `EDI-TVSH-${pad(m)}` });
     }
   }
   /** Këstet tremujore të tatimit në të ardhura: deklarohen dhe paguhen deri më 15 të muajit pas tremujorit. */
@@ -271,7 +281,7 @@ const FOOD = ['K001', 'K002', 'S001', 'M001', 'V001', 'C001'];
 const DRINKS = ['Q001', 'U001', 'L001'];
 
 async function market(api: Api, firmId: string) {
-  const b = new Biz(api, (await api.post('/businesses', { firmId, name: 'Market Dardania Sh.p.k.', categoryKey: 'retail', vatRegistered: true, nui: '810123456', vatNumber: '330123456', address: 'Rr. Agim Ramadani 15', municipality: 'Prishtinë' })).id, 'Market Dardania Sh.p.k.');
+  const b = new Biz(api, (await api.post('/businesses', { firmId, name: 'Market Dardania Sh.p.k.', categoryKey: 'retail', legalForm: 'shpk', vatRegistered: true, nui: '810123456', vatNumber: '330123456', address: 'Rr. Agim Ramadani 15', municipality: 'Prishtinë' })).id, 'Market Dardania Sh.p.k.');
   await b.load();
   b.bankId = (await api.post(b.p('/bank/accounts'), { name: 'Banka kryesore', iban: 'XK051212012345678906' })).id;
   b.cashId = (await api.post(b.p('/cash/registers'), { name: 'Arka kryesore' })).id;
@@ -569,13 +579,14 @@ async function market(api: Api, firmId: string) {
   await api.put(b.p('/reminders/settings'), { enabled: true, steps: [3, 15, 30], replyTo: 'financa@market-dardania.test', message: '' });
   const rem = await api.post(b.p('/reminders/run'), { date: TODAY });
   await b.closePeriods(CUR_MONTH - 2);
+  await b.vatDeclarations();
   return { b, coupons, reminders: rem };
 }
 
 // ---------- 2. Studio Arkitekture Bardhi: shërbime, TVSH, pa inventar ----------
 
 async function studio(api: Api, firmId: string) {
-  const b = new Biz(api, (await api.post('/businesses', { firmId, name: 'Studio Arkitekture Bardhi', categoryKey: 'services', vatRegistered: true, nui: '810654321', vatNumber: '330654321', address: 'Rr. UÇK 44', municipality: 'Prishtinë' })).id, 'Studio Arkitekture Bardhi');
+  const b = new Biz(api, (await api.post('/businesses', { firmId, name: 'Studio Arkitekture Bardhi', categoryKey: 'services', legalForm: 'bi', vatRegistered: true, nui: '810654321', vatNumber: '330654321', address: 'Rr. UÇK 44', municipality: 'Prishtinë' })).id, 'Studio Arkitekture Bardhi');
   await b.load();
   b.bankId = (await api.post(b.p('/bank/accounts'), { name: 'Llogaria e biznesit', iban: 'XK051301001234567891' })).id;
   b.cashId = (await api.post(b.p('/cash/registers'), { name: 'Arka e zyrës' })).id;
@@ -597,6 +608,7 @@ async function studio(api: Api, firmId: string) {
   const landlord = await b.partner({ name: 'Pronat Bardhi', isCustomer: false, isSupplier: true });
   const software = await b.partner({ name: 'Licenca CAD Sh.p.k.', isCustomer: false, isSupplier: true, nui: '810500001' });
   const print = await b.partner({ name: 'Shtypshkronja Vizioni', isCustomer: false, isSupplier: true, nui: '810500002' });
+  const dinner = await b.partner({ name: 'Restorant Pishat', isCustomer: false, isSupplier: true, nui: '810500003' });
   const services = ['Projekt ideor', 'Projekt zbatues', 'Mbikëqyrje punimesh', 'Leje ndërtimi: dokumentacioni', 'Vizualizime 3D'];
 
   for (const m of months) {
@@ -609,6 +621,12 @@ async function studio(api: Api, firmId: string) {
     if (sd) {
       const inv = await b.invoice({ kind: 'purchase', partnerId: software, number: `LC-${Y}-${pad(m)}`, issueDate: sd, dueDate: addDays(sd, 10), lines: [{ description: 'Abonimi në programin CAD (3 licenca)', accountId: b.acc['5900'], quantity: 3, unitPrice: 59, vatRate: 18 }] });
       b.payInvoiceByBank(inv, addDays(sd, 6), inv.total, 'Licenca CAD Sh.p.k.', false);
+    }
+    if (m % 2 === 0 && day(m, 19)) {
+      // Darkë pune me klientë: TVSH e përfaqësimit nuk zbritet (shkon në kosto)
+      const d = day(m, 19)!;
+      const inv = await b.invoice({ kind: 'purchase', partnerId: dinner, number: `RP-${pad(m)}19`, issueDate: d, dueDate: d, lines: [{ description: 'Darkë pune me investitorin', accountId: b.acc['5900'], quantity: 1, unitPrice: 72, vatRate: 18, vatDeductible: false }] });
+      b.payInvoiceByBank(inv, d, inv.total, 'Restorant Pishat', false);
     }
     if (m % 3 === 0 && day(m, 16)) {
       const d = day(m, 16)!;
@@ -660,13 +678,14 @@ async function studio(api: Api, firmId: string) {
   await api.put(b.p('/reminders/settings'), { enabled: true, steps: [5, 20, 45], replyTo: 'financa@studio-bardhi.test', message: '' });
   const rem = await api.post(b.p('/reminders/run'), { date: TODAY });
   await b.closePeriods(CUR_MONTH - 2);
+  await b.vatDeclarations();
   return { b, reminders: rem };
 }
 
 // ---------- 3. Berberi Ardi: biznes individual, pa TVSH, vetëm arkë ----------
 
 async function barber(api: Api, firmId: string) {
-  const b = new Biz(api, (await api.post('/businesses', { firmId, name: 'Berberi Ardi', categoryKey: 'individual', vatRegistered: false, nui: '810777888', address: 'Rr. Fehmi Agani 3', municipality: 'Prizren' })).id, 'Berberi Ardi');
+  const b = new Biz(api, (await api.post('/businesses', { firmId, name: 'Berberi Ardi', categoryKey: 'individual', legalForm: 'bi', vatRegistered: false, nui: '810777888', address: 'Rr. Fehmi Agani 3', municipality: 'Prizren' })).id, 'Berberi Ardi');
   await b.load();
   b.cashId = (await api.post(b.p('/cash/registers'), { name: 'Arka' })).id;
   await api.put(b.p('/opening'), { date: `${Y}-01-01`, lines: [{ accountId: b.acc['1100'], debit: '400' }, { accountId: b.acc['3100'], credit: '400' }] });

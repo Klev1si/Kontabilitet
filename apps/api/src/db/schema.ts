@@ -102,6 +102,10 @@ export const businesses = pgTable('businesses', {
   fiscalNumber: text('fiscal_number'),
   vatNumber: text('vat_number'),
   vatRegistered: boolean('vat_registered').notNull().default(false),
+  /** Data nga e cila biznesi është në TVSH; bosh = që nga fillimi. Dokumentet para saj trajtohen pa TVSH. */
+  vatRegisteredFrom: date('vat_registered_from'),
+  /** Forma juridike: bi (biznes individual), shpk, sha, op (ortakëri), other */
+  legalForm: text('legal_form'),
   categoryKey: text('category_key').notNull().references(() => businessCategories.key),
   address: text('address'),
   municipality: text('municipality'),
@@ -292,8 +296,13 @@ export const invoiceLines = pgTable('invoice_lines', {
   total: numeric('total', { precision: 18, scale: 2 }).notNull(),
   /** Artikulli i stokut (opsional): shitja nxjerr nga magazina, blerja fut në magazinë */
   itemId: uuid('item_id').references((): AnyPgColumn => items.id),
+  /** Furnizim i liruar nga TVSH (pa të drejtë zbritjeje), ndryshe nga 0% (p.sh. eksporti). Vetëm me normë 0. */
+  vatExempt: boolean('vat_exempt').notNull().default(false),
+  /** Blerje: TVSH zbritet (1400) apo shkon në kosto. Vendoset përfundimisht në lëshim (pa TVSH në atë datë = jo). */
+  vatDeductible: boolean('vat_deductible').notNull().default(true),
 }, (t) => [
   index('invoice_lines_invoice_idx').on(t.invoiceId),
+  check('invoice_lines_exempt_ck', sql`not ${t.vatExempt} or ${t.vatRate} = 0`),
   check('invoice_lines_vat_rate_ck', sql`${t.vatRate} in (0, 8, 18)`),
   check('invoice_lines_qty_ck', sql`${t.quantity} > 0 and ${t.unitPrice} >= 0`),
   check('invoice_lines_discount_ck', sql`${t.discountPercent} between 0 and 100`),
@@ -325,6 +334,8 @@ export const customsDeclarations = pgTable('customs_declarations', {
   vat18: numeric('vat_18', { precision: 18, scale: 2 }).notNull().default('0'),
   vatBase8: numeric('vat_base_8', { precision: 18, scale: 2 }).notNull().default('0'),
   vat8: numeric('vat_8', { precision: 18, scale: 2 }).notNull().default('0'),
+  /** TVSH e importit zbritet vetëm kur biznesi është në TVSH në datën e deklaratës */
+  vatDeductible: boolean('vat_deductible').notNull().default(true),
   /** Gjithsej e paguar në doganë: dogana + akciza + TVSH */
   total: numeric('total', { precision: 18, scale: 2 }).notNull(),
   /** Llogaria ku hyn dogana dhe akciza (zakonisht 1300 Stoqet) */
@@ -481,6 +492,9 @@ export const creditNoteLines = pgTable('credit_note_lines', {
   net: numeric('net', { precision: 18, scale: 2 }).notNull(),
   vat: numeric('vat', { precision: 18, scale: 2 }).notNull(),
   total: numeric('total', { precision: 18, scale: 2 }).notNull(),
+  /** Merren nga rreshti i faturës */
+  vatExempt: boolean('vat_exempt').notNull().default(false),
+  vatDeductible: boolean('vat_deductible').notNull().default(true),
 }, (t) => [
   index('credit_note_lines_note_idx').on(t.creditNoteId),
   index('credit_note_lines_invoice_line_idx').on(t.invoiceLineId),
@@ -1206,4 +1220,43 @@ export const fiscalOfflineSales = pgTable('fiscal_offline_sales', {
   syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   uniqueIndex('fiscal_offline_sales_coupon_uq').on(t.fiscalCouponId),
+]);
+
+// ---------- Deklaratat e dorëzuara ----------
+
+export const declarationKind = pgEnum('declaration_kind', ['vat', 'withholding', 'payroll']);
+export const declarationStatus = pgEnum('declaration_status', ['filed', 'cancelled']);
+
+/**
+ * Deklaratat mujore të dorëzuara në ATK (TVSH, tatimi në burim, pagat dhe kontributet).
+ * Ruhet pamja e shifrave në kohën e dorëzimit; TVSH-ja bart tepricën nga deklarata e muajit të kaluar.
+ */
+export const taxDeclarations = pgTable('tax_declarations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  kind: declarationKind('kind').notNull(),
+  year: integer('year').notNull(),
+  month: integer('month').notNull(),
+  status: declarationStatus('status').notNull().default('filed'),
+  /** Data e dorëzimit në EDI */
+  filedOn: date('filed_on').notNull(),
+  /** Numri i konfirmimit nga EDI (opsional) */
+  reference: text('reference'),
+  /** Shuma për pagesë sipas deklaratës */
+  amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
+  /** TVSH: teprica që bartet në muajin pasues (0 kur kërkohet rimbursim) */
+  carriedOut: numeric('carried_out', { precision: 18, scale: 2 }).notNull().default('0'),
+  /** TVSH: teprica kërkohet të kthehet në vend që të bartet */
+  refundRequested: boolean('refund_requested').notNull().default(false),
+  snapshot: jsonb('snapshot').notNull(),
+  note: text('note'),
+  filedBy: uuid('filed_by').notNull().references(() => users.id),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  cancelledBy: uuid('cancelled_by').references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('tax_declarations_filed_uq').on(t.businessId, t.kind, t.year, t.month).where(sql`${t.status} = 'filed'`),
+  check('tax_declarations_month_ck', sql`${t.month} between 1 and 12 and ${t.year} between 2000 and 2100`),
+  check('tax_declarations_amounts_ck', sql`${t.amount} >= 0 and ${t.carriedOut} >= 0 and not (${t.refundRequested} and ${t.carriedOut} > 0)`),
+  check('tax_declarations_cancel_ck', sql`(${t.status} = 'cancelled') = (${t.cancelledAt} is not null)`),
 ]);

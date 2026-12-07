@@ -4,6 +4,7 @@ import { eq, sql } from 'drizzle-orm';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
 import { businesses } from '../db/schema';
+import { vatActiveOn } from '../common/vat-status';
 import { CONTROL_ACCOUNTS } from '../invoices/invoice-math';
 
 export type BookKind = 'sales' | 'purchase';
@@ -24,14 +25,34 @@ export type BookRow = {
   vat18: string;
   net8: string;
   vat8: string;
+  /** Furnizime me normë 0% (me të drejtë zbritjeje, p.sh. eksporti) */
   net0: string;
+  /** Furnizime të liruara nga TVSH (pa të drejtë zbritjeje); te shitjet pa TVSH dhe kuponët me kodin A */
+  netExempt: string;
   totalNet: string;
   totalVat: string;
+  /** Blerjet: TVSH që nuk zbritet (biznes jashtë TVSH-së ose rresht i pazbritshëm); është pjesë e totalVat */
+  nonDeductibleVat: string;
+  /** Pjesa 18% dhe 8% e TVSH-së së pazbritshme */
+  nonDeductibleVat18: string;
+  nonDeductibleVat8: string;
   total: string;
 };
 
-const AMOUNT_KEYS = ['net18', 'vat18', 'net8', 'vat8', 'net0', 'totalNet', 'totalVat', 'total'] as const;
+const AMOUNT_KEYS = ['net18', 'vat18', 'net8', 'vat8', 'net0', 'netExempt', 'totalNet', 'totalVat', 'nonDeductibleVat', 'nonDeductibleVat18', 'nonDeductibleVat8', 'total'] as const;
+/** Kolonat e CSV-së (TVSH e pazbritshme vetëm si gjithsej) */
+const CSV_KEYS = ['net18', 'vat18', 'net8', 'vat8', 'net0', 'netExempt', 'totalNet', 'totalVat', 'nonDeductibleVat', 'total'] as const;
 type Totals = Record<(typeof AMOUNT_KEYS)[number], string>;
+
+/** Shifrat e TVSH-së të një muaji (për bartjen e tepricës). */
+type MonthVat = { output: Decimal; input: Decimal };
+const ymKey = (y: number, m: number) => `${y}-${String(m).padStart(2, '0')}`;
+const nextMonth = (y: number, m: number) => (m === 12 ? { year: y + 1, month: 1 } : { year: y, month: m + 1 });
+
+export type VatDeclarationRef = {
+  id: string; filedOn: string; reference: string | null; amount: string; carriedOut: string; refundRequested: boolean;
+  snapshot: { outputVat: string; inputVat: string; carriedIn: string; netVat: string };
+};
 
 export function periodBounds(year: number, month: number) {
   const from = `${year}-${String(month).padStart(2, '0')}-01`;
@@ -65,54 +86,134 @@ export class VatService {
    * (data e stornos), kështu muajt e deklaruar nuk ndryshojnë.
    */
   period(ctx: BusinessContext, year: number, month: number) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => this.periodTx(tx, ctx, year, month));
+  }
+
+  async periodTx(tx: Tx, ctx: BusinessContext, year: number, month: number) {
     const { from, to, due } = periodBounds(year, month);
-    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
-      const [biz] = await tx.select({ vatRegistered: businesses.vatRegistered, name: businesses.name, nui: businesses.nui, vatNumber: businesses.vatNumber })
-        .from(businesses).where(eq(businesses.id, ctx.businessId));
-      const sales = await this.book(tx, 'sales', from, to);
-      const purchases = await this.book(tx, 'purchase', from, to);
-      const st = sumRows(sales);
-      const pt = sumRows(purchases);
+    const [biz] = await tx.select({
+      vatRegistered: businesses.vatRegistered, vatRegisteredFrom: businesses.vatRegisteredFrom, name: businesses.name, nui: businesses.nui, vatNumber: businesses.vatNumber,
+    }).from(businesses).where(eq(businesses.id, ctx.businessId));
+    const sales = await this.book(tx, 'sales', from, to);
+    const purchases = await this.book(tx, 'purchase', from, to);
+    const st = sumRows(sales);
+    const pt = sumRows(purchases);
 
-      // Biznesi pa TVSH nuk ka TVSH të zbritshme: ajo është në kosto.
-      const inputVat = biz.vatRegistered ? new Decimal(pt.totalVat) : new Decimal(0);
-      const outputVat = new Decimal(st.totalVat);
-      const net = outputVat.minus(inputVat);
+    // TVSH e zbritshme: vetëm pjesa që zbritet (biznesi pa TVSH e ka në kosto, po ashtu rreshtat e pazbritshëm).
+    const inputVat = new Decimal(pt.totalVat).minus(pt.nonDeductibleVat);
+    const outputVat = new Decimal(st.totalVat);
+    const carry = await this.carriedIn(tx, year, month);
+    const net = outputVat.minus(inputVat).minus(carry.amount);
 
-      const importVat = purchases
-        .filter((r) => r.documentType === 'customs')
-        .reduce((a, r) => a.plus(r.totalVat), new Decimal(0));
+    const importVat = purchases
+      .filter((r) => r.documentType === 'customs')
+      .reduce((a, r) => a.plus(r.totalVat).minus(r.nonDeductibleVat), new Decimal(0));
 
-      const ledger = await this.ledgerMovement(tx, from, to);
-      const checks = [
-        { account: CONTROL_ACCOUNTS.vatPayable, label: 'TVSH e pagueshme (2200)', ledger: ledger.vatPayable, books: outputVat.toFixed(2) },
-        { account: CONTROL_ACCOUNTS.vatDeductible, label: 'TVSH e zbritshme (1400)', ledger: ledger.vatDeductible, books: inputVat.toFixed(2) },
-      ].map((c) => ({ ...c, difference: new Decimal(c.ledger).minus(c.books).toFixed(2) }));
+    const ledger = await this.ledgerMovement(tx, from, to);
+    const checks = [
+      { account: CONTROL_ACCOUNTS.vatPayable, label: 'TVSH e pagueshme (2200)', ledger: ledger.vatPayable, books: outputVat.toFixed(2) },
+      { account: CONTROL_ACCOUNTS.vatDeductible, label: 'TVSH e zbritshme (1400)', ledger: ledger.vatDeductible, books: inputVat.toFixed(2) },
+    ].map((c) => ({ ...c, difference: new Decimal(c.ledger).minus(c.books).toFixed(2) }));
 
-      return {
-        business: biz,
-        period: { year, month, from, to, due },
-        sales: { rows: sales, totals: st },
-        purchases: { rows: purchases, totals: pt },
-        summary: {
-          taxable18: st.net18, outputVat18: st.vat18,
-          taxable8: st.net8, outputVat8: st.vat8,
-          zeroRated: st.net0,
-          outputVat: outputVat.toFixed(2),
-          purchasesNet: pt.totalNet,
-          inputVat18: biz.vatRegistered ? pt.vat18 : '0.00',
-          inputVat8: biz.vatRegistered ? pt.vat8 : '0.00',
-          /** TVSH e paguar në doganë (pjesë e inputVat) */
-          importVat: biz.vatRegistered ? importVat.toFixed(2) : '0.00',
-          inputVat: inputVat.toFixed(2),
-          /** Pozitiv: për pagesë. Negativ: tepricë (kredi) që bartet. */
-          netVat: net.toFixed(2),
-          payable: net.gt(0) ? net.toFixed(2) : '0.00',
-          credit: net.lt(0) ? net.neg().toFixed(2) : '0.00',
-        },
-        ledgerCheck: { ok: checks.every((c) => new Decimal(c.difference).isZero()), accounts: checks },
-      };
-    });
+    const summary = {
+      taxable18: st.net18, outputVat18: st.vat18,
+      taxable8: st.net8, outputVat8: st.vat8,
+      /** Furnizime 0% (me të drejtë zbritjeje) */
+      zeroRated: st.net0,
+      /** Furnizime të liruara (pa të drejtë zbritjeje) */
+      exempt: st.netExempt,
+      outputVat: outputVat.toFixed(2),
+      purchasesNet: pt.totalNet,
+      purchasesZeroRated: pt.net0,
+      purchasesExempt: pt.netExempt,
+      inputVat18: new Decimal(pt.vat18).minus(pt.nonDeductibleVat18).toFixed(2),
+      inputVat8: new Decimal(pt.vat8).minus(pt.nonDeductibleVat8).toFixed(2),
+      /** TVSH e paguar në doganë (pjesë e inputVat) */
+      importVat: importVat.toFixed(2),
+      inputVat: inputVat.toFixed(2),
+      /** TVSH e blerjeve që nuk zbritet (është në kosto) */
+      nonDeductibleVat: pt.nonDeductibleVat,
+      /** Teprica e bartur nga muaji i kaluar */
+      carriedIn: carry.amount.toFixed(2),
+      carriedInSource: carry.source,
+      /** Pozitiv: për pagesë. Negativ: tepricë (kredi) që bartet ose kërkohet të kthehet. */
+      netVat: net.toFixed(2),
+      payable: net.gt(0) ? net.toFixed(2) : '0.00',
+      credit: net.lt(0) ? net.neg().toFixed(2) : '0.00',
+    };
+
+    const declaration = await this.filed(tx, year, month);
+    const changed = declaration
+      ? ['outputVat', 'inputVat', 'carriedIn'].some((k) => !new Decimal(summary[k as 'outputVat']).eq(declaration.snapshot[k as 'outputVat'] ?? '0'))
+      : false;
+
+    return {
+      business: { ...biz, vatActive: vatActiveOn(biz, to) },
+      period: { year, month, from, to, due },
+      sales: { rows: sales, totals: st },
+      purchases: { rows: purchases, totals: pt },
+      summary,
+      /** Deklarata e dorëzuar e muajit; `changedSinceFiling`: librat ndryshuan pas dorëzimit (duhet deklaratë korrigjuese) */
+      declaration: declaration ? { ...declaration, changedSinceFiling: changed } : null,
+      ledgerCheck: { ok: checks.every((c) => new Decimal(c.difference).isZero()), accounts: checks },
+    };
+  }
+
+  private async filed(tx: Tx, year: number, month: number): Promise<VatDeclarationRef | null> {
+    const r = await tx.execute<VatDeclarationRef>(sql`
+      select id, filed_on::text as "filedOn", reference, amount::text, carried_out::text as "carriedOut", refund_requested as "refundRequested", snapshot
+        from tax_declarations where kind = 'vat' and status = 'filed' and year = ${year} and month = ${month}`);
+    return r.rows[0] ?? null;
+  }
+
+  /**
+   * Teprica që hyn në muajin: nga deklarata e fundit e dorëzuar para tij (teprica e saj e bartur), pastaj muaj pas muaji
+   * me shifrat e librave deri te muaji i kaluar. Pa deklaratë të dorëzuar, nis nga muaji i parë me lëvizje TVSH-je.
+   * Kur për një muaj kërkohet rimbursim, teprica e tij nuk bartet.
+   */
+  private async carriedIn(tx: Tx, year: number, month: number): Promise<{ amount: Decimal; source: 'declaration' | 'books' | 'none' }> {
+    const target = ymKey(year, month);
+    const last = (await tx.execute<{ year: number; month: number; carriedOut: string }>(sql`
+      select year, month, carried_out::text as "carriedOut" from tax_declarations
+       where kind = 'vat' and status = 'filed' and (year * 100 + month) < ${year * 100 + month}
+       order by year desc, month desc limit 1`)).rows[0];
+
+    let carry = new Decimal(last?.carriedOut ?? 0);
+    let cur = last ? nextMonth(last.year, last.month) : null;
+    const prevEnd = periodBounds(month === 1 ? year - 1 : year, month === 1 ? 12 : month - 1).to;
+    const months = await this.monthlyTotals(tx, cur ? `${ymKey(cur.year, cur.month)}-01` : '1900-01-01', prevEnd);
+    if (!cur) {
+      const first = [...months.keys()].sort()[0];
+      if (!first) return { amount: new Decimal(0), source: 'none' };
+      cur = { year: Number(first.slice(0, 4)), month: Number(first.slice(5, 7)) };
+    }
+    let fromBooks = false;
+    while (ymKey(cur.year, cur.month) < target) {
+      const m = months.get(ymKey(cur.year, cur.month));
+      const net = (m ? m.output.minus(m.input) : new Decimal(0)).minus(carry);
+      carry = net.lt(0) ? net.neg() : new Decimal(0);
+      fromBooks = true;
+      cur = nextMonth(cur.year, cur.month);
+    }
+    return { amount: carry, source: fromBooks ? 'books' : last ? 'declaration' : 'none' };
+  }
+
+  /** TVSH e llogaritur dhe e zbritshme sipas muajit të regjistrimit në libra. */
+  private async monthlyTotals(tx: Tx, from: string, to: string) {
+    const out = new Map<string, MonthVat>();
+    if (from > to) return out;
+    const add = (rows: BookRow[], sales: boolean) => {
+      for (const r of rows) {
+        const k = r.bookDate.slice(0, 7);
+        const cur = out.get(k) ?? { output: new Decimal(0), input: new Decimal(0) };
+        if (sales) cur.output = cur.output.plus(r.totalVat);
+        else cur.input = cur.input.plus(r.totalVat).minus(r.nonDeductibleVat);
+        out.set(k, cur);
+      }
+    };
+    add(await this.book(tx, 'sales', from, to), true);
+    add(await this.book(tx, 'purchase', from, to), false);
+    return out;
   }
 
   /** CSV për Excel: ndarës ";", presje dhjetore, UTF-8 me BOM. */
@@ -122,7 +223,7 @@ export class VatService {
     const header = [
       'Nr.', 'Data e regjistrimit', 'Data e dokumentit', 'Nr. i dokumentit', 'Lloji',
       kind === 'sales' ? 'Blerësi' : 'Shitësi', 'NUI', 'Nr. TVSH',
-      'Baza 18%', 'TVSH 18%', 'Baza 8%', 'TVSH 8%', 'Baza 0%', 'Gjithsej baza', 'Gjithsej TVSH', 'Totali',
+      'Baza 18%', 'TVSH 18%', 'Baza 8%', 'TVSH 8%', 'Baza 0%', 'Të liruara', 'Gjithsej baza', 'Gjithsej TVSH', 'TVSH e pazbritshme', 'Totali',
     ];
     const n = (v: string) => v.replace('.', ',');
     const cell = (v: string | null | number) => {
@@ -135,10 +236,10 @@ export class VatService {
         i + 1, r.bookDate, r.invoiceDate, r.number,
         bookRowLabel(r),
         r.partnerName, r.partnerNui, r.partnerVatNumber,
-        ...AMOUNT_KEYS.map((k) => n(r[k])),
+        ...CSV_KEYS.map((k) => n(r[k])),
       ].map(cell).join(';'));
     });
-    lines.push(['', '', '', '', '', 'Gjithsej', '', '', ...AMOUNT_KEYS.map((k) => n(book.totals[k]))].map(cell).join(';'));
+    lines.push(['', '', '', '', '', 'Gjithsej', '', '', ...CSV_KEYS.map((k) => n(book.totals[k]))].map(cell).join(';'));
     const name = `${kind === 'sales' ? 'libri-shitjeve' : 'libri-blerjeve'}-${year}-${String(month).padStart(2, '0')}.csv`;
     return { name, body: '﻿' + lines.join('\r\n') + '\r\n' };
   }
@@ -164,9 +265,13 @@ export class VatService {
                d.sign * coalesce(sum(l.vat) filter (where l.vat_rate = 18), 0) as vat18,
                d.sign * coalesce(sum(l.net) filter (where l.vat_rate = 8), 0) as net8,
                d.sign * coalesce(sum(l.vat) filter (where l.vat_rate = 8), 0) as vat8,
-               d.sign * coalesce(sum(l.net) filter (where l.vat_rate = 0), 0) as net0,
+               d.sign * coalesce(sum(l.net) filter (where l.vat_rate = 0 and not l.vat_exempt), 0) as net0,
+               d.sign * coalesce(sum(l.net) filter (where l.vat_exempt), 0) as net_exempt,
                d.sign * coalesce(sum(l.net), 0) as total_net,
                d.sign * coalesce(sum(l.vat), 0) as total_vat,
+               d.sign * coalesce(sum(l.vat) filter (where not l.vat_deductible), 0) as nd_vat,
+               d.sign * coalesce(sum(l.vat) filter (where not l.vat_deductible and l.vat_rate = 18), 0) as nd_vat18,
+               d.sign * coalesce(sum(l.vat) filter (where not l.vat_deductible and l.vat_rate = 8), 0) as nd_vat8,
                d.sign * coalesce(sum(l.total), 0) as total
           from docs d
           join partners p on p.id = d.partner_id
@@ -192,9 +297,13 @@ export class VatService {
                d.sign * coalesce(sum(l.vat) filter (where l.vat_rate = 18), 0) as vat18,
                d.sign * coalesce(sum(l.net) filter (where l.vat_rate = 8), 0) as net8,
                d.sign * coalesce(sum(l.vat) filter (where l.vat_rate = 8), 0) as vat8,
-               d.sign * coalesce(sum(l.net) filter (where l.vat_rate = 0), 0) as net0,
+               d.sign * coalesce(sum(l.net) filter (where l.vat_rate = 0 and not l.vat_exempt), 0) as net0,
+               d.sign * coalesce(sum(l.net) filter (where l.vat_exempt), 0) as net_exempt,
                d.sign * coalesce(sum(l.net), 0) as total_net,
                d.sign * coalesce(sum(l.vat), 0) as total_vat,
+               d.sign * coalesce(sum(l.vat) filter (where not l.vat_deductible), 0) as nd_vat,
+               d.sign * coalesce(sum(l.vat) filter (where not l.vat_deductible and l.vat_rate = 18), 0) as nd_vat18,
+               d.sign * coalesce(sum(l.vat) filter (where not l.vat_deductible and l.vat_rate = 8), 0) as nd_vat8,
                d.sign * coalesce(sum(l.total), 0) as total
           from credit_docs d
           join partners p on p.id = d.partner_id
@@ -217,9 +326,12 @@ export class VatService {
                'Dogana e Kosovës' as "partnerName", null::text as "partnerNui", null::text as "partnerVatNumber",
                c.sign * c.vat_base_18 as net18, c.sign * c.vat_18 as vat18,
                c.sign * c.vat_base_8 as net8, c.sign * c.vat_8 as vat8,
-               0::numeric as net0,
+               0::numeric as net0, 0::numeric as net_exempt,
                c.sign * (c.vat_base_18 + c.vat_base_8) as total_net,
                c.sign * (c.vat_18 + c.vat_8) as total_vat,
+               case when c.vat_deductible then 0 else c.sign * (c.vat_18 + c.vat_8) end as nd_vat,
+               case when c.vat_deductible then 0 else c.sign * c.vat_18 end as nd_vat18,
+               case when c.vat_deductible then 0 else c.sign * c.vat_8 end as nd_vat8,
                c.sign * (c.vat_base_18 + c.vat_base_8 + c.vat_18 + c.vat_8) as total
           from customs_docs c
       ),
@@ -238,8 +350,10 @@ export class VatService {
                coalesce(sum(g.sign * g.vat) filter (where g.tax = '18'), 0) as vat18,
                coalesce(sum(g.sign * g.net) filter (where g.tax = '8'), 0) as net8,
                coalesce(sum(g.sign * g.vat) filter (where g.tax = '8'), 0) as vat8,
-               coalesce(sum(g.sign * g.net) filter (where g.tax in ('0', 'exempt')), 0) as net0,
-               sum(g.sign * g.net) as total_net, sum(g.sign * g.vat) as total_vat, sum(g.sign * (g.net + g.vat)) as total
+               coalesce(sum(g.sign * g.net) filter (where g.tax = '0'), 0) as net0,
+               coalesce(sum(g.sign * g.net) filter (where g.tax = 'exempt'), 0) as net_exempt,
+               sum(g.sign * g.net) as total_net, sum(g.sign * g.vat) as total_vat,
+               0::numeric as nd_vat, 0::numeric as nd_vat18, 0::numeric as nd_vat8, sum(g.sign * (g.net + g.vat)) as total
           from fiscal_groups g
          group by g.date
       )
@@ -247,8 +361,9 @@ export class VatService {
              "partnerName", "partnerNui", "partnerVatNumber",
              net18::numeric(18,2)::text as "net18", vat18::numeric(18,2)::text as "vat18",
              net8::numeric(18,2)::text as "net8", vat8::numeric(18,2)::text as "vat8",
-             net0::numeric(18,2)::text as "net0", total_net::numeric(18,2)::text as "totalNet",
-             total_vat::numeric(18,2)::text as "totalVat", total::numeric(18,2)::text as "total"
+             net0::numeric(18,2)::text as "net0", net_exempt::numeric(18,2)::text as "netExempt", total_net::numeric(18,2)::text as "totalNet",
+             total_vat::numeric(18,2)::text as "totalVat", nd_vat::numeric(18,2)::text as "nonDeductibleVat",
+             nd_vat18::numeric(18,2)::text as "nonDeductibleVat18", nd_vat8::numeric(18,2)::text as "nonDeductibleVat8", total::numeric(18,2)::text as "total"
         from (select * from invoice_rows union all select * from credit_rows union all select * from customs_rows union all select * from fiscal_rows) x
        order by book_date, event desc, "documentType" desc, number`);
     return r.rows;

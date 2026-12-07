@@ -3,6 +3,7 @@ import Decimal from 'decimal.js';
 import { sql } from 'drizzle-orm';
 import { resolveAccess, type BusinessContext } from '../businesses/business-access';
 import type { Permission } from '../common/permissions';
+import { DeclarationsService } from '../declarations/declarations.service';
 import { DbService, type Tx } from '../db/db.service';
 import { businesses } from '../db/schema';
 import { kosovoDate } from '../fiscal/fiscal.service';
@@ -53,27 +54,38 @@ export class DashboardService {
         fiscalToday: can('fiscal.read') ? await this.fiscalToday(tx, date) : null,
         tasks: await this.tasks(tx, ctx, date),
         payroll: can('payroll.read') ? await this.payrollStatus(tx, prev.year, prev.month) : null,
+        vatFiled: !!(await DeclarationsService.filedTx(tx, 'vat', prev.year, prev.month)),
       };
     });
 
     // Afatet e muajit të kaluar
     const deadlines: Deadline[] = [];
-    if (data.biz.vatRegistered && can('reports.read')) {
+    // Afati quhet i kryer vetëm kur deklarata është shënuar si e dorëzuar (jo kur kalon data).
+    const filedNote = (d: { filedOn: string; reference: string | null }) => `Dorëzuar më ${d.filedOn}${d.reference ? ` · nr. ${d.reference}` : ''}`;
+    if (can('reports.read') && (data.biz.vatRegistered || data.vatFiled)) {
       const { due } = periodBounds(prev.year, prev.month);
       const v = await this.vat.period(ctx, prev.year, prev.month);
-      const net = new Decimal(v.summary.netVat);
-      deadlines.push({
-        key: 'vat', label: `Deklarata e TVSH-së · ${monthName(prev.year, prev.month)}`, due, daysLeft: daysBetween(date, due), done: daysBetween(date, due) < 0,
-        amount: net.gt(0) ? money(net) : undefined, note: net.lt(0) ? `Tepricë ${money(net.neg())} € që bartet` : net.isZero() ? 'Pa TVSH për pagesë' : undefined,
-        href: `vat`,
-      });
+      if (v.business.vatActive || v.declaration) {
+        const net = new Decimal(v.summary.netVat);
+        const d = v.declaration;
+        deadlines.push({
+          key: 'vat', label: `Deklarata e TVSH-së · ${monthName(prev.year, prev.month)}`, due, daysLeft: daysBetween(date, due), done: !!d,
+          amount: d ? (new Decimal(d.amount).gt(0) ? money(d.amount) : undefined) : net.gt(0) ? money(net) : undefined,
+          note: d ? (d.changedSinceFiling ? `${filedNote(d)} · librat kanë ndryshuar pas dorëzimit` : filedNote(d))
+            : net.lt(0) ? `Tepricë ${money(net.neg())} € që bartet · nuk është shënuar si e dorëzuar` : net.isZero() ? 'Pa TVSH për pagesë · nuk është shënuar si e dorëzuar' : 'Nuk është shënuar si e dorëzuar',
+          href: `vat?year=${prev.year}&month=${prev.month}`,
+        });
+      }
     }
     if (can('reports.read')) {
       const w = await this.withholding.period(ctx, prev.year, prev.month);
-      if (new Decimal(w.total).gt(0)) {
+      if (new Decimal(w.total).gt(0) || w.declaration) {
+        const d = w.declaration;
         deadlines.push({
           key: 'withholding', label: `Tatimi në burim (WR) · ${monthName(prev.year, prev.month)}`, due: w.due, daysLeft: daysBetween(date, w.due),
-          done: daysBetween(date, w.due) < 0, amount: money(new Decimal(w.total)), note: `${w.rows.length} pagesa me tatim të mbajtur`, href: 'withholding',
+          done: !!d, amount: money(new Decimal(d?.amount ?? w.total)),
+          note: d ? (d.changedSinceFiling ? `${filedNote(d)} · tatimi i mbajtur ka ndryshuar pas dorëzimit` : filedNote(d)) : `${w.rows.length} pagesa me tatim të mbajtur · nuk është shënuar si e dorëzuar`,
+          href: `withholding?year=${prev.year}&month=${prev.month}`,
         });
       }
     }
@@ -107,8 +119,10 @@ export class DashboardService {
     if (data.payroll?.required) {
       const due = `${y}-${pad(m)}-15`;
       deadlines.push({
-        key: 'payroll', label: `Pagat dhe kontributet · ${monthName(prev.year, prev.month)}`, due, daysLeft: daysBetween(date, due), done: data.payroll.posted,
-        amount: data.payroll.amount ?? undefined, note: data.payroll.posted ? 'Listëpagesa është postuar' : 'Listëpagesa nuk është llogaritur', href: 'payroll',
+        key: 'payroll', label: `Pagat dhe kontributet · ${monthName(prev.year, prev.month)}`, due, daysLeft: daysBetween(date, due), done: !!data.payroll.filed,
+        amount: data.payroll.filed?.amount ?? data.payroll.amount ?? undefined,
+        note: data.payroll.filed ? filedNote(data.payroll.filed)
+          : data.payroll.posted ? 'Listëpagesa është postuar · deklarata nuk është shënuar si e dorëzuar' : 'Listëpagesa nuk është llogaritur', href: 'payroll',
       });
     }
     deadlines.sort((a, b) => a.due.localeCompare(b.due));
@@ -231,7 +245,8 @@ export class DashboardService {
       select (select count(*) from employees where start_date <= ${to}::date and (end_date is null or end_date >= ${from}::date))::int as employed,
              r.id as "runId", (r.tax + r.pension_employee + r.pension_employer)::numeric(18,2)::text as amount
         from (select 1) one left join payroll_runs r on r.year = ${year} and r.month = ${month} and r.status = 'posted'`)).rows;
-    return { required: r.employed > 0, posted: !!r.runId, amount: r.amount };
+    const filed = await DeclarationsService.filedTx(tx, 'payroll', year, month);
+    return { required: r.employed > 0 || !!filed, posted: !!r.runId, amount: r.amount, filed };
   }
 
   private async tasks(tx: Tx, ctx: BusinessContext, date: string) {

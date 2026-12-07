@@ -116,7 +116,8 @@ describe('TVSH: librat dhe përmbledhja mujore', () => {
     expect(r.body.sales.rows).toEqual([
       expect.objectContaining({ number: '2026-0003', event: 'cancelled', bookDate: '2026-12-03', invoiceDate: '2026-11-20', net18: '-200.00', vat18: '-36.00' }),
     ]);
-    expect(r.body.summary).toMatchObject({ outputVat: '-36.00', netVat: '-36.00', credit: '36.00', payable: '0.00' });
+    // Teprica e nëntorit (90 - 58 = 32) bartet: -36 - 32 = -68
+    expect(r.body.summary).toMatchObject({ outputVat: '-36.00', carriedIn: '32.00', netVat: '-68.00', credit: '68.00', payable: '0.00' });
     expect(r.body.ledgerCheck.ok).toBe(true);
   });
 
@@ -127,11 +128,11 @@ describe('TVSH: librat dhe përmbledhja mujore', () => {
     expect(r.headers['content-disposition']).toContain('libri-shitjeve-2026-11.csv');
     const text = r.text.replace(/^﻿/, '');
     const lines = text.trim().split('\r\n');
-    expect(lines[0]).toBe('Nr.;Data e regjistrimit;Data e dokumentit;Nr. i dokumentit;Lloji;Blerësi;NUI;Nr. TVSH;Baza 18%;TVSH 18%;Baza 8%;TVSH 8%;Baza 0%;Gjithsej baza;Gjithsej TVSH;Totali');
-    expect(lines[1]).toBe('1;2026-11-05;2026-11-05;2026-0002;Faturë;"Klienti; ""Gama""";810000009;;100,00;18,00;50,00;4,00;30,00;180,00;22,00;202,00');
+    expect(lines[0]).toBe('Nr.;Data e regjistrimit;Data e dokumentit;Nr. i dokumentit;Lloji;Blerësi;NUI;Nr. TVSH;Baza 18%;TVSH 18%;Baza 8%;TVSH 8%;Baza 0%;Të liruara;Gjithsej baza;Gjithsej TVSH;TVSH e pazbritshme;Totali');
+    expect(lines[1]).toBe('1;2026-11-05;2026-11-05;2026-0002;Faturë;"Klienti; ""Gama""";810000009;;100,00;18,00;50,00;4,00;30,00;0,00;180,00;22,00;0,00;202,00');
     expect(lines[4]).toContain(';Anulim;');
     expect(lines[4]).toContain('-11,80');
-    expect(lines.at(-1)).toBe(';;;;;Gjithsej;;;300,00;54,00;50,00;4,00;30,00;380,00;58,00;438,00');
+    expect(lines.at(-1)).toBe(';;;;;Gjithsej;;;300,00;54,00;50,00;4,00;30,00;0,00;380,00;58,00;0,00;438,00');
     expect(r.text.startsWith('﻿')).toBe(true);
   });
 

@@ -164,7 +164,7 @@ export default function InvoicePage() {
                 <td className="num">{qty(l.quantity)} {l.unit}</td>
                 <td className="num">{eur(l.unitPrice)}</td>
                 {hasDiscount && <td className="num">{Number(l.discountPercent) ? qty(l.discountPercent, 2) : ''}</td>}
-                <td className="num">{qty(l.vatRate, 2)}%</td>
+                <td className="num">{l.vatExempt ? <span title="I liruar nga TVSH">Liruar</span> : `${qty(l.vatRate, 2)}%`}{l.vatDeductible === false && Number(l.vat) !== 0 && <span className="ml-1 block text-xs text-amber-700" title="TVSH e kësaj blerjeje nuk zbritet: është në kosto">pa zbritje</span>}</td>
                 <td className="num">{eur(l.net)}</td>
                 <td className="num">{eur(l.total)}</td>
               </tr>

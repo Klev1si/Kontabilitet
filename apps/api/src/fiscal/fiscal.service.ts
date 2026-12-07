@@ -4,6 +4,7 @@ import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { cashLimitOn, fmtEur } from '../common/cash-limit';
 import type { BusinessContext } from '../businesses/business-access';
+import { loadVatStatus, vatActiveOn } from '../common/vat-status';
 import { DbService, type Tx } from '../db/db.service';
 import {
   accounts, businesses, cashRegisters, fiscalCouponItems, fiscalCoupons, fiscalDevices, fiscalSettings, stockDocuments, users,
@@ -247,8 +248,8 @@ export class FiscalService {
    */
   async issueSaleTx(tx: Tx, ctx: BusinessContext, input: CouponInput, issuedAt?: Date) {
     const device = await this.device(tx, input.deviceId);
-    const [biz] = await tx.select({ vatRegistered: businesses.vatRegistered }).from(businesses).where(eq(businesses.id, ctx.businessId));
-    if (!biz.vatRegistered && input.items.some((i) => i.tax === '8' || i.tax === '18')) {
+    const vs = await loadVatStatus(tx, ctx.businessId);
+    if (!vatActiveOn(vs, kosovoDate(issuedAt ?? new Date())) && input.items.some((i) => i.tax === '8' || i.tax === '18')) {
       throw new BadRequestException('Biznesi nuk është në TVSH: artikujt janë të përjashtuar (A)');
     }
     const items: CouponItemInput[] = input.items.map((i) => {

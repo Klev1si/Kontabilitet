@@ -147,3 +147,30 @@ describe('purchaseCreditNoteJournalLines', () => {
     expect(lines.map((l) => [l.accountId, l.debit, l.credit])).toEqual([['AP', '11.80', '0'], ['COGS', '0', '11.80']]);
   });
 });
+
+describe('TVSH e pazbritshme', () => {
+  const control = { receivables: 'AR', payables: 'AP', vatPayable: 'VATP', vatDeductible: 'VATD' };
+  it('blerja: rreshti i pazbritshëm e fut TVSH-në në kosto, tjetri në 1400', () => {
+    const ls = invoiceJournalLines({
+      kind: 'purchase', vatRegistered: true, control, memo: 'x',
+      lines: [
+        { accountId: 'STK', net: '200.00', vat: '36.00', total: '236.00' },
+        { accountId: 'REP', net: '50.00', vat: '9.00', total: '59.00', vatDeductible: false },
+      ],
+    });
+    expect(ls.map((l) => [l.accountId, l.debit, l.credit])).toEqual([
+      ['STK', '200.00', '0'], ['REP', '59.00', '0'], ['VATD', '36.00', '0'], ['AP', '0', '295.00'],
+    ]);
+  });
+  it('shitja nuk ndikohet nga flamuri', () => {
+    const ls = invoiceJournalLines({ kind: 'sales', vatRegistered: true, control, memo: 'x', lines: [{ accountId: 'REV', net: '100.00', vat: '18.00', total: '118.00', vatDeductible: false }] });
+    expect(ls.find((l) => l.accountId === 'VATP')?.credit).toBe('18.00');
+  });
+  it('nota e furnitorit për rreshtin e pazbritshëm kreditohet me TVSH', () => {
+    const ls = purchaseCreditNoteJournalLines({
+      vatRegistered: true, applied: '59.00', refund: '0', memo: 'x', accounts: { payables: 'AP', vatDeductible: 'VATD', refunds: 'R', cogs: 'COGS' },
+      lines: [{ accountId: 'REP', net: '50.00', vat: '9.00', total: '59.00', vatDeductible: false }],
+    });
+    expect(ls.map((l) => [l.accountId, l.debit, l.credit])).toEqual([['AP', '59.00', '0'], ['REP', '0', '59.00']]);
+  });
+});

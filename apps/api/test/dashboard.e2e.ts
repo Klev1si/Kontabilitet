@@ -76,9 +76,13 @@ describe('Paneli: shifrat, afatet, detyrat, paneli i zyrës, lejet', () => {
 
     const run = await http.post(`/businesses/${b}/payroll/runs`).send({ year: 2026, month: 11, payDate: '2026-12-05', lines: [{ employeeId: employee, gross: '500' }] });
     expect(run.status).toBe(201);
+    const posted = (await dash()).body.deadlines.find((d: { key: string }) => d.key === 'payroll');
+    // 25 + 25 pension, tatimi 200 × 8% + 25 × 10% = 18,50; listëpagesa e postuar nuk e kryen afatin pa deklaratën
+    expect(posted).toMatchObject({ done: false, amount: '68.50', note: 'Listëpagesa është postuar · deklarata nuk është shënuar si e dorëzuar' });
+    const filed = await http.post(`/businesses/${b}/declarations`).send({ kind: 'payroll', year: 2026, month: 11, filedOn: '2026-12-05', reference: 'EDI-77' });
+    expect(filed.status).toBe(201);
     const after = (await dash()).body.deadlines.find((d: { key: string }) => d.key === 'payroll');
-    // 25 + 25 pension, tatimi 200 × 8% + 25 × 10% = 18,50
-    expect(after).toMatchObject({ done: true, amount: '68.50' });
+    expect(after).toMatchObject({ done: true, amount: '68.50', note: 'Dorëzuar më 2026-12-05 · nr. EDI-77' });
   });
 
   it('paneli i zyrës: çdo biznes me afatin e radhës dhe borxhet e vonuara', async () => {
