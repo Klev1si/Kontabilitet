@@ -5,6 +5,7 @@ import { Suspense, useCallback, useEffect, useState } from 'react';
 import { api, type Me } from '@/lib/api';
 import { TopBar } from '@/components/top-bar';
 import { FirmTwoFactor, TwoFactorSettings } from '@/components/two-factor-settings';
+import { LoginHistory } from '@/components/login-history';
 
 type Prefs = { deadlineDigest: boolean; digestDays: number[] };
 
@@ -64,6 +65,10 @@ function Settings() {
         {me && <TwoFactorSettings me={me} onChanged={loadMe} />}
         {me && !me.twoFactorSetupRequired && me.firms.filter((f) => f.role === 'owner' || f.role === 'admin').map((f) => (
           <FirmTwoFactor key={f.id} firm={f} meEnabled={me.twoFactorEnabled} onChanged={loadMe} />
+        ))}
+        {me && !me.twoFactorSetupRequired && <LoginHistory />}
+        {me && !me.twoFactorSetupRequired && me.firms.filter((f) => f.role === 'owner' || f.role === 'admin').map((f) => (
+          <LoginHistory key={`logins-${f.id}`} firm={f} />
         ))}
         {prefs && (
           <div className="card space-y-3">

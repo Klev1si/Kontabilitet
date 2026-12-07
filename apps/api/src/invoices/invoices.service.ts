@@ -39,6 +39,8 @@ export const PartnerSchema = z.object({
   phone: optionalText(50),
   isCustomer: z.boolean().default(true),
   isSupplier: z.boolean().default(false),
+  /** Shteti, kodi ISO me dy shkronja (XK = Kosova) */
+  country: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/, 'Shteti: kodi me dy shkronja (p.sh. XK, AL, DE)').default('XK'),
 });
 export type PartnerInput = z.infer<typeof PartnerSchema>;
 

@@ -93,3 +93,31 @@ export function invitationEmail(p: { businessName: string; firmName: string; rol
 </body></html>`;
   return { subject, text, html };
 }
+
+export const DEFAULT_INVOICE_MESSAGE = 'Ju dërgojmë bashkëngjitur faturën. Faleminderit për bashkëpunimin.';
+
+/** Email-i me faturën si PDF bashkëngjitur. */
+export function invoiceEmail(p: {
+  partnerName: string; number: string; issueDate: string; dueDate: string | null; total: string; remaining: string; message?: string | null; sender: Sender;
+}) {
+  const subject = `Fatura ${p.number} · ${p.sender.name}`;
+  const message = p.message?.trim() || DEFAULT_INVOICE_MESSAGE;
+  const facts = [
+    `Fatura: ${p.number}, e datës ${dmy(p.issueDate)}`,
+    `Shuma: ${eur(p.total)}${p.remaining !== p.total ? ` (për pagesë ${eur(p.remaining)})` : ''}`,
+    p.dueDate ? `Afati i pagesës: ${dmy(p.dueDate)}` : null,
+  ].filter(Boolean) as string[];
+  const pay = p.sender.ibans.length
+    ? `Pagesa në llogarinë ${p.sender.ibans.map((b) => `${b.bank} ${b.iban}`).join(' ose ')}. Në përshkrim shënoni numrin e faturës.`
+    : null;
+  const sig = [p.sender.name, p.sender.nui ? `NUI ${p.sender.nui}` : null, [p.sender.address, p.sender.municipality].filter(Boolean).join(', ') || null].filter(Boolean) as string[];
+  const text = [`I/E nderuar ${p.partnerName},`, '', message, '', ...facts, ...(pay ? ['', pay] : []), '', 'Me respekt,', ...sig].join('\n');
+  const html = `<!doctype html><html><body style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#0f172a;line-height:1.5">
+<p>I/E nderuar ${esc(p.partnerName)},</p>
+<p>${nl2br(message)}</p>
+<p>${facts.map(esc).join('<br>')}</p>
+${pay ? `<p>${esc(pay)}</p>` : ''}
+<p>Me respekt,<br>${sig.map(esc).join('<br>')}</p>
+</body></html>`;
+  return { subject, text, html };
+}

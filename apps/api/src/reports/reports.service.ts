@@ -148,6 +148,123 @@ export class ReportsService {
     });
   }
 
+  /** Lëvizja debi − kredi e çdo llogarie në periudhë, me ose pa regjistrimet e mbylljes (dhe stornot e tyre). */
+  private async movements(tx: Tx, from: string, to: string) {
+    const r = await tx.execute<{ id: string; code: string; name: string; type: AccountType; all: string; closing: string; opening: string }>(sql`
+      select a.id, a.code, a.name, a.type,
+             coalesce(sum(l.debit - l.credit), 0)::numeric(18,2)::text as all,
+             coalesce(sum(l.debit - l.credit) filter (where x.src = 'closing'), 0)::numeric(18,2)::text as closing,
+             coalesce(sum(l.debit - l.credit) filter (where x.src = 'opening'), 0)::numeric(18,2)::text as opening
+        from accounts a
+        join journal_lines l on l.account_id = a.id
+        join journal_entries e on e.id = l.entry_id and e.status = 'posted'
+        cross join lateral (select coalesce((select o.source from journal_entries o where o.id = e.reversal_of), e.source) as src) x
+       where e.date between ${from}::date and ${to}::date
+       group by a.id order by a.code`);
+    // `other`: pa mbylljen e vitit dhe pa gjendjen fillestare të sjellë nga sistemi i vjetër
+    return r.rows.map((x) => ({ ...x, all: D(x.all), closing: D(x.closing), opening: D(x.opening), other: D(x.all).minus(x.closing).minus(x.opening) }));
+  }
+
+  private async cashBalance(tx: Tx, date: string) {
+    const r = await tx.execute<{ b: string }>(sql`
+      select coalesce(sum(l.debit - l.credit), 0)::numeric(18,2)::text as b
+        from journal_lines l join journal_entries e on e.id = l.entry_id and e.status = 'posted' join accounts a on a.id = l.account_id
+       where a.code like '11%' and e.date <= ${date}::date`);
+    return D(r.rows[0].b);
+  }
+
+  /**
+   * Pasqyra e rrjedhës së parasë (metoda indirekte). Nis nga rezultati i periudhës, shton shpenzimet pa para (amortizimi)
+   * dhe ndryshimet e kapitalit punues; investimet janë asetet afatgjata (16xx), financimi kreditë (25xx) dhe kapitali
+   * (pa mbylljen e vitit). Çdo llogari jashtë arkës dhe bankës (11xx) hyn në një grup, kështu totali barazohet gjithmonë
+   * me ndryshimin e parasë.
+   */
+  cashFlow(ctx: BusinessContext, from: string, to: string) {
+    if (from > to) throw new BadRequestException('Data "nga" është pas datës "deri"');
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const all = await this.movements(tx, from, to);
+      const rows = all.filter((r) => !r.code.startsWith('11'));
+      // Pa regjistrimet e mbylljes: ato vetëm bartin rezultatin brenda kapitalit dhe balancohen mes tyre.
+      const effect = (r: { other: Decimal }) => r.other.neg();
+      const result = rows.filter((r) => r.type === 'revenue' || r.type === 'expense').reduce((a, r) => a.plus(effect(r)), D(0));
+      const line = (r: (typeof rows)[number], name?: string): ReportLine => ({ accountId: r.id, code: r.code, name: name ?? r.name, amount: money(effect(r)) });
+      const isDep = (r: { code: string; type: string }) => r.type === 'asset' && r.code.startsWith('169');
+      const isInvest = (r: { code: string; type: string }) => r.type === 'asset' && r.code.startsWith('16') && !isDep(r);
+      const isFinance = (r: { code: string; type: string }) => r.type === 'equity' || (r.type === 'liability' && r.code.startsWith('25'));
+      const bs = rows.filter((r) => r.type === 'asset' || r.type === 'liability' || r.type === 'equity');
+
+      const nonCash = bs.filter(isDep).map((r) => line(r, `${r.name} (amortizimi i periudhës)`)).filter((l) => l.amount !== '0.00');
+      const working = bs.filter((r) => !isDep(r) && !isInvest(r) && !isFinance(r)).map((r) => line(r, `Ndryshimi në ${r.name.toLowerCase()}`)).filter((l) => l.amount !== '0.00');
+      const investing = bs.filter(isInvest).map((r) => line(r, `${effect(r).isNeg() ? 'Blerja' : 'Shitja'}: ${r.name.toLowerCase()}`)).filter((l) => l.amount !== '0.00');
+      const financing = bs.filter(isFinance).map((r) => line(r)).filter((l) => l.amount !== '0.00');
+      const sum = (ls: ReportLine[]) => ls.reduce((a, l) => a.plus(l.amount), D(0));
+      const operating = result.plus(sum(nonCash)).plus(sum(working));
+      const inv = sum(investing);
+      const fin = sum(financing);
+      const net = operating.plus(inv).plus(fin);
+
+      const prevDay = new Date(Date.UTC(Number(from.slice(0, 4)), Number(from.slice(5, 7)) - 1, Number(from.slice(8, 10)) - 1)).toISOString().slice(0, 10);
+      // Gjendja fillestare e sjellë brenda periudhës (regjistrimi "opening") është pjesë e parasë në fillim.
+      const brought = all.filter((r) => r.code.startsWith('11')).reduce((a, r) => a.plus(r.opening), D(0));
+      const opening = (await this.cashBalance(tx, prevDay)).plus(brought);
+      const closing = await this.cashBalance(tx, to);
+      return {
+        from, to,
+        netResult: money(result),
+        groups: [
+          { key: 'operating', label: 'Rrjedha e parasë nga veprimtaria', lines: [{ accountId: null, code: '', name: 'Rezultati i periudhës', amount: money(result) }, ...nonCash, ...working], total: money(operating) },
+          { key: 'investing', label: 'Rrjedha e parasë nga investimet', lines: investing, total: money(inv) },
+          { key: 'financing', label: 'Rrjedha e parasë nga financimi', lines: financing, total: money(fin) },
+        ] satisfies ReportGroup[],
+        netChange: money(net),
+        openingCash: money(opening),
+        closingCash: money(closing),
+        /** Kontrolli: paraja fillestare + ndryshimi = paraja përfundimtare (arka dhe banka, 11xx) */
+        reconciled: opening.plus(net).eq(closing),
+      };
+    });
+  }
+
+  /**
+   * Pasqyra e ndryshimeve në kapital: gjendja fillestare, rezultati i periudhës, mbyllja e vitit (bartja e rezultatit)
+   * dhe ndryshimet e tjera (kontributet, tërheqjet, dividendët) për çdo llogari të kapitalit, me kolonën e rezultatit
+   * ende të pambyllur (të hyrat − shpenzimet).
+   */
+  equityChanges(ctx: BusinessContext, from: string, to: string) {
+    if (from > to) throw new BadRequestException('Data "nga" është pas datës "deri"');
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const prevDay = new Date(Date.UTC(Number(from.slice(0, 4)), Number(from.slice(5, 7)) - 1, Number(from.slice(8, 10)) - 1)).toISOString().slice(0, 10);
+      const before = await this.balances(tx, null, prevDay);
+      const moves = await this.movements(tx, from, to);
+      const equityAccounts = new Map<string, { id: string; code: string; name: string }>();
+      for (const r of [...before, ...moves]) if (r.type === 'equity') equityAccounts.set(r.id, { id: r.id, code: r.code, name: r.name });
+      const cols = [...equityAccounts.values()].sort((a, b) => a.code.localeCompare(b.code));
+      const credit = (debitMinusCredit: Decimal) => debitMinusCredit.neg();
+
+      // Gjendja fillestare e sjellë brenda periudhës hyn te gjendja në fillim.
+      const openingOf = (id: string) => { const b = before.find((x) => x.id === id); return (b ? D(b.credit).minus(b.debit) : D(0)).minus(mv(id)?.opening ?? D(0)); };
+      const unclosedOpening = this.result(before).minus(moves.filter((r) => r.type === 'revenue' || r.type === 'expense').reduce((a, r) => a.plus(r.opening), D(0)));
+      const pl = moves.filter((r) => r.type === 'revenue' || r.type === 'expense');
+      const periodResult = pl.reduce((a, r) => a.minus(r.other), D(0));
+      const closedOut = pl.reduce((a, r) => a.minus(r.closing), D(0)); // e hyra − shpenzimi i mbyllur (negativ i rezultatit të bartur)
+      const mv = (id: string) => moves.find((x) => x.id === id);
+
+      type Cell = string;
+      const row = (label: string, perAccount: (id: string) => Decimal, unclosed: Decimal, style?: 'total') => {
+        const cells: Record<string, Cell> = {};
+        let total = unclosed;
+        for (const c of cols) { const v = perAccount(c.id); cells[c.id] = money(v); total = total.plus(v); }
+        return { label, cells, unclosed: money(unclosed), total: money(total), style };
+      };
+      const opening = row(`Gjendja në fillim (${prevDay})`, openingOf, unclosedOpening, 'total');
+      const result = row('Rezultati i periudhës', () => D(0), periodResult);
+      const closing = row('Mbyllja e vitit: bartja e rezultatit', (id) => credit(mv(id)?.closing ?? D(0)), closedOut);
+      const other = row('Ndryshime të tjera (kontributet, tërheqjet, dividendët)', (id) => credit(mv(id)?.other ?? D(0)), D(0));
+      const end = row(`Gjendja më ${to}`, (id) => openingOf(id).plus(credit(mv(id)?.closing ?? D(0))).plus(credit(mv(id)?.other ?? D(0))), unclosedOpening.plus(periodResult).plus(closedOut), 'total');
+      return { from, to, columns: cols, rows: [opening, result, closing, other, end] };
+    });
+  }
+
   /** Kartela e llogarisë: saldo fillestare, lëvizjet një nga një dhe saldo pas çdo rreshti (debi − kredi). */
   accountLedger(ctx: BusinessContext, accountId: string, from: string, to: string) {
     if (from > to) throw new BadRequestException('Data "nga" është pas datës "deri"');

@@ -228,8 +228,13 @@ export const partners = pgTable('partners', {
   phone: text('phone'),
   isCustomer: boolean('is_customer').notNull().default(true),
   isSupplier: boolean('is_supplier').notNull().default(false),
+  /** Shteti (ISO 3166, dy shkronja). Jashtë Kosovës (XK): eksport ose shërbime jashtë në librin e shitjeve të EDI-së */
+  country: text('country').notNull().default('XK'),
   createdAt: createdAt(),
-}, (t) => [index('partners_business_idx').on(t.businessId, t.name)]);
+}, (t) => [
+  index('partners_business_idx').on(t.businessId, t.name),
+  check('partners_country_ck', sql`${t.country} ~ '^[A-Z]{2}$'`),
+]);
 
 export const invoices = pgTable('invoices', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -874,7 +879,7 @@ export const reminderSettings = pgTable('reminder_settings', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [check('reminder_settings_steps_ck', sql`cardinality(${t.steps}) between 1 and 6 and 0 < all(${t.steps}) and 366 > all(${t.steps})`)]);
 
-export const emailKind = pgEnum('email_kind', ['invoice_reminder', 'deadline_digest']);
+export const emailKind = pgEnum('email_kind', ['invoice_reminder', 'deadline_digest', 'invoice']);
 /** logged: pa SMTP (zhvillim), mesazhi vetëm u regjistrua */
 export const emailStatus = pgEnum('email_status', ['pending', 'sent', 'logged', 'failed']);
 
@@ -898,6 +903,8 @@ export const emailOutbox = pgTable('email_outbox', {
   createdBy: uuid('created_by').references(() => users.id),
   /** P.sh. "digest:<përdoruesi>:<data>": i njëjti njoftim nuk dërgohet dy herë */
   dedupeKey: text('dedupe_key'),
+  /** Fatura që u dërgua si PDF bashkëngjitur (kind = 'invoice') */
+  invoiceId: uuid('invoice_id').references(() => invoices.id),
   createdAt: createdAt(),
   sentAt: timestamp('sent_at', { withTimezone: true }),
 }, (t) => [
@@ -1259,4 +1266,88 @@ export const taxDeclarations = pgTable('tax_declarations', {
   check('tax_declarations_month_ck', sql`${t.month} between 1 and 12 and ${t.year} between 2000 and 2100`),
   check('tax_declarations_amounts_ck', sql`${t.amount} >= 0 and ${t.carriedOut} >= 0 and not (${t.refundRequested} and ${t.carriedOut} > 0)`),
   check('tax_declarations_cancel_ck', sql`(${t.status} = 'cancelled') = (${t.cancelledAt} is not null)`),
+]);
+
+// ---------- Historiku i kyçjeve ----------
+
+export const loginResult = pgEnum('login_result', ['success', 'bad_password', 'unknown_user', 'two_factor_required', 'two_factor_failed', 'two_factor_success']);
+
+/**
+ * Çdo provë kyçjeje: e suksesshme ose jo. `user_id` mungon kur email-i nuk ekziston. Shkruhet vetëm me funksionin
+ * app_record_login (SECURITY DEFINER) dhe nuk ndryshon; përdoruesi sheh të vetat, pronari i zyrës ato të anëtarëve.
+ */
+export const loginEvents = pgTable('login_events', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+  email: text('email').notNull(),
+  result: loginResult('result').notNull(),
+  ip: text('ip'),
+  userAgent: text('user_agent'),
+  at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('login_events_user_idx').on(t.userId, t.at),
+  index('login_events_email_idx').on(t.email, t.at),
+]);
+
+// ---------- Turnet e arkës ----------
+
+export const cashShiftStatus = pgEnum('cash_shift_status', ['open', 'closed']);
+
+/**
+ * Turni i arkës: hapet me numërimin e parave në sirtar, mbyllet me numërimin përfundimtar.
+ * E pritura = saldoja e llogarisë së arkës në libër në çastin e mbylljes; diferenca postohet (mungesë ose tepricë).
+ */
+export const cashShifts = pgTable('cash_shifts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  cashRegisterId: uuid('cash_register_id').notNull().references(() => cashRegisters.id),
+  status: cashShiftStatus('status').notNull().default('open'),
+  openedBy: uuid('opened_by').notNull().references(() => users.id),
+  openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
+  /** Saldoja në libër dhe paratë e numëruara në hapje */
+  openingBalance: numeric('opening_balance', { precision: 18, scale: 2 }).notNull(),
+  openingCounted: numeric('opening_counted', { precision: 18, scale: 2 }).notNull(),
+  closedBy: uuid('closed_by').references(() => users.id),
+  closedAt: timestamp('closed_at', { withTimezone: true }),
+  expected: numeric('expected', { precision: 18, scale: 2 }),
+  counted: numeric('counted', { precision: 18, scale: 2 }),
+  /** counted − expected: negativ mungesë, pozitiv tepricë */
+  difference: numeric('difference', { precision: 18, scale: 2 }),
+  /** Numërimi sipas prerjeve: { "50": 3, "0.5": 4 } */
+  denominations: jsonb('denominations'),
+  differenceEntryId: uuid('difference_entry_id').references(() => journalEntries.id),
+  note: text('note'),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('cash_shifts_open_uq').on(t.cashRegisterId).where(sql`${t.status} = 'open'`),
+  index('cash_shifts_list_idx').on(t.businessId, t.cashRegisterId, t.openedAt),
+  check('cash_shifts_closed_ck', sql`(${t.status} = 'closed') = (${t.closedAt} is not null and ${t.counted} is not null and ${t.expected} is not null and ${t.difference} is not null and ${t.closedBy} is not null)`),
+  check('cash_shifts_amounts_ck', sql`${t.openingCounted} >= 0 and (${t.counted} is null or ${t.counted} >= 0)`),
+]);
+
+// ---------- Dokumentet e bashkëngjitura ----------
+
+export const attachmentEntity = pgEnum('attachment_entity', ['invoice', 'asset', 'declaration', 'cash_document', 'journal_entry', 'customs', 'credit_note']);
+
+/** Skedari ruhet jashtë bazës (disk ose S3) me çelësin `storage_key`; këtu vetëm metadata dhe gjurma SHA-256. */
+export const attachments = pgTable('attachments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  entity: attachmentEntity('entity').notNull(),
+  entityId: uuid('entity_id').notNull(),
+  fileName: text('file_name').notNull(),
+  mimeType: text('mime_type').notNull(),
+  size: integer('size').notNull(),
+  sha256: text('sha256').notNull(),
+  storageKey: text('storage_key').notNull(),
+  uploadedBy: uuid('uploaded_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+  /** Fshirja: rreshti mbetet për gjurmë, skedari hiqet nga ruajtja */
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  deletedBy: uuid('deleted_by').references(() => users.id),
+}, (t) => [
+  index('attachments_entity_idx').on(t.businessId, t.entity, t.entityId),
+  check('attachments_size_ck', sql`${t.size} > 0 and ${t.size} <= 20971520`),
+  check('attachments_sha_ck', sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
+  check('attachments_deleted_ck', sql`(${t.deletedAt} is null) = (${t.deletedBy} is null)`),
 ]);

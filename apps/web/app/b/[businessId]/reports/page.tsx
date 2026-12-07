@@ -6,6 +6,8 @@ import { useParams } from 'next/navigation';
 const REPORTS = [
   { href: 'reports/balance-sheet', title: 'Bilanci i gjendjes', text: 'Asetet, detyrimet dhe kapitali në një datë.' },
   { href: 'reports/income', title: 'Pasqyra e të ardhurave', text: 'Të hyrat, shpenzimet dhe fitimi për një periudhë, me krahasim me vitin e kaluar.' },
+  { href: 'reports/cash-flow', title: 'Rrjedha e parasë', text: 'Nga fitimi te ndryshimi i parasë: veprimtaria, investimet dhe financimi (metoda indirekte).' },
+  { href: 'reports/equity', title: 'Ndryshimet në kapital', text: 'Kapitali në fillim, rezultati, kontributet dhe tërheqjet, kapitali në fund.' },
   { href: 'trial-balance', title: 'Bilanci provues', text: 'Qarkullimi dhe saldo e çdo llogarie.' },
   { href: 'reports/ledger', title: 'Kartela e llogarisë', text: 'Çdo lëvizje e një llogarie, me saldo pas çdo rreshti.' },
   { href: 'reports/partner', title: 'Kartela e partnerit', text: 'Faturat dhe pagesat e një klienti ose furnitori.' },

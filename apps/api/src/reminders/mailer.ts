@@ -1,7 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { createTransport, type Transporter } from 'nodemailer';
 
-export type Mail = { to: string; subject: string; text: string; html: string; replyTo?: string | null; fromName?: string };
+export type MailAttachment = { filename: string; content: Buffer; contentType: string };
+export type Mail = { to: string; subject: string; text: string; html: string; replyTo?: string | null; fromName?: string; attachments?: MailAttachment[] };
 export type MailResult = { status: 'sent' | 'logged' | 'failed'; messageId?: string; error?: string };
 
 /**
@@ -37,7 +38,7 @@ export class Mailer {
       return { status: 'logged' };
     }
     try {
-      const info = await t.sendMail({ from: this.from(m.fromName), to: m.to, replyTo: m.replyTo ?? undefined, subject: m.subject, text: m.text, html: m.html });
+      const info = await t.sendMail({ from: this.from(m.fromName), to: m.to, replyTo: m.replyTo ?? undefined, subject: m.subject, text: m.text, html: m.html, attachments: m.attachments });
       return { status: 'sent', messageId: info.messageId };
     } catch (e) {
       const error = (e as Error).message.slice(0, 500) || 'Dërgimi dështoi';

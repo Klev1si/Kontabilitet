@@ -25,7 +25,7 @@ export function PartnerForm({
     try {
       const body = {
         name: f.get('name'), nui: s('nui'), personalNumber: s('personalNumber'), vatNumber: s('vatNumber'), address: s('address'), city: s('city'),
-        email: s('email'), phone: s('phone'), isCustomer: f.get('isCustomer') === 'on', isSupplier: f.get('isSupplier') === 'on',
+        email: s('email'), phone: s('phone'), country: f.get('country') || 'XK', isCustomer: f.get('isCustomer') === 'on', isSupplier: f.get('isSupplier') === 'on',
       };
       const saved = partner
         ? await api<Partner>(`/businesses/${businessId}/partners/${partner.id}`, { method: 'PUT', json: body })
@@ -72,9 +72,17 @@ export function PartnerForm({
         <label className="label" htmlFor="p-phone">Telefoni</label>
         <input className="input" id="p-phone" name="phone" defaultValue={v?.phone ?? ''} />
       </div>
-      <div className="md:col-span-2">
+      <div>
         <label className="label" htmlFor="p-email">Email</label>
         <input className="input" id="p-email" name="email" type="email" defaultValue={v?.email ?? ''} />
+      </div>
+      <div>
+        <label className="label" htmlFor="p-country">Shteti</label>
+        <select className="input" id="p-country" name="country" defaultValue={v?.country ?? 'XK'}
+          title="Jashtë Kosovës: shitjet me 0% dalin si eksport ose shërbime jashtë në librin e shitjes për EDI">
+          {COUNTRIES.some(([c]) => c === v?.country) || !v?.country ? null : <option value={v.country}>{v.country}</option>}
+          {COUNTRIES.map(([c, n]) => <option key={c} value={c}>{n}</option>)}
+        </select>
       </div>
       <div className="flex items-end gap-4 text-sm md:col-span-2">
         <label className="flex items-center gap-2"><input type="checkbox" name="isCustomer" defaultChecked={isCustomer} /> Klient</label>
@@ -87,3 +95,9 @@ export function PartnerForm({
     </form>
   );
 }
+
+const COUNTRIES: [string, string][] = [
+  ['XK', 'Kosova'], ['AL', 'Shqipëria'], ['MK', 'Maqedonia e Veriut'], ['RS', 'Serbia'], ['ME', 'Mali i Zi'], ['DE', 'Gjermania'], ['CH', 'Zvicra'],
+  ['AT', 'Austria'], ['IT', 'Italia'], ['FR', 'Franca'], ['NL', 'Holanda'], ['BE', 'Belgjika'], ['SE', 'Suedia'], ['GB', 'Britania e Madhe'],
+  ['US', 'SHBA'], ['TR', 'Turqia'], ['GR', 'Greqia'], ['HR', 'Kroacia'], ['SI', 'Sllovenia'], ['BG', 'Bullgaria'], ['CN', 'Kina'],
+];

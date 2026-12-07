@@ -12,6 +12,7 @@ const ROUTES: [RegExp, string][] = [
   [/^assets(\/|$)/, 'assets.read'],
   [/^(vat|reports|trial-balance)(\/|$)/, 'reports.read'],
   [/^(journal|opening|periods|accounts)(\/|$)/, 'journal.read'],
+  [/^audit(\/|$)/, 'audit.read'],
   [/^users(\/|$)/, 'admin'],
 ];
 

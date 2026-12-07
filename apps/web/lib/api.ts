@@ -99,6 +99,8 @@ export type Partner = {
   phone: string | null;
   isCustomer: boolean;
   isSupplier: boolean;
+  /** Kodi ISO i shtetit (XK = Kosova) */
+  country?: string;
 };
 
 export type InvoiceKind = 'sales' | 'purchase';

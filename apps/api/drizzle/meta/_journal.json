@@ -337,6 +337,20 @@
       "when": 1796637892059,
       "tag": "0047_vat_declarations_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796640121157,
+      "tag": "0048_priority2",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796640166074,
+      "tag": "0049_priority2_rules",
+      "breakpoints": true
     }
   ]
 }

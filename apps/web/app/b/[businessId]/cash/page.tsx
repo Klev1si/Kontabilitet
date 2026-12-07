@@ -1,5 +1,6 @@
 'use client';
 
+import { CashShifts } from './shifts';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
@@ -19,7 +20,7 @@ function Cash() {
 
   const [registers, setRegisters] = useState<CashRegister[]>();
   const [regId, setRegId] = useState<string>();
-  const [tab, setTab] = useState<'docs' | 'book'>('docs');
+  const [tab, setTab] = useState<'docs' | 'book' | 'shifts'>('docs');
   const [docs, setDocs] = useState<CashDocSummary[]>();
   const [book, setBook] = useState<CashBook>();
   const [from, setFrom] = useState(monthStart());
@@ -158,19 +159,21 @@ function Cash() {
       {register && (
         <>
           <div className="flex flex-wrap items-end gap-3 border-b border-slate-200 print:hidden">
-            {(['docs', 'book'] as const).map((t) => (
+            {(['docs', 'book', 'shifts'] as const).map((t) => (
               <button key={t} onClick={() => setTab(t)}
                 className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === t ? 'border-blue-600 font-medium text-blue-700' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>
-                {t === 'docs' ? 'Mandatet' : 'Libri i arkës'}
+                {t === 'docs' ? 'Mandatet' : t === 'book' ? 'Libri i arkës' : 'Turnet'}
               </button>
             ))}
-            <div className="ml-auto flex items-end gap-2 pb-2">
+            <div className={`ml-auto flex items-end gap-2 pb-2 ${tab === 'shifts' ? 'invisible' : ''}`}>
               <input aria-label="Nga data" type="date" className="input w-40 py-1" value={from} onChange={(e) => setFrom(e.target.value)} />
               <span className="pb-1 text-slate-400">–</span>
               <input aria-label="Deri më" type="date" className="input w-40 py-1" value={to} onChange={(e) => setTo(e.target.value)} />
               {tab === 'book' && <button className="btn-secondary py-1" onClick={() => window.print()}>Printo</button>}
             </div>
           </div>
+
+          {tab === 'shifts' && <CashShifts businessId={businessId} registerId={register.id} onChange={() => { loadRegisters(); loadData(); }} />}
 
           {tab === 'docs' && (
             <div className="card overflow-x-auto p-0">

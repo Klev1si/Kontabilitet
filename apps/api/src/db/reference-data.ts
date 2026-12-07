@@ -15,7 +15,7 @@ export const ROLE_DEFINITIONS: { key: string; name: string; permissions: Permiss
   { key: 'payroll', name: 'Llogaritësi i pagave', permissions: ['business.read', 'payroll.read', 'payroll.manage'] },
   { key: 'cashier', name: 'Arkëtari / shitësi', permissions: ['business.read', 'accounts.read', 'invoices.read', 'cash.read', 'cash.manage', 'fiscal.read', 'fiscal.issue', 'inventory.read'] },
   { key: 'client_owner', name: 'Pronari i biznesit (klient)', permissions: read },
-  { key: 'auditor', name: 'Auditori', permissions: read },
+  { key: 'auditor', name: 'Auditori', permissions: [...read, 'audit.read'] },
 ];
 
 export const CATEGORY_DEFINITIONS = [

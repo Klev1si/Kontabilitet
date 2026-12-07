@@ -14,6 +14,7 @@
 import 'dotenv/config';
 import 'reflect-metadata';
 import type { AddressInfo } from 'node:net';
+import PDFDocument from 'pdfkit';
 import { createApp } from '../app.factory';
 
 // Email-et demo nuk dërgohen kurrë jashtë: vetëm regjistrohen.
@@ -90,8 +91,30 @@ class Api {
   }
   get = (p: string) => this.req('GET', p);
   post = (p: string, b: unknown = {}) => this.req('POST', p, b);
+  /** Ngarkimi i një skedari (multipart, fusha "file") */
+  async upload(path: string, fileName: string, body: Buffer, type: string): Promise<J> {
+    const fd = new FormData();
+    fd.append('file', new Blob([new Uint8Array(body)], { type }), fileName);
+    const res = await fetch(this.base + path, { method: 'POST', headers: this.cookie ? { Cookie: this.cookie } : {}, body: fd });
+    const data = (await res.json()) as J;
+    if (!res.ok) throw new Error(`POST ${path} → ${res.status}: ${data?.message}`);
+    return data;
+  }
   put = (p: string, b: unknown) => this.req('PUT', p, b);
   patch = (p: string, b: unknown) => this.req('PATCH', p, b);
+}
+
+/** Një PDF e thjeshtë si "dokument i skanuar" për bashkëngjitjet demo. */
+function demoPdf(title: string, lines: string[]): Promise<Buffer> {
+  const pdf = new PDFDocument({ size: 'A5', margin: 40 });
+  const chunks: Buffer[] = [];
+  pdf.on('data', (c: Buffer) => chunks.push(c));
+  const done = new Promise<Buffer>((r) => pdf.on('end', () => r(Buffer.concat(chunks))));
+  pdf.font('Helvetica-Bold').fontSize(14).text(title);
+  pdf.moveDown().font('Helvetica').fontSize(10);
+  for (const l of lines) pdf.text(l);
+  pdf.end();
+  return done;
 }
 
 type BankTx = { date: string; text: string; party: string; ref: string; amount: number; match?: { allocations?: { invoiceId: string; amount: string }[]; lines?: { accountId: string; amount: string }[] } };
@@ -580,6 +603,15 @@ async function market(api: Api, firmId: string) {
   const rem = await api.post(b.p('/reminders/run'), { date: TODAY });
   await b.closePeriods(CUR_MONTH - 2);
   await b.vatDeclarations();
+  // Fatura e fundit e lëshuar dërgohet me email (pa SMTP vetëm regjistrohet)
+  const lastSale = (await api.get(b.p('/invoices?kind=sales&status=issued')))[0];
+  if (lastSale) await api.post(b.p(`/invoices/${lastSale.id}/email`), { to: 'financa@hotel-dukagjini.test', message: 'Ju dërgojmë faturën e muajit. Faleminderit!' }).catch(() => undefined);
+  // Turnet e arkës: një i mbyllur me mungesë 0,40 € dhe turni i hapur i sotëm
+  const reg = (await api.get(b.p('/cash/registers'))).find((r: J) => r.id === b.cashId);
+  const s1 = await api.post(b.p(`/cash/registers/${b.cashId}/shifts`), { counted: reg.balance, note: 'Turni i mëngjesit' });
+  await api.post(b.p(`/cash/shifts/${s1.id}/close`), { counted: (Number(reg.balance) - 0.4).toFixed(2), note: 'Mungojnë 40 cent: kusur i gabuar' });
+  const bal = (await api.get(b.p('/cash/registers'))).find((r: J) => r.id === b.cashId).balance;
+  await api.post(b.p(`/cash/registers/${b.cashId}/shifts`), { counted: bal, note: 'Turni i pasdites' });
   return { b, coupons, reminders: rem };
 }
 
@@ -651,7 +683,18 @@ async function studio(api: Api, firmId: string) {
     const tech = await b.partner({ name: 'TechPoint Sh.p.k.', isCustomer: false, isSupplier: true, nui: '810500003' });
     const inv = await b.invoice({ kind: 'purchase', partnerId: tech, number: `TP-${Y}-0412`, issueDate: lapDate, dueDate: addDays(lapDate, 10), lines: [{ description: 'Laptop për vizualizime 3D', accountId: b.acc['1600'], quantity: 1, unitPrice: 1650, vatRate: 18 }] });
     b.payInvoiceByBank(inv, addDays(lapDate, 8), inv.total, 'TechPoint Sh.p.k.', false);
-    await api.post(b.p('/assets'), { name: 'Laptop për vizualizime 3D', accountId: b.acc['1600'], acquisitionDate: lapDate, cost: '1650', lifeMonths: 36, taxCategory: 'computers', notes: `Fatura TP-${Y}-0412` });
+    const asset = await api.post(b.p('/assets'), { name: 'Laptop për vizualizime 3D', accountId: b.acc['1600'], acquisitionDate: lapDate, cost: '1650', lifeMonths: 36, taxCategory: 'computers', notes: `Fatura TP-${Y}-0412` });
+    // Fatura e skanuar te blerja dhe garancia te aseti
+    const scan = await demoPdf(`TechPoint Sh.p.k. · Fatura TP-${Y}-0412`, [`Data: ${lapDate}`, 'Laptop për vizualizime 3D: 1.650,00 € + TVSH 18% 297,00 € = 1.947,00 €']);
+    await api.upload(b.p(`/attachments?entity=invoice&entityId=${inv.id}`), `TP-${Y}-0412.pdf`, scan, 'application/pdf');
+    await api.upload(b.p(`/attachments?entity=asset&entityId=${asset.id}`), 'Garancia-laptop-24-muaj.pdf',
+      await demoPdf('Fletëgarancia', ['Laptop për vizualizime 3D', 'Garancia: 24 muaj nga data e blerjes', `Blerë më ${lapDate} te TechPoint Sh.p.k.`]), 'application/pdf');
+  }
+  // Klient nga Gjermania: shërbime jashtë Kosovës me 0% (kutia [10a] në librin e shitjes për EDI)
+  const exportDate = day(CUR_MONTH - 1, 12);
+  if (exportDate) {
+    const weber = await b.partner({ name: 'Architekturbüro Weber GmbH', country: 'DE', email: 'office@weber-architektur.test', address: 'Leopoldstraße 12', city: 'München' });
+    await b.invoice({ kind: 'sales', partnerId: weber, issueDate: exportDate, dueDate: addDays(exportDate, 30), lines: [{ description: 'Vizualizime 3D për projektin "Wohnpark Ost"', accountId: b.acc['4200'], quantity: 1, unitPrice: 2400, vatRate: 0 }] });
   }
   const staff = [
     { firstName: 'Blerta', lastName: 'Bardhi', position: 'Arkitekte kryesore', gross: 1400 },

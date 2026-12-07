@@ -261,7 +261,7 @@ export class RemindersService {
        order by "partnerName", "dueDate" nulls first, number`)).rows;
   }
 
-  private async sender(tx: Tx, businessId: string): Promise<Sender> {
+  async sender(tx: Tx, businessId: string): Promise<Sender> {
     const [b] = await tx.select({ name: businesses.name, nui: businesses.nui, address: businesses.address, municipality: businesses.municipality })
       .from(businesses).where(eq(businesses.id, businessId));
     const banks = await tx.select({ bank: bankAccounts.name, iban: bankAccounts.iban }).from(bankAccounts).orderBy(bankAccounts.createdAt);
@@ -289,7 +289,7 @@ export class RemindersService {
     });
   }
 
-  private mark(tx: Tx, id: string, r: { status: 'sent' | 'logged' | 'failed'; messageId?: string; error?: string }) {
+  mark(tx: Tx, id: string, r: { status: 'sent' | 'logged' | 'failed'; messageId?: string; error?: string }) {
     return tx.update(emailOutbox).set({
       status: r.status, messageId: r.messageId ?? null, error: r.status === 'failed' ? (r.error ?? 'Dërgimi dështoi') : null,
       sentAt: r.status === 'failed' ? null : new Date(),
@@ -298,4 +298,4 @@ export class RemindersService {
 }
 
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
-const formatIban = (s: string) => s.replace(/\s+/g, '').replace(/(.{4})/g, '$1 ').trim();
+export const formatIban = (s: string) => s.replace(/\s+/g, '').replace(/(.{4})/g, '$1 ').trim();

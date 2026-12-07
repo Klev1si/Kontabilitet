@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { InvoiceReminders } from '@/components/invoice-reminders';
+import { InvoiceEmail } from '@/components/invoice-email';
+import { Attachments } from '@/components/attachments';
 import { api, eur, INVOICE_STATUS, statusLabel, qty, type Invoice } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
 
@@ -264,12 +266,21 @@ export default function InvoicePage() {
           </section>
         )}
 
+        {inv.status !== 'draft' && inv.kind === 'sales' && (
+          <InvoiceEmail businessId={businessId} invoiceId={inv.id} partnerEmail={inv.partner.email ?? null} canSend={inv.status === 'issued' && can('invoices.issue')} />
+        )}
+
         {inv.status === 'issued' && inv.kind === 'sales' && (
           <InvoiceReminders businessId={businessId} invoiceId={inv.id} partnerEmail={inv.partner.email ?? null}
             canSend={can('invoices.issue')} open={Number(inv.remaining) > 0} />
         )}
 
         {inv.notes && <p className="whitespace-pre-line text-sm text-slate-600">{inv.notes}</p>}
+
+        <div className="print:hidden">
+          <Attachments compact businessId={businessId} entity="invoice" entityId={inv.id}
+            title={inv.kind === 'purchase' ? 'Fatura e skanuar dhe dokumentet' : 'Dokumentet e bashkëngjitura'} />
+        </div>
 
         {inv.journalEntryId && (
           <p className="text-xs text-slate-500 print:hidden">

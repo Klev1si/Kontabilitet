@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Use
 import { z } from 'zod';
 import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
 import { ZodPipe } from '../common/zod.pipe';
+import { CashShiftsService, CountSchema, type CountInput } from './cash-shifts.service';
 import { BookSchema, CashDocSchema, CashService, ListDocsSchema, RegisterSchema, type CashDocInput } from './cash.service';
 
 const OpenQuery = z.object({ kind: z.enum(['sales', 'purchase']).optional() });
@@ -10,7 +11,40 @@ const CancelSchema = z.object({ date: z.iso.date().optional() });
 @Controller('businesses/:businessId/cash')
 @UseGuards(BusinessGuard)
 export class CashController {
-  constructor(private readonly cash: CashService) {}
+  constructor(private readonly cash: CashService, private readonly shifts: CashShiftsService) {}
+
+  // ---------- Turnet ----------
+
+  @Get('registers/:id/shifts')
+  @RequirePermission('cash.read')
+  listShifts(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.shifts.list(ctx, id);
+  }
+
+  @Get('registers/:id/shifts/current')
+  @RequirePermission('cash.read')
+  currentShift(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.shifts.current(ctx, id);
+  }
+
+  @Post('registers/:id/shifts')
+  @RequirePermission('cash.manage')
+  openShift(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(CountSchema)) body: CountInput) {
+    return this.shifts.open(ctx, id, body);
+  }
+
+  @Get('shifts/:id')
+  @RequirePermission('cash.read')
+  shift(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.shifts.report(ctx, id);
+  }
+
+  @Post('shifts/:id/close')
+  @HttpCode(200)
+  @RequirePermission('cash.manage')
+  closeShift(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(CountSchema)) body: CountInput) {
+    return this.shifts.close(ctx, id, body);
+  }
 
   @Get('registers')
   @RequirePermission('cash.read')

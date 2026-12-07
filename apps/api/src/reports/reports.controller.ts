@@ -20,6 +20,18 @@ export class ReportsController {
     return this.reports.incomeStatement(ctx, q.from, q.to, q.compare === '1');
   }
 
+  @Get('cash-flow')
+  @RequirePermission('reports.read')
+  cashFlow(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(Range)) q: z.infer<typeof Range>) {
+    return this.reports.cashFlow(ctx, q.from, q.to);
+  }
+
+  @Get('equity-changes')
+  @RequirePermission('reports.read')
+  equity(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(Range)) q: z.infer<typeof Range>) {
+    return this.reports.equityChanges(ctx, q.from, q.to);
+  }
+
   @Get('balance-sheet')
   @RequirePermission('reports.read')
   balanceSheet(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(AtDate)) q: z.infer<typeof AtDate>) {

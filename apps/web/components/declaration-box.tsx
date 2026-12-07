@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useCan } from '@/components/business-context';
 import { api, eur } from '@/lib/api';
+import { Attachments } from '@/components/attachments';
 
 export type DeclarationKind = 'vat' | 'withholding' | 'payroll';
 type Declaration = {
@@ -111,6 +112,9 @@ export function DeclarationBox({ businessId, kind, year, month, credit, changedS
             )}
           </div>
           {mayFile && <button className="btn-secondary" disabled={busy} onClick={() => cancel(filed.id)}>Anulo shënimin</button>}
+          <div className="w-full border-t border-green-200 pt-3">
+            <Attachments compact businessId={businessId} entity="declaration" entityId={filed.id} title="Konfirmimi nga EDI dhe dokumente të tjera" />
+          </div>
         </div>
       ) : !ended ? (
         <p className="text-slate-600">Deklarata e këtij muaji dorëzohet pasi të mbarojë muaji.</p>

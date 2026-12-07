@@ -8,6 +8,7 @@ import { DbService } from '../db/db.service';
 import { businesses } from '../db/schema';
 import { LedgerService } from '../ledger/ledger.service';
 import { ReportsService, type ReportGroup } from '../reports/reports.service';
+import { FORM_SECTIONS } from '../vat/edi';
 import { VatService } from '../vat/vat.service';
 import { renderPdf } from './pdf';
 import { MONTHS, dmy, fmtNumber, safeFileName, type Col, type Row, type Section, type TableDoc } from './table-doc';
@@ -242,6 +243,64 @@ export class ExportsService {
       ],
       notes: v.ledgerCheck.ok ? ['Librat përputhen me llogaritë 2200 dhe 1400 në librin kryesor.']
         : v.ledgerCheck.accounts.filter((c) => c.difference !== '0.00').map((c) => `Kujdes: ${c.label} në libër ${fmtNumber(c.ledger)} €, në librat e TVSH-së ${fmtNumber(c.books)} €.`),
+    };
+  }
+
+  async cashFlow(ctx: BusinessContext, from: string, to: string): Promise<TableDoc> {
+    const r = await this.reports.cashFlow(ctx, from, to);
+    const rows: Row[] = [];
+    for (const g of r.groups) {
+      rows.push({ style: 'group', cells: [g.label, null] });
+      for (const l of g.lines) rows.push({ indent: 1, cells: [l.code ? `${l.code} ${l.name}` : l.name, l.amount] });
+      rows.push({ style: 'subtotal', cells: [`Gjithsej: ${g.label.toLowerCase()}`, g.total] });
+    }
+    rows.push({ style: 'total', cells: ['Ndryshimi neto i parasë', r.netChange] });
+    rows.push({ cells: ['Paraja në fillim të periudhës (arka dhe banka)', r.openingCash] });
+    rows.push({ style: 'total', cells: ['Paraja në fund të periudhës', r.closingCash] });
+    return {
+      fileName: `rrjedha-e-parase-${from}-${to}`, title: 'Pasqyra e rrjedhës së parasë (metoda indirekte)', business: await this.business(ctx), period: range(from, to),
+      sections: [{ columns: [{ header: 'Përshkrimi', width: 60 }, { header: 'Shuma', kind: 'money', width: 16 }], rows, widthPct: 0.75 }],
+      notes: [r.reconciled ? 'Ndryshimi i parasë përputhet me saldot e llogarive 11xx.' : 'Kujdes: ndryshimi i parasë nuk përputhet me saldot e llogarive 11xx.'],
+    };
+  }
+
+  async equityChanges(ctx: BusinessContext, from: string, to: string): Promise<TableDoc> {
+    const r = await this.reports.equityChanges(ctx, from, to);
+    const columns: Col[] = [
+      { header: 'Përshkrimi', width: 40 },
+      ...r.columns.map((c): Col => ({ header: `${c.code} ${c.name}`, kind: 'money', width: 16 })),
+      { header: 'Rezultati i pambyllur', kind: 'money', width: 16 }, { header: 'Gjithsej', kind: 'money', width: 16 },
+    ];
+    const rows: Row[] = r.rows.map((x) => ({
+      style: x.style, cells: [x.label.replace(/\d{4}-\d{2}-\d{2}/, (d) => dmy(d)), ...r.columns.map((c) => x.cells[c.id]), x.unclosed, x.total],
+    }));
+    return {
+      fileName: `ndryshimet-ne-kapital-${from}-${to}`, title: 'Pasqyra e ndryshimeve në kapital', business: await this.business(ctx), period: range(from, to), landscape: true,
+      sections: [{ columns, rows }],
+    };
+  }
+
+  /** Formulari i deklaratës së TVSH-së (TV) me numrat e kutive, për ta kopjuar në EDI. */
+  async vatForm(ctx: BusinessContext, year: number, month: number): Promise<TableDoc> {
+    const e = await this.vat.edi(ctx, year, month);
+    const b = e.form.boxes;
+    const sections: Section[] = FORM_SECTIONS.map((sec) => ({
+      title: sec.title,
+      columns: [{ header: 'Përshkrimi', width: 52 }, { header: 'Kutia', width: 7 }, { header: 'Baza', kind: 'money', width: 15 }, { header: 'Kutia', width: 7 }, { header: 'TVSH', kind: 'money', width: 15 }],
+      rows: sec.rows.map(([label, base, vat]): Row => ({
+        style: ['30', '67', '72'].includes(vat ?? '') ? 'total' : undefined,
+        cells: [label, base ? `[${base}]` : null, base ? b[base] : null, vat ? `[${vat}]` : null, vat ? b[vat] : null],
+      })),
+    }));
+    const biz = await this.business(ctx);
+    return {
+      fileName: `deklarata-tvsh-${year}-${String(month).padStart(2, '0')}`, title: `Deklarata e TVSH-së (TV): ${MONTHS[month - 1]} ${year}`, business: biz,
+      period: `[1] Periudha ${String(month).padStart(2, '0')}/${year} · [3] Nr. fiskal ${biz.nui ?? '—'} · [4] ${biz.name} · afati ${dmy(e.period.due)}`,
+      sections,
+      notes: [
+        'Shifrat dalin nga librat e shitjeve dhe blerjeve sipas kutive të ATK-së. TVSH llogaritet nga baza (18% ose 8%), si në EDI.',
+        ...e.warnings,
+      ],
     };
   }
 

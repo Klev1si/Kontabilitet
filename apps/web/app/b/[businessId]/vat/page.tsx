@@ -5,6 +5,7 @@ import { ExportButtons } from '@/components/export-buttons';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { DeclarationBox } from '@/components/declaration-box';
+import { EdiPanel } from '@/components/edi-panel';
 import { api, eur } from '@/lib/api';
 
 type BookRow = {
@@ -164,6 +165,8 @@ export default function VatPage() {
               changedSinceFiling={data.declaration?.changedSinceFiling} onChange={load} />
           )}
 
+          {sel && <EdiPanel businessId={businessId} year={sel.year} month={sel.month} />}
+
           <div className={`card py-4 text-sm ${data.ledgerCheck.ok ? '' : 'border-amber-300 bg-amber-50'}`}>
             {data.ledgerCheck.ok ? (
               <p className="text-green-800">✓ Librat e TVSH-së përputhen me lëvizjen e llogarive 2200 dhe 1400 në librin kryesor.</p>
@@ -265,8 +268,7 @@ export default function VatPage() {
             Fatura hyn në muajin e lëshimit. Fatura e anuluar në një muaj të mëvonshëm del me minus në muajin e anulimit,
             kështu muajt e deklaruar nuk ndryshojnë. Nota e kreditit (NK: kthim malli ose zbritje pas faturës) ul shitjen dhe TVSH-në dalëse,
             ndërsa ajo e furnitorit blerjen dhe TVSH-në e zbritshme, në muajin e datës së notës. Teprica e muajit bartet në muajin pasues:
-            nga deklarata e dorëzuar kur është shënuar, përndryshe nga librat; kur kërkohet rimbursim, nuk bartet. CSV-ja ka kolonat e zakonshme të librave; para ngarkimit në EDI
-            krahasoje me shabllonin aktual të ATK-së.
+            nga deklarata e dorëzuar kur është shënuar, përndryshe nga librat; kur kërkohet rimbursim, nuk bartet. CSV-ja ka kolonat e zakonshme të librave; për EDI-në përdorni skedarët e seksionit "Për EDI-në e ATK-së".
           </p>
         </>
       )}

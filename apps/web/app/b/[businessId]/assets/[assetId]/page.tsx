@@ -1,5 +1,6 @@
 'use client';
 
+import { Attachments } from '@/components/attachments';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -186,6 +187,8 @@ export default function AssetPage() {
           </div>
         )}
       </section>
+
+      <Attachments businessId={businessId} entity="asset" entityId={assetId} title="Dokumentet e asetit (fatura, kontrata, garancia)" />
     </div>
   );
 }

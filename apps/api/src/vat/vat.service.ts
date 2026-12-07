@@ -6,6 +6,7 @@ import { DbService, type Tx } from '../db/db.service';
 import { businesses } from '../db/schema';
 import { vatActiveOn } from '../common/vat-status';
 import { CONTROL_ACCOUNTS } from '../invoices/invoice-math';
+import { buildBooks, buildForm, PURCHASE_COLUMNS, SALES_COLUMNS, type EdiLine } from './edi';
 
 export type BookKind = 'sales' | 'purchase';
 
@@ -242,6 +243,87 @@ export class VatService {
     lines.push(['', '', '', '', '', 'Gjithsej', '', '', ...CSV_KEYS.map((k) => n(book.totals[k]))].map(cell).join(';'));
     const name = `${kind === 'sales' ? 'libri-shitjeve' : 'libri-blerjeve'}-${year}-${String(month).padStart(2, '0')}.csv`;
     return { name, body: '﻿' + lines.join('\r\n') + '\r\n' };
+  }
+
+  /**
+   * Librat dhe formulari TV në renditjen e kutive të ATK-së (për ngarkim në EDI). Shifrat vijnë nga të njëjtat
+   * dokumente si librat në ekran; ndryshon vetëm vendosja (p.sh. notat e kreditit kalojnë te libri tjetër).
+   */
+  edi(ctx: BusinessContext, year: number, month: number) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const p = await this.periodTx(tx, ctx, year, month);
+      const lines = await this.ediLines(tx, p.period.from, p.period.to);
+      const books = buildBooks(lines, p.period.to);
+      const refund = p.declaration?.refundRequested ?? false;
+      const form = buildForm(books.sales.totals, books.purchases.totals, p.summary.carriedIn, refund);
+      const warnings = [...books.warnings];
+      // EDI e llogarit TVSH-në nga baza; me rrumbullakim për rresht, totali i librave mund të ndryshojë me disa cent.
+      const ours = new Decimal(p.summary.outputVat).minus(p.summary.inputVat);
+      const theirs = new Decimal(form.boxes['30']).minus(form.boxes['67']);
+      if (!ours.minus(theirs).abs().lte(0.05)) {
+        warnings.push(`TVSH neto sipas formularit (${theirs.toFixed(2)} €) ndryshon nga librat (${ours.toFixed(2)} €). Kontrolloni rreshtat me TVSH të ndryshuar me dorë.`);
+      }
+      return {
+        business: p.business, period: p.period, declaration: p.declaration,
+        sales: { columns: SALES_COLUMNS, ...books.sales },
+        purchases: { columns: PURCHASE_COLUMNS, ...books.purchases },
+        form, warnings,
+      };
+    });
+  }
+
+  private async ediLines(tx: Tx, from: string, to: string): Promise<EdiLine[]> {
+    const r = await tx.execute<EdiLine>(sql`
+      with inv as (
+        select i.id, i.kind, i.number, i.partner_id, i.issue_date as book_date, 1 as sign, 'issued' as event
+          from invoices i
+         where i.status in ('issued', 'cancelled') and not i.opening and i.issue_date between ${from}::date and ${to}::date
+        union all
+        select i.id, i.kind, i.number, i.partner_id, je.date, -1, 'cancelled'
+          from invoices i join journal_entries je on je.id = i.reversal_entry_id
+         where i.status = 'cancelled' and not i.opening and je.date between ${from}::date and ${to}::date
+      ),
+      cn as (
+        select n.id, n.kind, n.number, n.partner_id, n.issue_date as book_date, 1 as sign, 'issued' as event
+          from credit_notes n where n.issue_date between ${from}::date and ${to}::date
+        union all
+        select n.id, n.kind, n.number, n.partner_id, je.date, -1, 'cancelled'
+          from credit_notes n join journal_entries je on je.id = n.reversal_entry_id
+         where n.status = 'cancelled' and je.date between ${from}::date and ${to}::date
+      ),
+      cu as (
+        select c.*, c.date as book_date, 1 as sign, 'issued' as event
+          from customs_declarations c where c.date between ${from}::date and ${to}::date
+        union all
+        select c.*, je.date, -1, 'cancelled'
+          from customs_declarations c join journal_entries je on je.id = c.reversal_entry_id
+         where c.status = 'cancelled' and je.date between ${from}::date and ${to}::date
+      )
+      select case when d.kind = 'sales' then 'sales_invoice' else 'purchase_invoice' end as source, d.id::text as "docId", d.event, d.sign,
+             d.book_date::text as "bookDate", d.number, p.name as "partnerName", p.nui as "partnerNui", p.personal_number as "partnerPersonalNumber",
+             p.vat_number as "partnerVatNumber", p.country as "partnerCountry", l.vat_rate::float8 as rate, l.vat_exempt as exempt,
+             l.vat_deductible as deductible, l.net::text as net, a.code as "accountCode", l.item_id is not null as "hasItem"
+        from inv d join partners p on p.id = d.partner_id join invoice_lines l on l.invoice_id = d.id join accounts a on a.id = l.account_id
+      union all
+      select case when d.kind = 'sales' then 'sales_credit' else 'purchase_credit' end, d.id::text, d.event, d.sign,
+             d.book_date::text, d.number, p.name, p.nui, p.personal_number, p.vat_number, p.country, l.vat_rate::float8, l.vat_exempt,
+             l.vat_deductible, l.net::text, a.code, l.item_id is not null
+        from cn d join partners p on p.id = d.partner_id join credit_note_lines l on l.credit_note_id = d.id join accounts a on a.id = l.account_id
+      union all
+      select 'customs', c.id::text, c.event, c.sign, c.book_date::text, c.number, 'Dogana e Kosovës', null, null, null, 'XK',
+             x.rate, false, c.vat_deductible, x.base::text, a.code, false
+        from cu c join accounts a on a.id = c.cost_account_id
+        cross join lateral (values (18::float8, c.vat_base_18), (8::float8, c.vat_base_8)) x(rate, base)
+       where x.base <> 0
+      union all
+      select 'fiscal', f.date::text, 'issued', 1, f.date::text,
+             'Kuponë fiskalë ' || to_char(f.date, 'DD.MM.YYYY'), 'Konsumatorë finalë', null, null, null, 'XK',
+             case when g->>'tax' in ('18', '8') then (g->>'tax')::float8 else 0 end, g->>'tax' = 'exempt', true,
+             sum(case when f.type = 'sale' then 1 else -1 end * (g->>'net')::numeric)::text, null, false
+        from fiscal_coupons f, jsonb_array_elements(f.tax_groups) g
+       where f.date between ${from}::date and ${to}::date
+       group by f.date, g->>'tax'`);
+    return r.rows.map((x) => ({ ...x, sign: Number(x.sign) as 1 | -1, rate: Number(x.rate) }));
   }
 
   private async book(tx: Tx, kind: BookKind, from: string, to: string): Promise<BookRow[]> {

@@ -1,8 +1,8 @@
-import { Body, ConflictException, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Req, Res, UnauthorizedException } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, HttpCode, Logger, Param, ParseUUIDPipe, Post, Put, Req, Res, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { hash, verify } from '@node-rs/argon2';
 import { eq, sql } from 'drizzle-orm';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { ZodPipe } from '../common/zod.pipe';
@@ -25,8 +25,11 @@ const PasswordSchema = z.object({ password: z.string().min(1, 'Shkruaj fjalëkal
 const DisableSchema = PasswordSchema.extend({ code: z.string().trim().min(6, 'Shkruaj kodin').max(20) });
 const RequireSchema = z.object({ requireTwoFactor: z.boolean() });
 
+type LoginResult = 'success' | 'bad_password' | 'unknown_user' | 'two_factor_required' | 'two_factor_failed' | 'two_factor_success';
+
 @Controller('auth')
 export class AuthController {
+  private readonly log = new Logger('Auth');
   constructor(
     private readonly dbs: DbService,
     private readonly jwt: JwtService,
@@ -54,16 +57,23 @@ export class AuthController {
   @Public()
   @Post('login')
   @HttpCode(200)
-  async login(@Body(new ZodPipe(LoginSchema)) body: z.infer<typeof LoginSchema>, @Res({ passthrough: true }) res: Response) {
+  async login(@Body(new ZodPipe(LoginSchema)) body: z.infer<typeof LoginSchema>, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const [u] = await this.dbs.db
       .select({ id: users.id, passwordHash: users.passwordHash, twoFactor: users.twoFactorEnabledAt })
       .from(users)
       .where(eq(sql`lower(${users.email})`, body.email.toLowerCase()));
     // Verifikojmë edhe kur përdoruesi nuk ekziston, që koha e përgjigjes të mos tregojë asgjë.
     const ok = await verify(u?.passwordHash ?? DUMMY_HASH, body.password).catch(() => false);
-    if (!u || !ok) throw new UnauthorizedException('Email ose fjalëkalim i gabuar');
+    if (!u || !ok) {
+      await this.record(req, body.email, u ? 'bad_password' : 'unknown_user', u?.id);
+      throw new UnauthorizedException('Email ose fjalëkalim i gabuar');
+    }
     // Me verifikim me dy hapa: ende pa sesion, vetëm një token i shkurtër për hapin e dytë.
-    if (u.twoFactor) return { twoFactorRequired: true, challenge: await this.twoFactor.challenge(u.id) };
+    if (u.twoFactor) {
+      await this.record(req, body.email, 'two_factor_required', u.id);
+      return { twoFactorRequired: true, challenge: await this.twoFactor.challenge(u.id) };
+    }
+    await this.record(req, body.email, 'success', u.id);
     return { userId: u.id, ...(await this.startSession(res, u.id)) };
   }
 
@@ -71,9 +81,17 @@ export class AuthController {
   @Public()
   @Post('login/verify')
   @HttpCode(200)
-  async verifyLogin(@Body(new ZodPipe(VerifySchema)) body: z.infer<typeof VerifySchema>, @Res({ passthrough: true }) res: Response) {
+  async verifyLogin(@Body(new ZodPipe(VerifySchema)) body: z.infer<typeof VerifySchema>, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const userId = await this.twoFactor.userFromChallenge(body.challenge);
-    const method = await this.twoFactor.verifyCode(userId, body.code);
+    const [u] = await this.dbs.db.select({ email: users.email }).from(users).where(eq(users.id, userId));
+    let method: Awaited<ReturnType<TwoFactorService['verifyCode']>>;
+    try {
+      method = await this.twoFactor.verifyCode(userId, body.code);
+    } catch (e) {
+      await this.record(req, u?.email ?? '', 'two_factor_failed', userId);
+      throw e;
+    }
+    await this.record(req, u?.email ?? '', 'two_factor_success', userId);
     await this.setSession(res, userId);
     const recoveryCodesLeft = method === 'recovery' ? (await this.twoFactor.status(userId)).recoveryCodesLeft : undefined;
     return { userId, method, recoveryCodesLeft };
@@ -147,6 +165,15 @@ export class AuthController {
       .where(eq(firmMembers.userId, req.userId));
     const { twoFactor, ...rest } = u;
     return { ...rest, twoFactorEnabled: twoFactor, twoFactorSetupRequired: !twoFactor && myFirms.some((f) => f.requireTwoFactor), firms: myFirms };
+  }
+
+  /** Historiku i kyçjeve; një gabim këtu nuk e ndalon kyçjen, por regjistrohet. */
+  private async record(req: Request, email: string, result: LoginResult, userId?: string) {
+    try {
+      await this.dbs.db.execute(sql`select app_record_login(${email.toLowerCase()}, ${result}::login_result, ${req.ip ?? null}, ${req.get('user-agent') ?? null}, ${userId ?? null}::uuid)`);
+    } catch (e) {
+      this.log.error(`Kyçja nuk u regjistrua: ${(e as Error).message}`);
+    }
   }
 
   private setSession(res: Response, userId: string) {

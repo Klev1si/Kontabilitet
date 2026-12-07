@@ -93,6 +93,25 @@ Faqja **TVSH** jep për çdo muaj librin e shitjeve, librin e blerjeve dhe përm
 - Eksport CSV për Excel (`;`, presje dhjetore, UTF-8). Kolonat janë ato të zakonshme të librave dhe duhen krahasuar
   me shabllonin aktual të ATK-së para ngarkimit në EDI.
 
+#### Skedarët për EDI
+
+Te faqja **TVSH**, paneli **Skedarët për EDI** përgatit për muajin librin e shitjes, librin e blerjes dhe formularin TV
+sipas udhëzuesve të ATK-së (kolonat e kutive [10]–[65] me numrin e kutisë në kokë):
+
+- **Libri i shitjes / Libri i blerjes**: një rresht për çdo dokument (faturë, notë krediti, deklaratë doganore) dhe një
+  rresht ditor për kuponët fiskalë. Shkarkohet si Excel ose CSV (`GET /businesses/:id/vat/edi/book?book=sales|purchases&format=xlsx|csv`).
+- **NUI-të e veçanta** sipas ATK-së: `1` shitje me pakicë (kuponët), `2` blerës pa NUI, `3` blerës i huaj, `8` import,
+  `11` blerje nga fermerët (nuk prodhohet automatikisht), `0` libër bosh (një rresht me zero kur s'ka dokumente).
+- **Nota krediti** del me minus në librin tjetër (nota e shitjes ul TVSH-në e shitjes si rregullim te libri i blerjes,
+  sipas udhëzuesit), blerjet e aseteve (llogaritë 16xx) shkojnë te kolonat e investimeve, shitjet 0% te partneri i huaj
+  shkojnë te [11] eksporti i mallrave (artikull ose llogari 41xx) ose te [10a] shërbimet jashtë Kosovës.
+- **Partneri** ka tani shtetin (`XK` i parazgjedhur); pa NUI vendosim `3` për të huajt dhe `2` për të tjerët, me paralajmërim.
+- **Formulari TV** (kutitë 9–72) llogaritet nga librat, me TVSH-në = baza × norma; shifra kontrollohet ndaj përmbledhjes
+  së TVSH-së dhe paralajmëron kur dallon më shumë se 0,05 €. Eksport: `GET /businesses/:id/exports/vat-form`.
+- **Kujdes**: koka e saktë e skedarit që pranon EDI dhe vlerat negative duhen provuar me ngarkim test. Kutitë [10b], [20],
+  [24], [28], [51], [57], [61], [65] (p.sh. ngarkesa e kundërt, borxhet e këqija) nuk plotësohen automatikisht; nëse i keni,
+  shtojini me dorë në EDI. Skedarët e pagave dhe të tatimit në burim mbeten si më parë dhe gjithashtu duhen provuar.
+
 ### Importi (deklaratat doganore)
 
 Fatura e furnitorit të huaj regjistrohet si blerje me TVSH 0%. TVSH paguhet në doganë dhe zbritet në muajin e
@@ -148,6 +167,17 @@ Faqja **Arka** mban arkat dhe mandatet:
 - **Libri i arkës** për periudhë: saldo fillestare, çdo lëvizje (edhe ato nga banka ose gjendja fillestare) me saldo, saldo përfundimtare; printohet.
 - Arkëtari (roli `cashier`) bën mandate dhe sheh faturat, por nuk lëshon e nuk anulon fatura.
 
+#### Turnet e arkës
+
+Skeda **Turnet** te faqja **Arka** hap dhe mbyll turnin e arkëtarit:
+
+- **Hapja**: numërimi fillestar (shuma ose sipas prerjeve 500 € … 0,01 €). Diferenca me saldon e librit shënohet.
+- **Gjatë turnit**: lëvizjet e arkës (mandate, kuponë të pajisjeve që lidhen me këtë arkë, banka) mblidhen sipas burimit.
+- **Mbyllja**: numërimi përfundimtar; e pritura = saldo e llogarisë së arkës në librin kryesor në atë çast. Mungesa
+  regjistrohet Dt 5900 / Kr arka, teprica Dt arka / Kr 4900 (burimi `cash_shift`); mund të shtohet shënim.
+- Një turn i hapur për arkë; turni i mbyllur nuk ndryshohet (`drizzle/0049_priority2_rules.sql`).
+- Raportet X/Z të pajisjes fiskale mbeten te **Fiskalizimi** (raporti ditor); turni është kontroll i brendshëm i parave.
+
 ### Gjendja fillestare
 
 Kur një biznes fillon në Kontabilist (në fillim të vitit ose gjatë vitit, nga një program tjetër), faqja
@@ -197,6 +227,14 @@ Faqja **Raportet** mbledh raportet financiare. Të gjitha lexojnë vetëm regjis
 - **Kartela e partnerit** (si klient ose si furnitor): faturat, anulimet dhe pagesat nga banka e arka, me saldo.
 - **Mosha e borxheve**: faturat e papaguara në një datë sipas ditëve pas afatit (pa skaduar, 1–30, 31–60, 61–90,
   mbi 90), për klientët ose furnitorët. Shuma krahasohet me saldon e 1200/2100 që çdo diferencë të duket.
+- **Rrjedha e parasë** (metoda indirekte) për një periudhë: fitimi, amortizimi, ndryshimet në kapitalin punues
+  (klientët, stoqet, furnitorët, TVSH…), investimet (16xx–19xx) dhe financimi (huatë, kapitali, tërheqjet). Çdo llogari
+  që s'është para (11xx) hyn në një grup, kështu ndryshimi i parasë barazohet gjithmonë me saldot e 11xx; regjistrimi
+  i gjendjes fillestare hyn te paraja fillestare, jo te lëvizjet.
+- **Ndryshimet në kapital** për një vit: kapitali i pronarit, rezervat, fitimi i mbajtur dhe rezultati i vitit, me gjendjen
+  fillestare, rezultatin, tërheqjet/dividendët, mbylljen e vitit dhe të tjerat. Gjendja përfundimtare = kapitali në bilanc.
+- Të dyja shkarkohen në Excel/PDF (`exports/cash-flow`, `exports/equity-changes`). Klasifikimi i llogarive ndjek planin
+  kontabël; kontabilisti duhet ta rishikojë para përdorimit në pasqyrat vjetore.
 
 Rregullat kryesore zbatohen edhe nga baza, jo vetëm nga kodi:
 debi = kredi, regjistrimi i postuar nuk ndryshohet, periudha e mbyllur nuk pranon postime,
@@ -247,6 +285,36 @@ EDI; te TVSH-ja me tepricë mund të zgjidhet *kërkoj rimbursimin* (atëherë t
 - Pagat: kërkohet listëpagesa e postuar; shuma = tatimi + kontributet (punëtori dhe punëdhënësi).
 - Lejet: TVSH dhe tatimi në burim me lejen e postimit të regjistrimeve, pagat me lejen e pagave.
 - Aplikacioni nuk e dërgon deklaratën në EDI (nuk ka API publike); shënimi është evidenca e brendshme.
+
+### Gjurmët e veprimeve dhe kyçjet
+
+- Faqja **Gjurmët e veprimeve** (menyja, leja `audit.read`: kontabilisti kryesor, auditori, zyra) tregon regjistrin e
+  auditimit të biznesit: kush, kur, çfarë veprimi, mbi cilin dokument, me vlerën e vjetër dhe të renë. Filtrat: data,
+  përdoruesi, lloji i dokumentit, veprimi, teksti; faqe nga 10 deri 500 rreshta. Regjistri nuk ndryshohet as fshihet.
+- **Kyçjet**: te **Cilësimet** çdo përdorues sheh kyçjet e veta (koha, IP, shfletuesi, suksesi, fjalëkalim i gabuar,
+  hapi i dytë). Pronari dhe administratori i zyrës shohin kyçjet e anëtarëve të zyrës (edhe vetëm të dështuarat).
+  Kyçjet shkruhen nga baza me funksion të veçantë; API nuk mund t'i ndryshojë (`0049_priority2_rules.sql`).
+
+### Fatura në PDF dhe me email
+
+- Te fatura e shitjes e lëshuar: **Hap PDF** (A4, me "FATURË TATIMORE" kur biznesi ka TVSH, IBAN-in, NUI-të dhe
+  totalet sipas normës; e anuluara ka vulën "ANULUAR") dhe **Dërgo me email** te klienti (adresa e partnerit ose tjetër,
+  me mesazh) me PDF-në bashkëngjitur. Historiku i dërgimeve shfaqet poshtë; dërgimi shkon në regjistrin e auditimit.
+- Përdor të njëjtin `SMTP_URL` si kujtesat; pa të, email-i vetëm regjistrohet ("i regjistruar").
+- **Fiskalizimi i faturave**: sipas UA MF 01/2026 kuponi fiskal është për konsumatorin final (neni 5); furnizimet ndaj
+  bizneseve bëhen me faturë tatimore, dhe biznesi që furnizon vetëm biznese nuk e ka detyrë sistemin fiskal (neni 31.5).
+  Nuk ka ende kërkesë për fiskalizim elektronik të faturave B2B, ndaj aplikacioni nuk e bën; do të shtohet kur ATK ta publikojë.
+
+### Bashkëngjitjet
+
+Faturat (shitje dhe blerje), notat e kreditit, regjistrimet, deklaratat doganore, asetet, mandatet dhe deklaratat e
+dorëzuara (në ndërfaqe tani te fatura, aseti dhe deklarata e dorëzuar; të tjerat përmes API-së) mund të kenë skedarë: skanimi i faturës, kontrata, garancia, konfirmimi i EDI-së.
+
+- Llojet: PDF, PNG, JPG, WebP, Excel, Word, CSV, TXT, XML; deri në 20 MB. Lloji kontrollohet nga përmbajtja, jo nga emri.
+- Leja ndjek dokumentin: kush e sheh dokumentin i sheh skedarët; kush e regjistron mund të shtojë dhe heqë.
+- Heqja është e butë (mbetet në regjistrin e auditimit); skedari fshihet nga disku vetëm kur s'e përdor më asnjë.
+- Ruhen në disk te `ATTACHMENTS_DIR` (parazgjedhur `apps/api/storage/attachments`), sipas biznesit dhe hash-it SHA-256.
+  **Kjo dosje duhet përfshirë në kopjet rezervë** krahas bazës; `pg_dump` nuk i përmban. Nuk ka ende ruajtje në S3.
 
 ### Kopjet rezervë dhe rikthimi
 
@@ -657,6 +725,10 @@ Krijon zyrën "Zyra e Kontabilitetit Demo" me tre biznese dhe veprimtari nga 1 j
 - **Studio Arkitekture Bardhi** (shërbime, TVSH): fatura shërbimesh, qira, licenca, 3 punonjës, banka, tre asete fikse (dy nga gjendja fillestare, një laptop i blerë në mars) me amortizimin mujor.
 - **Berberi Ardi** (individual, pa TVSH): vetëm arkë, me tërheqje të pronarit.
 
+Veçoritë e reja në demo: te Market një faturë e dërguar me email, një turn i mbyllur me mungesë 0,40 € dhe një turn i hapur
+pasdite; te Studio skanimi i faturës së laptopit dhe garancia e asetit si bashkëngjitje, dhe klienti gjerman
+"Architekturbüro Weber GmbH" me faturë shërbimi 0% (kutia [10a] në EDI).
+
 Krijohen edhe përdoruesit e bizneseve (fjalëkalimi `demo-kontabilist`): `pronari@market-dardania.test` (pronari, vetëm lexim), `arka@market-dardania.test` (arkëtarja) dhe `blerta@studio-bardhi.test` (pronarja e studios), plus një ftesë në pritje.
 
 Disa klientë paguajnë me vonesë, ndaj ka borxhe të vonuara dhe kujtesa (vetëm të regjistruara, pa u dërguar). Muajt deri dy muaj më parë mbyllen. Gjithçka kalon përmes API-së, me të njëjtat rregulla si në përdorim. Nëse përdoruesi demo ekziston, skripti ndalon; për një kopje tjetër: `DEMO_EMAIL=demo2@kontabilist.test pnpm db:seed`.
@@ -705,7 +777,10 @@ online por përgjigjja humbi, një gabim nuk ndal të tjerat, koha në të ardhm
 deklaratat (forma juridike dhe auditimi, data e regjistrimit në TVSH për shitjet dhe blerjet, rreshti i pazbritshëm 1400/kosto,
 0% ndaj të liruarave në libra dhe CSV, nota e furnitorit për rreshtin e pazbritshëm, teprica nga librat dhe nga deklarata,
 rimbursimi, ndryshimi pas dorëzimit, teprica nga programi i vjetër, tatimi në burim dhe pagat, rregullat e bazës, lejet,
-çregjistrimi dhe rikthimi në TVSH).
+çregjistrimi dhe rikthimi në TVSH) dhe skedarët për EDI (kodet e NUI-së, notat në librin tjetër, investimet, eksporti
+[11]/[10a], formulari i barazuar me përmbledhjen), gjurmët e veprimeve dhe kyçjet (filtrat, lejet, kyçjet e zyrës),
+PDF-në dhe email-in e faturës, turnet e arkës (mungesa në 5900, teprica në 4900, një turn i hapur), rrjedhën e parasë dhe
+ndryshimet në kapital (barazimi me 11xx dhe me bilancin) dhe bashkëngjitjet (lloji nga përmbajtja, lejet, heqja e butë).
 
 ## Shënime
 

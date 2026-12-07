@@ -43,6 +43,18 @@ export class ExportsController {
     return this.send(res, this.exports.incomeStatement(ctx, q.from, q.to, q.compare === '1'), q.format);
   }
 
+  @Get('cash-flow')
+  @RequirePermission('reports.read')
+  cashFlow(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(Range)) q: z.infer<typeof Range>, @Res() res: Response) {
+    return this.send(res, this.exports.cashFlow(ctx, q.from, q.to), q.format);
+  }
+
+  @Get('equity-changes')
+  @RequirePermission('reports.read')
+  equityChanges(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(Range)) q: z.infer<typeof Range>, @Res() res: Response) {
+    return this.send(res, this.exports.equityChanges(ctx, q.from, q.to), q.format);
+  }
+
   @Get('balance-sheet')
   @RequirePermission('reports.read')
   balanceSheet(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(AtDate)) q: z.infer<typeof AtDate>, @Res() res: Response) {
@@ -76,6 +88,12 @@ export class ExportsController {
   @RequirePermission('reports.read')
   vat(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(Month)) q: z.infer<typeof Month>, @Res() res: Response) {
     return this.send(res, this.exports.vatPeriod(ctx, q.year, q.month), q.format);
+  }
+
+  @Get('vat-form')
+  @RequirePermission('reports.read')
+  vatForm(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(Month)) q: z.infer<typeof Month>, @Res() res: Response) {
+    return this.send(res, this.exports.vatForm(ctx, q.year, q.month), q.format);
   }
 
   @Get('assets')
