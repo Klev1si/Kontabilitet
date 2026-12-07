@@ -14,7 +14,7 @@ const ROUTES: [RegExp, string][] = [
   [/^(journal|opening|periods|accounts)(\/|$)/, 'journal.read'],
   [/^audit(\/|$)/, 'audit.read'],
   [/^documents(\/|$)/, 'documents.upload'],
-  [/^users(\/|$)/, 'admin'],
+  [/^users(\/|$)/, 'members.manage'],
 ];
 
 export function routePermission(rest: string): string | null {

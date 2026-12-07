@@ -948,6 +948,8 @@ const PEOPLE = [
   { biz: 'market', email: 'pronari@market-dardania.test', roleKey: 'client_owner', fullName: 'Besnik Morina', label: 'pronari i Market Dardania (raportet + portali i dokumenteve)' },
   { biz: 'market', email: 'arka@market-dardania.test', roleKey: 'cashier', fullName: 'Drita Berisha', label: 'arkëtarja e Market Dardania' },
   { biz: 'studio', email: 'blerta@studio-bardhi.test', roleKey: 'client_owner', fullName: 'Blerta Bardhi', label: 'pronarja e Studio Bardhi (raportet + portali i dokumenteve)' },
+  { biz: 'market', email: 'kryesori@zyra-demo.test', roleKey: 'chief_accountant', fullName: 'Liridona Hoxha', label: 'kontabilistja kryesore e Market Dardania (edhe përdoruesit)' },
+  { biz: 'market', email: 'kontabilisti@zyra-demo.test', roleKey: 'accountant', fullName: 'Arben Kastrati', label: 'kontabilisti i Market Dardania (puna e përditshme)' },
 ] as const;
 
 async function people(api: Api, base: string, biz: { market: Biz; studio: Biz }) {
@@ -968,6 +970,8 @@ async function people(api: Api, base: string, biz: { market: Biz; studio: Biz })
   }
   // Një ftesë që pret ende përgjigje
   await api.post(biz.studio.p('/invitations'), { email: 'auditori@revizioni-demo.test', roleKey: 'auditor' });
+  // Kontabilistja kryesore fton vetë llogaritësin e pagave (pret ende përgjigje)
+  await out['kryesori@zyra-demo.test'].post(biz.market.p('/invitations'), { email: 'pagat@market-dardania.test', roleKey: 'payroll' });
   return out;
 }
 
@@ -1048,7 +1052,7 @@ async function main() {
     const k = await bakery(api, firmId);
     console.log(`  ✓ ${k.b.name}: normat e bukës dhe kroasantëve, ${k.runs} prodhime dhe receta e sanduiçit`);
     const users = await people(api, base, { market: m.b, studio: s.b });
-    console.log(`  ✓ ${PEOPLE.length} përdorues të bizneseve dhe 1 ftesë në pritje`);
+    console.log(`  ✓ ${PEOPLE.length} përdorues të bizneseve dhe 2 ftesa në pritje (njëra nga kontabilistja kryesore)`);
     const n = await portal(api, users['pronari@market-dardania.test'], m.b);
     console.log(`  ✓ Portali: ${n} kërkesa për dokumente dhe 4 dokumente të ngarkuara nga pronari i Market Dardania`);
     console.log(`  ✓ Kalendari: ${await calendarDemo(api, m.b)} afate të veta te Market Dardania`);

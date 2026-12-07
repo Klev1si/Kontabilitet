@@ -827,7 +827,7 @@ Kthimi te furnitori në Market është dokument KF me rabat ekstra 3%, i dërgua
 pasdite; te Studio skanimi i faturës së laptopit dhe garancia e asetit si bashkëngjitje, dhe klienti gjerman
 "Architekturbüro Weber GmbH" me faturë shërbimi 0% (kutia [10a] në EDI).
 
-Krijohen edhe përdoruesit e bizneseve (fjalëkalimi `demo-kontabilist`): `pronari@market-dardania.test` (pronari: raportet dhe portali i dokumenteve), `arka@market-dardania.test` (arkëtarja) dhe `blerta@studio-bardhi.test` (pronarja e studios), plus një ftesë në pritje. Te Market Dardania zyra ka kërkuar dokumentet e muajit të kaluar: pronari ka ngarkuar ekstraktin (i përpunuar), një faturë të regjistruar si blerje HP-77, një foto të refuzuar dhe një faturë të re që pret.
+Krijohen edhe përdoruesit e bizneseve (fjalëkalimi `demo-kontabilist`): `pronari@market-dardania.test` (pronari: raportet dhe portali i dokumenteve), `arka@market-dardania.test` (arkëtarja), `blerta@studio-bardhi.test` (pronarja e studios), `kryesori@zyra-demo.test` (kontabilistja kryesore e Market Dardania: menaxhon edhe përdoruesit, jo qasjen e vet) dhe `kontabilisti@zyra-demo.test` (kontabilisti i Market Dardania), plus dy ftesa në pritje (njëra e dërguar nga kontabilistja kryesore). Te Market Dardania zyra ka kërkuar dokumentet e muajit të kaluar: pronari ka ngarkuar ekstraktin (i përpunuar), një faturë të regjistruar si blerje HP-77, një foto të refuzuar dhe një faturë të re që pret.
 
 Disa klientë paguajnë me vonesë, ndaj ka borxhe të vonuara dhe kujtesa (vetëm të regjistruara, pa u dërguar). Muajt deri dy muaj më parë mbyllen. Gjithçka kalon përmes API-së, me të njëjtat rregulla si në përdorim. Nëse përdoruesi demo ekziston, skripti ndalon; për një kopje tjetër: `DEMO_EMAIL=demo2@kontabilist.test pnpm db:seed`.
 
