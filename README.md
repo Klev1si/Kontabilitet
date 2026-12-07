@@ -355,9 +355,19 @@ pnpm db:restore backups/kontabilist-20261207-020000.dump kontabilist_prova
   `REMINDERS_ENABLED=true` për dërgimin automatik çdo ditë pas orës `REMINDERS_HOUR` (8, koha e Kosovës).
   Pa `SMTP_URL` email-et vetëm regjistrohen dhe shihen te *Email-et e dërguara*.
 
+### Portali i klientit (Dokumentet)
+
+Biznesi ngarkon faturat, ekstraktet dhe dokumentet e tjera; zyra i regjistron ose i refuzon me arsye. Faqja **Dokumentet** është e para në menynë e biznesit.
+
+- **Klienti** (roli "pronari i biznesit", leja `documents.upload`): ngarkon PDF, foto (edhe me kamerën e telefonit), Excel ose XML deri në 20 MB, me llojin, muajin dhe një shënim. Sheh kërkesat e zyrës me afatin, statusin e çdo dokumenti (e re / e përpunuar / e refuzuar me arsye) dhe faturën ku u regjistrua. Dokumentin e ri mund ta tërheqë. Sheh raportet, faturat dhe borxhet, por jo regjistrimet kontabël.
+- **Kërkesat e zyrës** (leja `documents.manage`): "Krijo kërkesat e muajit" krijon me një klik ekstraktin e çdo llogarie bankare, faturat e blerjes dhe ndryshimet në paga (kur ka punonjës), me afat më 5 të muajit pasues; mund të shtohet edhe një kërkesë e lirë (p.sh. kontrata e qirasë). Klienti njoftohet me email me lidhjen te faqja. Ngarkimi për një kërkesë e shënon të plotësuar; zyra e shënon edhe me dorë ("Shëno të marrë"), e anulon ose e rihap.
+- **Përpunimi**: "Regjistro si faturë blerjeje" hap formën e faturës me dokumentin pranë (PDF ose foto); pas ruajtjes dokumenti shënohet i përpunuar dhe skedari i bashkëngjitet faturës pa u ngarkuar sërish. Për të tjerat: "Shëno të përpunuar" me shënim, ose "Refuzo" me arsye që e sheh klienti. Kur refuzohet ose tërhiqet dokumenti i vetëm i një kërkese, kërkesa rihapet.
+- **Paneli**: zyra sheh "Dokumente të reja nga klienti" dhe kërkesat me afat të kaluar; klienti sheh "Dokumente që kërkon zyra e kontabilitetit".
+- **Baza**: dokumentet dhe kërkesat nuk fshihen; skedari, ngarkuesi dhe data nuk ndryshohen; statusi kalon vetëm nga "e re", refuzimi kërkon arsye dhe tërheqjen e bën vetëm ngarkuesi; dokumenti lidhet vetëm me një faturë/aset të të njëjtit biznes (`drizzle/0053_client_portal_rules.sql`). Çdo veprim shkon te Gjurmët e veprimeve.
+
 ### Përdoruesit e biznesit
 
-Te **Përdoruesit** (menyja e biznesit, vetëm për pronarin/administratorin e zyrës) ftohet dikush me email dhe rol: pronari i biznesit (vetëm lexim), arkëtari, kontabilisti, kontabilisti kryesor, llogaritësi i pagave ose auditori.
+Te **Përdoruesit** (menyja e biznesit, vetëm për pronarin/administratorin e zyrës) ftohet dikush me email dhe rol: pronari i biznesit (sheh raportet, faturat dhe borxhet, ngarkon dokumente; nuk sheh regjistrimet kontabël dhe nuk regjistron), arkëtari, kontabilisti, kontabilisti kryesor, llogaritësi i pagave ose auditori.
 
 - I ftuari merr një lidhje që vlen 7 ditë dhe përdoret një herë. Pa llogari, krijon fjalëkalimin; me llogari, kyçet. Ftesën e pranon vetëm llogaria me email-in e ftesës.
 - Pa `SMTP_URL` email-i nuk dërgohet, por lidhja shfaqet te zyra për ta dërguar vetë (butoni "Kopjo").
@@ -740,7 +750,7 @@ Kthimi te furnitori në Market është dokument KF me rabat ekstra 3%, i dërgua
 pasdite; te Studio skanimi i faturës së laptopit dhe garancia e asetit si bashkëngjitje, dhe klienti gjerman
 "Architekturbüro Weber GmbH" me faturë shërbimi 0% (kutia [10a] në EDI).
 
-Krijohen edhe përdoruesit e bizneseve (fjalëkalimi `demo-kontabilist`): `pronari@market-dardania.test` (pronari, vetëm lexim), `arka@market-dardania.test` (arkëtarja) dhe `blerta@studio-bardhi.test` (pronarja e studios), plus një ftesë në pritje.
+Krijohen edhe përdoruesit e bizneseve (fjalëkalimi `demo-kontabilist`): `pronari@market-dardania.test` (pronari: raportet dhe portali i dokumenteve), `arka@market-dardania.test` (arkëtarja) dhe `blerta@studio-bardhi.test` (pronarja e studios), plus një ftesë në pritje. Te Market Dardania zyra ka kërkuar dokumentet e muajit të kaluar: pronari ka ngarkuar ekstraktin (i përpunuar), një faturë të regjistruar si blerje HP-77, një foto të refuzuar dhe një faturë të re që pret.
 
 Disa klientë paguajnë me vonesë, ndaj ka borxhe të vonuara dhe kujtesa (vetëm të regjistruara, pa u dërguar). Muajt deri dy muaj më parë mbyllen. Gjithçka kalon përmes API-së, me të njëjtat rregulla si në përdorim. Nëse përdoruesi demo ekziston, skripti ndalon; për një kopje tjetër: `DEMO_EMAIL=demo2@kontabilist.test pnpm db:seed`.
 
@@ -792,7 +802,9 @@ rimbursimi, ndryshimi pas dorëzimit, teprica nga programi i vjetër, tatimi në
 [11]/[10a], formulari i barazuar me përmbledhjen), gjurmët e veprimeve dhe kyçjet (filtrat, lejet, kyçjet e zyrës),
 PDF-në dhe email-in e faturës, turnet e arkës (mungesa në 5900, teprica në 4900, një turn i hapur), rrjedhën e parasë dhe
 ndryshimet në kapital (barazimi me 11xx dhe me bilancin) dhe bashkëngjitjet (lloji nga përmbajtja, lejet, heqja e butë) dhe dokumentin e kthimit
-te furnitori (numri KF dhe numri opsional i furnitorit, rabati ekstra me shifrat e një dokumenti të vërtetë, PDF, email, rregullat e bazës).
+te furnitori (numri KF dhe numri opsional i furnitorit, rabati ekstra me shifrat e një dokumenti të vërtetë, PDF, email, rregullat e bazës)
+dhe portalin e klientit (kërkesat e muajit, ngarkimi dhe dyfishimet, regjistrimi si faturë me bashkëngjitje, refuzimi dhe tërheqja,
+rihapja e kërkesës, pronari pa qasje në regjistrimet kontabël, ndarja mes bizneseve, rregullat e bazës).
 
 ## Shënime
 

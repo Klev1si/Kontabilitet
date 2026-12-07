@@ -889,7 +889,7 @@ export const reminderSettings = pgTable('reminder_settings', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [check('reminder_settings_steps_ck', sql`cardinality(${t.steps}) between 1 and 6 and 0 < all(${t.steps}) and 366 > all(${t.steps})`)]);
 
-export const emailKind = pgEnum('email_kind', ['invoice_reminder', 'deadline_digest', 'invoice', 'credit_note']);
+export const emailKind = pgEnum('email_kind', ['invoice_reminder', 'deadline_digest', 'invoice', 'credit_note', 'document_request']);
 /** logged: pa SMTP (zhvillim), mesazhi vetëm u regjistrua */
 export const emailStatus = pgEnum('email_status', ['pending', 'sent', 'logged', 'failed']);
 
@@ -1362,4 +1362,72 @@ export const attachments = pgTable('attachments', {
   check('attachments_size_ck', sql`${t.size} > 0 and ${t.size} <= 20971520`),
   check('attachments_sha_ck', sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
   check('attachments_deleted_ck', sql`(${t.deletedAt} is null) = (${t.deletedBy} is null)`),
+]);
+
+// ---------- Portali i klientit ----------
+
+export const clientDocumentKind = pgEnum('client_document_kind', ['purchase_invoice', 'sales_invoice', 'bank_statement', 'payroll', 'contract', 'other']);
+export const clientDocumentStatus = pgEnum('client_document_status', ['new', 'processed', 'rejected', 'withdrawn']);
+export const documentRequestStatus = pgEnum('document_request_status', ['open', 'fulfilled', 'cancelled']);
+
+/**
+ * Kërkesa e kontabilistit për një dokument nga klienti (p.sh. "Ekstrakti bankar i nëntorit"), me afat.
+ * Plotësohet kur klienti ngarkon një dokument për të (ose kur kontabilisti e shënon të marrë); rihapet kur dokumenti refuzohet.
+ */
+export const documentRequests = pgTable('document_requests', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  kind: clientDocumentKind('kind').notNull(),
+  /** Muaji që mbulon dokumenti (dita e parë e muajit); null kur s'lidhet me muaj */
+  period: date('period'),
+  dueDate: date('due_date'),
+  note: text('note'),
+  status: documentRequestStatus('status').notNull().default('open'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+  fulfilledAt: timestamp('fulfilled_at', { withTimezone: true }),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+}, (t) => [
+  index('document_requests_business_idx').on(t.businessId, t.status, t.dueDate),
+  check('document_requests_title_ck', sql`length(btrim(${t.title})) between 3 and 200`),
+  check('document_requests_period_ck', sql`${t.period} is null or extract(day from ${t.period}) = 1`),
+]);
+
+/**
+ * Dokumenti që klienti (ose zyra për të) ngarkon në portal: skanimi i faturës, ekstrakti, kontrata. Skedari ruhet si
+ * bashkëngjitjet (disk, sipas SHA-256). Kontabilisti e përpunon (p.sh. regjistron faturën dhe skedari i bashkëngjitet asaj)
+ * ose e refuzon me arsye; klienti e tërheq sa është i ri. Nuk fshihet.
+ */
+export const clientDocuments = pgTable('client_documents', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  kind: clientDocumentKind('kind').notNull(),
+  period: date('period'),
+  note: text('note'),
+  requestId: uuid('request_id').references(() => documentRequests.id),
+  fileName: text('file_name').notNull(),
+  mimeType: text('mime_type').notNull(),
+  size: integer('size').notNull(),
+  sha256: text('sha256').notNull(),
+  storageKey: text('storage_key').notNull(),
+  status: clientDocumentStatus('status').notNull().default('new'),
+  uploadedBy: uuid('uploaded_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+  processedBy: uuid('processed_by').references(() => users.id),
+  processedAt: timestamp('processed_at', { withTimezone: true }),
+  /** Shënimi i kontabilistit; arsyeja kur refuzohet */
+  response: text('response'),
+  /** Dokumenti në aplikacion që u krijua prej tij (p.sh. fatura e blerjes) dhe bashkëngjitja e skedarit atje */
+  linkedEntity: attachmentEntity('linked_entity'),
+  linkedEntityId: uuid('linked_entity_id'),
+  attachmentId: uuid('attachment_id').references(() => attachments.id),
+}, (t) => [
+  index('client_documents_business_idx').on(t.businessId, t.status, t.createdAt),
+  index('client_documents_request_idx').on(t.requestId),
+  index('client_documents_storage_idx').on(t.storageKey),
+  check('client_documents_size_ck', sql`${t.size} > 0 and ${t.size} <= 20971520`),
+  check('client_documents_sha_ck', sql`${t.sha256} ~ '^[0-9a-f]{64}$'`),
+  check('client_documents_period_ck', sql`${t.period} is null or extract(day from ${t.period}) = 1`),
+  check('client_documents_link_ck', sql`(${t.linkedEntity} is null) = (${t.linkedEntityId} is null)`),
 ]);

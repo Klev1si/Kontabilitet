@@ -14,12 +14,13 @@ const ENTITY: Record<string, string> = {
   bank_account: 'Llogari bankare', bank_statement: 'Ekstrakt bankar', bank_transaction: 'Transaksion bankar', business: 'Biznesi', customs_declaration: 'Deklaratë doganore',
   partner: 'Partner', payroll_run: 'Listëpagesë', employee: 'Punonjës', fixed_asset: 'Aset fiks', asset: 'Aset fiks', declaration: 'Deklaratë', tax_declaration: 'Deklaratë',
   fiscal_coupon: 'Kupon fiskal', fiscal_device: 'Pajisje fiskale', item: 'Artikull', stock_document: 'Dokument magazine', fiscal_period: 'Periudhë', member: 'Përdorues', invitation: 'Ftesë',
-  reminder_settings: 'Kujtesat', account: 'Llogari',
+  reminder_settings: 'Kujtesat', account: 'Llogari', client_document: 'Dokument i klientit', document_request: 'Kërkesë për dokument',
 };
 const ACTION: Record<string, string> = {
   create: 'krijoi', create_draft: 'krijoi draftin', update_draft: 'ndryshoi draftin', delete_draft: 'fshiu draftin', issue: 'lëshoi', cancel: 'anuloi', post: 'postoi',
   reverse: 'stornoi', update: 'ndryshoi', delete: 'fshiu', email: 'dërgoi me email', attach: 'bashkëngjiti skedar', detach: 'fshiu bashkëngjitjen', open: 'hapi', close: 'mbylli',
   file: 'shënoi dorëzimin', create_posted: 'krijoi dhe postoi', import: 'importoi', match: 'përputhi', accept: 'pranoi',
+  upload: 'ngarkoi', process: 'përpunoi', reject: 'refuzoi', withdraw: 'tërhoqi', fulfill: 'shënoi të plotësuar', reopen: 'rihapi',
 };
 const LINK: Record<string, (b: string, id: string) => string> = {
   invoice: (b, id) => `/b/${b}/invoices/${id}`, credit_note: (b, id) => `/b/${b}/credit-notes/${id}`, cash_document: (b, id) => `/b/${b}/cash/${id}`,

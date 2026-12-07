@@ -365,6 +365,20 @@
       "when": 1796644000686,
       "tag": "0051_returns_doc_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796657943468,
+      "tag": "0052_client_portal",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796657944197,
+      "tag": "0053_client_portal_rules",
+      "breakpoints": true
     }
   ]
 }

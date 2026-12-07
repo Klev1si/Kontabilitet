@@ -265,7 +265,10 @@ export class DashboardService {
              (select count(*) from journal_entries e where e.status = 'posted' and e.date between ${periodBounds(prev.year, prev.month).from}::date and ${periodBounds(prev.year, prev.month).to}::date)::int as "prevPosted",
              (select count(*) from fiscal_periods where year = ${prev.year} and month = ${prev.month} and status = 'closed')::int as "prevClosed",
              (select count(*) from journal_entries e where e.status = 'posted' and extract(year from e.date) = ${y - 1})::int as "lastYearPosted",
-             (select count(*) from fiscal_years where year = ${y - 1})::int as "lastYearClosed"`)).rows;
+             (select count(*) from fiscal_years where year = ${y - 1})::int as "lastYearClosed",
+             (select count(*) from client_documents where status = 'new')::int as "newDocuments",
+             (select count(*) from document_requests where status = 'open')::int as "openRequests",
+             (select count(*) from document_requests where status = 'open' and due_date < ${date}::date)::int as "overdueRequests"`)).rows;
     const t: Task[] = [];
     const add = (ok: boolean, key: string, count: number, label: string, href: string, tone: Task['tone'] = 'info') => {
       if (ok && count > 0) t.push({ key, label, count, href, tone });
@@ -273,6 +276,11 @@ export class DashboardService {
     add(can('fiscal.read'), 'couponsRejected', c.couponsRejected, 'Kuponë fiskalë të refuzuar nga ATK', 'fiscal?tab=coupons', 'warn');
     add(can('fiscal.read'), 'outagesOpen', c.outagesOpen, 'Arka fiskale jashtë funksionit: shitjet në bllokun rezervë', 'fiscal/backup', 'warn');
     add(can('fiscal.read'), 'couponsPending', c.couponsPending, 'Kuponë fiskalë që presin dërgimin te ATK', 'fiscal?tab=coupons', 'warn');
+    const manages = can('documents.manage');
+    add(manages, 'newDocuments', c.newDocuments, 'Dokumente të reja nga klienti', 'documents', 'warn');
+    add(manages, 'overdueRequests', c.overdueRequests, 'Dokumente të kërkuara me afat të kaluar', 'documents?tab=requests', 'warn');
+    add(!manages && can('documents.upload'), 'openRequests', c.openRequests, 'Dokumente që kërkon zyra e kontabilitetit', 'documents',
+      c.overdueRequests > 0 ? 'warn' : 'info');
     add(can('bank.read'), 'unmatched', c.unmatched, 'Lëvizje bankare pa përputhje', 'bank', 'warn');
     add(can('invoices.read'), 'salesDrafts', c.salesDrafts, 'Fatura shitjeje në draft', 'sales');
     add(can('invoices.read'), 'purchaseDrafts', c.purchaseDrafts, 'Fatura blerjeje në draft', 'purchases');

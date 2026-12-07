@@ -92,9 +92,10 @@ class Api {
   get = (p: string) => this.req('GET', p);
   post = (p: string, b: unknown = {}) => this.req('POST', p, b);
   /** Ngarkimi i një skedari (multipart, fusha "file") */
-  async upload(path: string, fileName: string, body: Buffer, type: string): Promise<J> {
+  async upload(path: string, fileName: string, body: Buffer, type: string, fields: Record<string, string> = {}): Promise<J> {
     const fd = new FormData();
     fd.append('file', new Blob([new Uint8Array(body)], { type }), fileName);
+    for (const [k, v] of Object.entries(fields)) fd.append(k, v);
     const res = await fetch(this.base + path, { method: 'POST', headers: this.cookie ? { Cookie: this.cookie } : {}, body: fd });
     const data = (await res.json()) as J;
     if (!res.ok) throw new Error(`POST ${path} → ${res.status}: ${data?.message}`);
@@ -779,12 +780,13 @@ async function barber(api: Api, firmId: string) {
 // ---------- Përdoruesit e bizneseve (me ftesë, si në përdorim të vërtetë) ----------
 
 const PEOPLE = [
-  { biz: 'market', email: 'pronari@market-dardania.test', roleKey: 'client_owner', fullName: 'Besnik Morina', label: 'pronari i Market Dardania (vetëm lexim)' },
+  { biz: 'market', email: 'pronari@market-dardania.test', roleKey: 'client_owner', fullName: 'Besnik Morina', label: 'pronari i Market Dardania (raportet + portali i dokumenteve)' },
   { biz: 'market', email: 'arka@market-dardania.test', roleKey: 'cashier', fullName: 'Drita Berisha', label: 'arkëtarja e Market Dardania' },
-  { biz: 'studio', email: 'blerta@studio-bardhi.test', roleKey: 'client_owner', fullName: 'Blerta Bardhi', label: 'pronarja e Studio Bardhi (vetëm lexim)' },
+  { biz: 'studio', email: 'blerta@studio-bardhi.test', roleKey: 'client_owner', fullName: 'Blerta Bardhi', label: 'pronarja e Studio Bardhi (raportet + portali i dokumenteve)' },
 ] as const;
 
 async function people(api: Api, base: string, biz: { market: Biz; studio: Biz }) {
+  const out: Record<string, Api> = {};
   for (const p of PEOPLE) {
     const inv = await api.post(biz[p.biz].p('/invitations'), { email: p.email, roleKey: p.roleKey });
     const token = String(inv.link).split('/invite/')[1];
@@ -797,9 +799,47 @@ async function people(api: Api, base: string, biz: { market: Biz; studio: Biz })
     } else {
       await user.post(`/invitations/${token}/register`, { fullName: p.fullName, password: PASSWORD });
     }
+    out[p.email] = user;
   }
   // Një ftesë që pret ende përgjigje
   await api.post(biz.studio.p('/invitations'), { email: 'auditori@revizioni-demo.test', roleKey: 'auditor' });
+  return out;
+}
+
+// ---------- Portali i klientit ----------
+
+/**
+ * Zyra kërkon dokumentet e muajit të kaluar nga Market Dardania; pronari i ngarkon nga portali.
+ * Një faturë regjistrohet si blerje (skedari i bashkëngjitet), ekstrakti shënohet i përpunuar, një foto refuzohet, një pret.
+ */
+async function portal(api: Api, owner: Api, b: Biz) {
+  const prev = CUR_MONTH === 1 ? `${Y - 1}-12` : `${Y}-${pad(CUR_MONTH - 1)}`;
+  const reqs: J[] = await api.post(b.p('/document-requests/monthly'), { period: prev });
+  const bankReq = reqs.find((r) => r.kind === 'bank_statement');
+  const buyReq = reqs.find((r) => r.kind === 'purchase_invoice');
+  await api.post(b.p('/document-requests'), {
+    title: 'Kontrata e re e qirasë për depon', kind: 'contract', dueDate: addDays(TODAY, 7), note: 'Na duhet për shpenzimin mujor të qirasë dhe tatimin në burim.',
+  });
+
+  const stmt = await owner.upload(b.p('/client-documents'), `Ekstrakti-${prev}.pdf`,
+    await demoPdf('Banka kryesore · Ekstrakti i llogarisë', [`Periudha: ${prev}`, 'IBAN XK05 1212 0123 4567 8906', 'Lëvizjet e muajit sipas listës bashkëngjitur']), 'application/pdf', { requestId: bankReq.id });
+  const partners: J[] = await api.get(b.p('/partners'));
+  const clean = partners.find((p) => p.name === 'Higjiena Plus Sh.p.k.').id;
+  const d = `${prev}-24`;
+  const scan = await owner.upload(b.p('/client-documents'), `HP-${prev.replace('-', '')}-77.pdf`,
+    await demoPdf('Higjiena Plus Sh.p.k. · Fatura HP-77', [`Data: ${d}`, 'Detergjent dyshemeje 5 L × 12 = 54,00 €', 'TVSH 18%: 9,72 € · Gjithsej: 63,72 €']),
+    'application/pdf', { requestId: buyReq.id, note: 'E paguar me kesh nga arka.' });
+  const blurry = await owner.upload(b.p('/client-documents'), 'IMG_20-fatura-karburanti.pdf',
+    await demoPdf('(foto e paqartë)', ['… · KARBURANT · …', 'shuma nuk lexohet']), 'application/pdf', { requestId: buyReq.id });
+  await owner.upload(b.p('/client-documents'), 'Fatura-Pije-Freskuese-PF-2311.pdf',
+    await demoPdf('Pije Freskuese Sh.p.k. · Fatura PF-2311', [`Data: ${TODAY}`, 'Ujë mineral 0,5 L × 240 = 72,00 €', 'TVSH 18%: 12,96 € · Gjithsej: 84,96 €']),
+    'application/pdf', { kind: 'purchase_invoice', period: TODAY.slice(0, 7), note: 'Fatura e sotme e furnizimit me ujë.' });
+
+  const inv = await b.invoice({ kind: 'purchase', partnerId: clean, number: 'HP-77', issueDate: d, dueDate: d, lines: [{ description: 'Detergjent dyshemeje 5 L', accountId: b.acc['5900'], quantity: 12, unitPrice: 4.5, vatRate: 18 }] });
+  await api.post(b.p(`/client-documents/${scan.id}/process`), { entity: 'invoice', entityId: inv.id });
+  await api.post(b.p(`/client-documents/${stmt.id}/process`), { note: 'Lëvizjet u importuan te banka.' });
+  await api.post(b.p(`/client-documents/${blurry.id}/reject`), { reason: 'Fotoja është e paqartë dhe shuma nuk lexohet. Ju lutem bëni foto nga afër ose ngarkoni PDF-në.' });
+  return reqs.length + 1;
 }
 
 // ---------- Nisja ----------
@@ -828,8 +868,10 @@ async function main() {
     console.log(`  ✓ ${s.b.name}: ${s.b.stats.sales} fatura shitjeje, ${s.b.stats.purchases} blerjeje, ${s.b.stats.bankTx} lëvizje bankare`);
     const r = await barber(api, firmId);
     console.log(`  ✓ ${r.b.name}: ${r.b.stats.sales} fatura shitjeje, ${r.b.stats.purchases} blerjeje, ${r.b.stats.cashDocs} mandate arke`);
-    await people(api, base, { market: m.b, studio: s.b });
+    const users = await people(api, base, { market: m.b, studio: s.b });
     console.log(`  ✓ ${PEOPLE.length} përdorues të bizneseve dhe 1 ftesë në pritje`);
+    const n = await portal(api, users['pronari@market-dardania.test'], m.b);
+    console.log(`  ✓ Portali: ${n} kërkesa për dokumente dhe 4 dokumente të ngarkuara nga pronari i Market Dardania`);
     console.log(`\nGati për ${Math.round((Date.now() - t0) / 1000)} s. Hyr në http://localhost:3000 (fjalëkalimi për të gjithë: ${PASSWORD}):`);
     console.log(`  ${EMAIL.padEnd(32)} zyra e kontabilitetit (të gjitha bizneset)`);
     for (const p of PEOPLE) console.log(`  ${p.email.padEnd(32)} ${p.label}`);

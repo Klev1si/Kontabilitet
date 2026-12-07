@@ -5,14 +5,14 @@ import type { BusinessContext } from '../businesses/business-access';
 import type { Permission } from '../common/permissions';
 import { PERMISSION_LABELS } from '../common/permissions';
 import { DbService } from '../db/db.service';
-import { attachments, users } from '../db/schema';
+import { attachments, clientDocuments, users } from '../db/schema';
 import { AttachmentStorage } from './storage';
 
 export const ATTACHMENT_ENTITIES = ['invoice', 'asset', 'declaration', 'cash_document', 'journal_entry', 'customs', 'credit_note'] as const;
 export type AttachmentEntity = (typeof ATTACHMENT_ENTITIES)[number];
 
 /** Leja për të parë dhe për të shtuar/fshirë bashkëngjitjet e çdo lloji dokumenti. */
-const ACCESS: Record<AttachmentEntity, { read: Permission; write: Permission }> = {
+export const ATTACHMENT_ACCESS: Record<AttachmentEntity, { read: Permission; write: Permission }> = {
   invoice: { read: 'invoices.read', write: 'invoices.create' },
   credit_note: { read: 'invoices.read', write: 'invoices.issue' },
   customs: { read: 'invoices.read', write: 'invoices.issue' },
@@ -41,6 +41,18 @@ const TYPES: { ext: string[]; mime: string; magic?: (b: Buffer) => boolean }[] =
 
 export type UploadedFile = { originalname: string; mimetype: string; size: number; buffer: Buffer };
 
+/** Kontrolli i skedarit para ruajtjes: madhësia, lloji sipas prapashtesës dhe shenjave të para; kthen emrin e pastruar dhe SHA-256. */
+export function checkUpload(file: UploadedFile | undefined): { name: string; mime: string; sha256: string; file: UploadedFile } {
+  if (!file || !file.size) throw new BadRequestException('Zgjidh një skedar');
+  if (file.size > MAX_ATTACHMENT_BYTES) throw new BadRequestException('Skedari është më i madh se 20 MB');
+  const name = file.originalname.normalize('NFC').replace(/[\\/\x00-\x1f]/g, '_').slice(-200) || 'skedar';
+  const ext = name.includes('.') ? name.split('.').pop()!.toLowerCase() : '';
+  const type = TYPES.find((t) => t.ext.includes(ext));
+  if (!type) throw new BadRequestException('Lloj skedari i palejuar: PDF, imazh (PNG, JPG, WEBP), Excel, Word, CSV, TXT ose XML');
+  if (type.magic && !type.magic(file.buffer)) throw new BadRequestException('Përmbajtja e skedarit nuk përputhet me llojin e tij');
+  return { name, mime: type.mime, sha256: createHash('sha256').update(file.buffer).digest('hex'), file };
+}
+
 @Injectable()
 export class AttachmentsService {
   private readonly log = new Logger('Attachments');
@@ -50,7 +62,7 @@ export class AttachmentsService {
   ) {}
 
   private check(ctx: BusinessContext, entity: AttachmentEntity, kind: 'read' | 'write') {
-    const p = ACCESS[entity][kind];
+    const p = ATTACHMENT_ACCESS[entity][kind];
     if (!ctx.permissions.includes(p)) throw new ForbiddenException(`Roli juaj nuk lejon ${PERMISSION_LABELS[p]}`);
   }
 
@@ -68,14 +80,9 @@ export class AttachmentsService {
 
   async upload(ctx: BusinessContext, entity: AttachmentEntity, entityId: string, file: UploadedFile | undefined) {
     this.check(ctx, entity, 'write');
-    if (!file || !file.size) throw new BadRequestException('Zgjidh një skedar');
-    if (file.size > MAX_ATTACHMENT_BYTES) throw new BadRequestException('Skedari është më i madh se 20 MB');
-    const name = file.originalname.normalize('NFC').replace(/[\\/\x00-\x1f]/g, '_').slice(-200) || 'skedar';
-    const ext = name.includes('.') ? name.split('.').pop()!.toLowerCase() : '';
-    const type = TYPES.find((t) => t.ext.includes(ext));
-    if (!type) throw new BadRequestException('Lloj skedari i palejuar: PDF, imazh (PNG, JPG, WEBP), Excel, Word, CSV, TXT ose XML');
-    if (type.magic && !type.magic(file.buffer)) throw new BadRequestException('Përmbajtja e skedarit nuk përputhet me llojin e tij');
-    const sha256 = createHash('sha256').update(file.buffer).digest('hex');
+    if (!file) throw new BadRequestException('Zgjidh një skedar');
+    const { name, mime, sha256 } = checkUpload(file);
+    const type = { mime };
     const key = this.storage.key(ctx.businessId, sha256);
     await this.storage.put(key, file.buffer);
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
@@ -109,7 +116,9 @@ export class AttachmentsService {
       await tx.execute(sql`insert into audit_log (business_id, user_id, action, entity, entity_id, data)
         values (${ctx.businessId}, ${ctx.userId}, 'detach', ${a.entity}, ${a.entityId}, ${JSON.stringify({ attachmentId: id, fileName: a.fileName, sha256: a.sha256 })}::jsonb)`);
       const [o] = await tx.select({ id: attachments.id }).from(attachments).where(and(eq(attachments.storageKey, a.storageKey), isNull(attachments.deletedAt))).limit(1);
-      return !!o;
+      // Edhe dokumenti i ngarkuar në portal mban skedarin (nuk fshihet kurrë)
+      const [d] = await tx.select({ id: clientDocuments.id }).from(clientDocuments).where(eq(clientDocuments.storageKey, a.storageKey)).limit(1);
+      return !!o || !!d;
     });
     // Skedari hiqet vetëm kur asnjë bashkëngjitje tjetër e biznesit nuk e përdor.
     if (!stillUsed) await this.storage.remove(a.storageKey).catch((e) => this.log.warn(`Skedari ${a.storageKey} nuk u hoq: ${(e as Error).message}`));

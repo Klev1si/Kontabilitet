@@ -76,7 +76,7 @@ function lineAccountAllowed(kind: InvoiceKind, a: Account) {
   return a.type === 'asset' && /^1[356]/.test(a.code) && a.code !== '1690';
 }
 
-export function InvoiceForm({ businessId, kind, invoice }: { businessId: string; kind: InvoiceKind; invoice?: Invoice }) {
+export function InvoiceForm({ businessId, kind, invoice, documentId }: { businessId: string; kind: InvoiceKind; invoice?: Invoice; documentId?: string }) {
   const router = useRouter();
   const business = useBusiness();
   const L = LABELS[kind];
@@ -198,6 +198,11 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
       const saved = invoice
         ? await api<Invoice>(`/businesses/${businessId}/invoices/${invoice.id}`, { method: 'PUT', json: body })
         : await api<Invoice>(`/businesses/${businessId}/invoices`, { method: 'POST', json: body });
+      // Dokumenti i ngarkuar nga klienti: shënohet i përpunuar dhe skedari i bashkëngjitet faturës
+      if (documentId && !invoice) {
+        await api(`/businesses/${businessId}/client-documents/${documentId}/process`, { method: 'POST', json: { entity: 'invoice', entityId: saved.id } })
+          .catch((err) => console.warn('Dokumenti i klientit nuk u lidh', err));
+      }
       if (thenIssue) {
         try {
           await api(`/businesses/${businessId}/invoices/${saved.id}/issue`, { method: 'POST' });
@@ -225,6 +230,8 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
       </div>
 
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+
+      {documentId && !invoice && <ClientDocumentPreview businessId={businessId} id={documentId} />}
 
       <div className="card grid gap-4 md:grid-cols-4">
         <div className="md:col-span-2">
@@ -405,6 +412,39 @@ export function InvoiceForm({ businessId, kind, invoice }: { businessId: string;
         )}
         <button className="btn-secondary" disabled={busy || !valid} onClick={() => save(false)}>Ruaj si draft</button>
       </div>
+    </div>
+  );
+}
+
+type ClientDoc = { id: string; fileName: string; mimeType: string; note: string | null; uploadedBy: string; createdAt: string };
+
+/** Dokumenti që ngarkoi klienti, pranë formularit: kontabilisti e lexon dhe i shkruan të dhënat pa e hapur veç. */
+function ClientDocumentPreview({ businessId, id }: { businessId: string; id: string }) {
+  const [doc, setDoc] = useState<ClientDoc | null>();
+  const [open, setOpen] = useState(true);
+  useEffect(() => {
+    api<ClientDoc[]>(`/businesses/${businessId}/client-documents?status=new`).then((l) => setDoc(l.find((d) => d.id === id) ?? null), () => setDoc(null));
+  }, [businessId, id]);
+  if (doc === undefined) return null;
+  if (doc === null) return <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-800">Dokumenti i klientit nuk gjendet ose është përpunuar tashmë.</p>;
+  const src = `/api/businesses/${businessId}/client-documents/${id}/file?inline=1`;
+  return (
+    <div className="card space-y-2">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-medium">Dokumenti i klientit:</span>
+        <a className="truncate text-blue-700 hover:underline" href={src} target="_blank" rel="noreferrer">{doc.fileName}</a>
+        <span className="text-xs text-slate-500">ngarkuar nga {doc.uploadedBy}</span>
+        <span className="flex-1" />
+        <button className="text-xs text-slate-600 hover:underline" onClick={() => setOpen((v) => !v)}>{open ? 'Fshih' : 'Shfaq'}</button>
+      </div>
+      {doc.note && <p className="text-sm text-slate-700">“{doc.note}”</p>}
+      {open && (doc.mimeType.startsWith('image/')
+        // eslint-disable-next-line @next/next/no-img-element
+        ? <img src={src} alt={doc.fileName} className="max-h-[55vh] w-full rounded border border-slate-200 object-contain" />
+        : doc.mimeType === 'application/pdf'
+          ? <iframe src={src} title={doc.fileName} className="h-[55vh] w-full resize-y rounded border border-slate-200" />
+          : <p className="text-sm text-slate-500">Ky lloj skedari nuk shfaqet këtu; hapeni me lidhjen më sipër.</p>)}
+      <p className="text-xs text-slate-500">Pas ruajtjes, dokumenti shënohet i përpunuar dhe i bashkëngjitet faturës.</p>
     </div>
   );
 }

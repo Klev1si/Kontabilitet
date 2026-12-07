@@ -30,6 +30,8 @@ export const PERMISSIONS = [
   'assets.read',
   'assets.manage',
   'audit.read',
+  'documents.upload',
+  'documents.manage',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -66,4 +68,6 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   'assets.read': 'shikimin e aseteve fikse',
   'assets.manage': 'regjistrin e aseteve dhe amortizimin',
   'audit.read': 'gjurmët e veprimeve (audit log)',
+  'documents.upload': 'ngarkimin e dokumenteve në portal',
+  'documents.manage': 'përpunimin e dokumenteve dhe kërkesat ndaj klientit',
 };

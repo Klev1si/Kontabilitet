@@ -138,3 +138,22 @@ export function creditNoteEmail(p: {
 </body></html>`;
   return { subject, text, html };
 }
+
+/** Njoftimi te klienti për dokumentet që i kërkon zyra, me lidhjen e portalit. */
+export function documentRequestEmail(p: {
+  recipientName: string; businessName: string; firmName: string; link: string;
+  requests: { title: string; dueDate: string | null; note: string | null }[];
+}) {
+  const subject = `${p.firmName}: ${p.requests.length === 1 ? 'kërkohet një dokument' : `kërkohen ${p.requests.length} dokumente`} për ${p.businessName}`;
+  const items = p.requests.map((r) => `• ${r.title}${r.dueDate ? ` (deri më ${dmy(r.dueDate)})` : ''}${r.note ? ` · ${r.note}` : ''}`);
+  const text = [`Përshëndetje ${p.recipientName},`, '', `Për kontabilitetin e ${p.businessName} na duhen:`, '', ...items, '', `Ngarkojini në portal (edhe si foto nga telefoni): ${p.link}`, '', 'Faleminderit,', p.firmName].join('\n');
+  const html = `<!doctype html><html><body style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#0f172a;line-height:1.5">
+<p>Përshëndetje ${esc(p.recipientName)},</p>
+<p>Për kontabilitetin e <b>${esc(p.businessName)}</b> na duhen:</p>
+<ul>${p.requests.map((r) => `<li>${esc(r.title)}${r.dueDate ? ` <span style="color:#64748b">(deri më ${dmy(r.dueDate)})</span>` : ''}${r.note ? `<br><span style="color:#475569">${esc(r.note)}</span>` : ''}</li>`).join('')}</ul>
+<p><a href="${esc(p.link)}" style="display:inline-block;background:#1d4ed8;color:#fff;padding:8px 14px;border-radius:6px;text-decoration:none">Ngarko dokumentet</a></p>
+<p style="color:#64748b">Mund t'i ngarkoni edhe si foto nga telefoni.</p>
+<p>Faleminderit,<br>${esc(p.firmName)}</p>
+</body></html>`;
+  return { subject, text, html };
+}

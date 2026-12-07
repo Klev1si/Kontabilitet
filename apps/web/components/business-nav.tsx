@@ -9,6 +9,7 @@ type Entry = Item | { label: string; items: Item[] };
 
 const NAV: Entry[] = [
   { href: '', label: 'Paneli' },
+  { href: 'documents', label: 'Dokumentet', perm: 'documents.upload' },
   {
     label: 'Shitjet',
     items: [
