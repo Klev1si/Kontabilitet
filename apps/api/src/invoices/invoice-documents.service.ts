@@ -10,10 +10,13 @@ import { invoiceEmail } from '../reminders/templates';
 import { safeFileName } from '../exports/table-doc';
 import { InvoicesService } from './invoices.service';
 import { renderInvoicePdf } from './invoice-pdf';
+import { EInvoiceService } from '../einvoice/einvoice.service';
 
 export const SendInvoiceSchema = z.object({
   to: z.string().trim().max(200).nullish().transform((v) => v || null).pipe(z.email('Email i pavlefshëm').nullable()),
   message: z.string().trim().max(2000).nullish().transform((v) => v || null),
+  /** E-fatura XML (UBL / EN 16931) bashkëngjitur me PDF-në */
+  attachXml: z.boolean().default(true),
 });
 
 /** PDF-ja e faturës së shitjes dhe dërgimi i saj me email (me historik në email_outbox). */
@@ -24,6 +27,7 @@ export class InvoiceDocumentsService {
     private readonly invoices: InvoicesService,
     private readonly reminders: RemindersService,
     private readonly mailer: Mailer,
+    private readonly einvoice: EInvoiceService,
   ) {}
 
   async pdf(ctx: BusinessContext, id: string) {
@@ -60,7 +64,12 @@ export class InvoiceDocumentsService {
       await tx.execute(sqlAudit(ctx, e.id, id, to));
       return { id: e.id, mail };
     });
-    const r = await this.mailer.send({ ...prepared.mail, attachments: [{ filename: doc.fileName, content: doc.body, contentType: 'application/pdf' }] });
+    const attachments = [{ filename: doc.fileName, content: doc.body, contentType: 'application/pdf' }];
+    if (input.attachXml) {
+      const x = await this.einvoice.invoiceXml(ctx, id);
+      attachments.push({ filename: x.fileName, content: Buffer.from(x.xml, 'utf8'), contentType: 'application/xml' });
+    }
+    const r = await this.mailer.send({ ...prepared.mail, attachments });
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       await this.reminders.mark(tx, prepared.id, r);
       const [e] = await tx.select({ id: emailOutbox.id, to: emailOutbox.to, subject: emailOutbox.subject, status: emailOutbox.status, error: emailOutbox.error })

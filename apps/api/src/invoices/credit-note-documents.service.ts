@@ -11,6 +11,7 @@ import { creditNoteEmail } from '../reminders/templates';
 import { renderCreditNotePdf } from './credit-note-pdf';
 import { CreditNotesService } from './credit-notes.service';
 import { SendInvoiceSchema } from './invoice-documents.service';
+import { EInvoiceService } from '../einvoice/einvoice.service';
 
 export { SendInvoiceSchema as SendCreditNoteSchema };
 
@@ -22,6 +23,7 @@ export class CreditNoteDocumentsService {
     private readonly notes: CreditNotesService,
     private readonly reminders: RemindersService,
     private readonly mailer: Mailer,
+    private readonly einvoice: EInvoiceService,
   ) {}
 
   async pdf(ctx: BusinessContext, id: string) {
@@ -59,7 +61,12 @@ export class CreditNoteDocumentsService {
         values (${ctx.businessId}, ${ctx.userId}, 'email', 'credit_note', ${id}, ${JSON.stringify({ emailId: e.id, to })}::jsonb)`);
       return { id: e.id, mail };
     });
-    const r = await this.mailer.send({ ...prepared.mail, attachments: [{ filename: doc.fileName, content: doc.body, contentType: 'application/pdf' }] });
+    const attachments = [{ filename: doc.fileName, content: doc.body, contentType: 'application/pdf' }];
+    if (input.attachXml && n.kind === 'sales') {
+      const x = await this.einvoice.creditNoteXml(ctx, id);
+      attachments.push({ filename: x.fileName, content: Buffer.from(x.xml, 'utf8'), contentType: 'application/xml' });
+    }
+    const r = await this.mailer.send({ ...prepared.mail, attachments });
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       await this.reminders.mark(tx, prepared.id, r);
       const [e] = await tx.select({ id: emailOutbox.id, to: emailOutbox.to, subject: emailOutbox.subject, status: emailOutbox.status, error: emailOutbox.error })

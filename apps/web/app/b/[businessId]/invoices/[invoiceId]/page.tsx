@@ -267,7 +267,7 @@ export default function InvoicePage() {
         )}
 
         {inv.status !== 'draft' && inv.kind === 'sales' && (
-          <DocumentEmail base={`/businesses/${businessId}/invoices/${inv.id}`} partnerEmail={inv.partner.email ?? null} canSend={inv.status === 'issued' && can('invoices.issue')} />
+          <DocumentEmail base={`/businesses/${businessId}/invoices/${inv.id}`} partnerEmail={inv.partner.email ?? null} canSend={inv.status === 'issued' && can('invoices.issue')} xml={inv.status === 'issued'} />
         )}
 
         {inv.status === 'issued' && inv.kind === 'sales' && (

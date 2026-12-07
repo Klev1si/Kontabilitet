@@ -11,8 +11,8 @@ import type { Item, Warehouse } from '@/lib/inventory';
 
 /** Propozimi i API-së nga leximi i faturës së blerjes (asgjë nuk ruhet pa e konfirmuar përdoruesi). */
 type InvoiceReading = {
-  engine: 'local' | 'claude';
-  source: 'pdf-text' | 'pdf-ocr' | 'image-ocr' | 'claude';
+  engine: 'local' | 'claude' | 'ubl';
+  source: 'pdf-text' | 'pdf-ocr' | 'image-ocr' | 'claude' | 'ubl';
   supplier: { nui: string | null; vatNumber: string | null; name: string | null };
   number: string | null;
   issueDate: string | null;
@@ -311,12 +311,12 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex-1">
               <p className="font-medium">Lexo faturën automatikisht</p>
-              <p className="text-sm text-slate-500">PDF ose foto e faturës: plotësohen furnitori, numri, datat dhe shumat sipas TVSH-së. Kontrolloni para ruajtjes.</p>
+              <p className="text-sm text-slate-500">PDF, foto ose e-fatura XML (UBL) e furnitorit: plotësohen furnitori, numri, datat dhe shumat sipas TVSH-së. Kontrolloni para ruajtjes.</p>
             </div>
-            <input ref={fileInput} type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="hidden" aria-label="Skedari i faturës"
+            <input ref={fileInput} type="file" accept="application/pdf,image/jpeg,image/png,image/webp,.xml,application/xml,text/xml" className="hidden" aria-label="Skedari i faturës"
               onChange={(e) => { const f = e.target.files?.[0]; if (f) void readFile(f); }} />
             <button type="button" className="btn-secondary" disabled={readingBusy} onClick={() => fileInput.current?.click()}>
-              {readingBusy ? 'Duke lexuar…' : documentId ? 'Lexo një skedar tjetër' : 'Lexo faturën (PDF/foto)'}
+              {readingBusy ? 'Duke lexuar…' : documentId ? 'Lexo një skedar tjetër' : 'Lexo faturën (PDF/foto/XML)'}
             </button>
           </div>
           {reading && <ReadingSummary r={reading} businessId={businessId} canAddPartner={can('partners.manage') && !reading.partner}
@@ -516,7 +516,7 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
 
 type ClientDoc = { id: string; fileName: string; mimeType: string; note: string | null; uploadedBy: string; createdAt: string };
 
-const SOURCE: Record<InvoiceReading['source'], string> = { 'pdf-text': 'teksti i PDF-së', 'pdf-ocr': 'PDF e skanuar', 'image-ocr': 'foto', claude: 'Claude' };
+const SOURCE: Record<InvoiceReading['source'], string> = { 'pdf-text': 'teksti i PDF-së', 'pdf-ocr': 'PDF e skanuar', 'image-ocr': 'foto', claude: 'Claude', ubl: 'e-fatura XML (e saktë, pa OCR)' };
 const MATCH: Record<NonNullable<InvoiceReading['partner']>['matchedBy'], string> = { nui: 'sipas NUI-së', vat: 'sipas nr. të TVSH-së', name: 'sipas emrit' };
 
 function ReadingSummary({ r, businessId, canAddPartner, onAddPartner }: { r: InvoiceReading; businessId: string; canAddPartner: boolean; onAddPartner: () => void }) {

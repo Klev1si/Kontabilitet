@@ -219,7 +219,7 @@ export default function CreditNotePage() {
       </article>
 
       <DocumentEmail base={`/businesses/${businessId}/credit-notes/${n.id}`} partnerEmail={n.partner.email ?? null}
-        canSend={n.status === 'issued' && can('invoices.issue')} showPdf={false} heading={`${n.title} me email`} sendLabel="Dërgo dokumentin"
+        canSend={n.status === 'issued' && can('invoices.issue')} xml={!purchase && n.status === 'issued'} showPdf={false} heading={`${n.title} me email`} sendLabel="Dërgo dokumentin"
         placeholder={purchase ? 'email@furnitori.com' : 'email@klienti.com'} defaultMessage={`Ju dërgojmë bashkëngjitur dokumentin “${n.title}” për faturën ${n.invoice.number}.`} />
     </div>
   );

@@ -11,12 +11,15 @@ const when = (iso: string) => new Intl.DateTimeFormat('sq-AL', { timeZone: 'Euro
  * Dërgimi i një dokumenti me email (PDF bashkëngjitur) dhe historiku i dërgimeve: fatura (`/invoices/:id`) ose nota e
  * kreditit / kthimi te furnitori (`/credit-notes/:id`). `base` është shtegu i dokumentit në API.
  */
-export function DocumentEmail({ base, partnerEmail, canSend, heading = 'Fatura me email', sendLabel = 'Dërgo faturën', placeholder = 'email@klienti.com', defaultMessage, showPdf = true }: {
+export function DocumentEmail({ base, partnerEmail, canSend, heading = 'Fatura me email', sendLabel = 'Dërgo faturën', placeholder = 'email@klienti.com', defaultMessage, showPdf = true, xml = false }: {
   base: string; partnerEmail: string | null; canSend: boolean; heading?: string; sendLabel?: string; placeholder?: string; defaultMessage?: string; showPdf?: boolean;
+  /** Dokumenti ka e-faturë UBL (shitje e lëshuar): lidhja për shkarkim dhe bashkëngjitja e XML-së në email. */
+  xml?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [to, setTo] = useState(partnerEmail ?? '');
   const [message, setMessage] = useState('');
+  const [attachXml, setAttachXml] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [history, setHistory] = useState<Sent[]>([]);
@@ -27,7 +30,7 @@ export function DocumentEmail({ base, partnerEmail, canSend, heading = 'Fatura m
     setBusy(true);
     setError(undefined);
     try {
-      const r = await api<Sent>(`${base}/email`, { method: 'POST', json: { to: to || null, message: message || null } });
+      const r = await api<Sent>(`${base}/email`, { method: 'POST', json: { to: to || null, message: message || null, attachXml: xml && attachXml } });
       if (r.status === 'failed') setError(`Dërgimi dështoi: ${r.error}`);
       else setOpen(false);
       await load();
@@ -44,6 +47,7 @@ export function DocumentEmail({ base, partnerEmail, canSend, heading = 'Fatura m
         <h2 className="text-sm font-medium text-slate-600">{heading}</h2>
         <span className="flex-1" />
         {showPdf && <a className="btn-secondary" href={`/api${base}/pdf`} target="_blank" rel="noreferrer">Hap PDF-në</a>}
+        {xml && <a className="btn-secondary" href={`/api${base}/ubl`} title="E-fatura UBL 2.1 / EN 16931 për programet e kontabilitetit të klientit">Shkarko e-faturën (XML)</a>}
         {canSend && <button className="btn-secondary" onClick={() => setOpen((o) => !o)}>Dërgo me email</button>}
       </div>
       {open && (
@@ -60,6 +64,11 @@ export function DocumentEmail({ base, partnerEmail, canSend, heading = 'Fatura m
           <div className="flex items-center gap-3">
             <button className="btn" disabled={busy || !to} onClick={send}>{busy ? 'Duke dërguar…' : sendLabel}</button>
             <span className="text-xs text-slate-500">PDF-ja bashkëngjitet automatikisht.</span>
+            {xml && (
+              <label className="flex items-center gap-1.5 text-xs text-slate-600">
+                <input type="checkbox" checked={attachXml} onChange={(e) => setAttachXml(e.target.checked)} /> Bashkëngjit edhe e-faturën (XML)
+              </label>
+            )}
           </div>
         </div>
       )}

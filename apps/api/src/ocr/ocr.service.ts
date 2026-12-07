@@ -1,3 +1,4 @@
+import { isUbl, parseUbl, type ParsedUbl } from '../einvoice/ubl';
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
@@ -12,7 +13,8 @@ import { parseInvoiceText, type ParsedInvoice } from './parse';
 import { extractText } from './text';
 
 export type InvoiceReading = ParsedInvoice & {
-  engine: 'local' | 'claude';
+  /** ubl: e-faturë XML (lexim i saktë, pa OCR) */
+  engine: 'local' | 'claude' | 'ubl';
   source: string;
   /** Artikujt e faturës kur motori i lexon (Claude); përndryshe një rresht për çdo normë TVSH-je */
   items: { description: string; quantity: string; unitPrice: string; vatRate: 18 | 8 | 0 }[];
@@ -74,13 +76,16 @@ export class OcrService {
   }
 
   async read(ctx: BusinessContext, buffer: Buffer, mime: string): Promise<InvoiceReading> {
-    if (mime !== 'application/pdf' && !mime.startsWith('image/')) throw new BadRequestException('Lexohen vetëm PDF-të dhe fotot e faturave');
+    const xml = mime === 'application/xml' || mime === 'text/xml' || isUbl(buffer);
+    if (!xml && mime !== 'application/pdf' && !mime.startsWith('image/')) throw new BadRequestException('Lexohen PDF-të, fotot dhe e-faturat XML (UBL)');
     const own = await this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const [b] = await tx.select({ nui: businesses.nui, vatNumber: businesses.vatNumber, fiscalNumber: businesses.fiscalNumber }).from(businesses).where(eq(businesses.id, ctx.businessId));
       return b;
     });
     let reading: Omit<InvoiceReading, 'partner' | 'accountId' | 'duplicateOf'>;
-    if (this.engine === 'claude') {
+    if (xml) {
+      reading = this.readUbl(buffer, own);
+    } else if (this.engine === 'claude') {
       try {
         reading = await this.readWithClaude(buffer, mime, own);
       } catch (e) {
@@ -93,6 +98,27 @@ export class OcrService {
       reading = await this.readLocal(buffer, mime, own);
     }
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => this.enrich(tx, reading));
+  }
+
+  /** E-fatura e furnitorit (UBL 2.1 / EN 16931): të dhënat merren drejtpërdrejt nga XML-ja. */
+  private readUbl(buffer: Buffer, own: { nui: string | null; vatNumber: string | null }) {
+    let u: ParsedUbl;
+    try {
+      u = parseUbl(buffer.toString('utf8'));
+    } catch (e) {
+      throw new BadRequestException((e as Error).message);
+    }
+    if (u.type === 'credit_note') throw new BadRequestException('Kjo është notë krediti e furnitorit: regjistrojeni te "Kthimet te furnitorët" në faturën përkatëse');
+    const warnings = [...u.warnings];
+    const mine = (v: string | null, o: string | null) => !v || !o || v === o;
+    if (!mine(u.buyer.nui, own.nui) || !mine(u.buyer.vatNumber, own.vatNumber)) warnings.unshift(`Blerësi në e-faturë është ${u.buyer.name ?? 'tjetër'}, jo ky biznes`);
+    const sum = u.lines.reduce((s, l) => s + Math.round(Number(l.base) * 100) + Math.round(Number(l.vat) * 100), 0);
+    if (u.total && Math.round(Number(u.total) * 100) !== sum) warnings.push('Totali i e-faturës ndryshon nga shuma e TVSH-së sipas normave (mund të ketë parapagim ose rrumbullakim)');
+    return {
+      supplier: u.supplier, number: u.number, issueDate: u.issueDate, dueDate: u.dueDate, total: u.total, lines: u.lines,
+      warnings, confidence: 'high' as const, engine: 'ubl' as const, source: 'ubl', text: '',
+      items: u.items.map((i) => ({ description: i.description, quantity: i.quantity, unitPrice: i.unitPrice, vatRate: i.vatRate })),
+    };
   }
 
   private async readLocal(buffer: Buffer, mime: string, own: { nui: string | null; vatNumber: string | null; fiscalNumber: string | null }) {
