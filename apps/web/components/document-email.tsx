@@ -7,15 +7,19 @@ type Sent = { id: string; to: string; subject: string; status: 'pending' | 'sent
 const STATUS: Record<Sent['status'], string> = { pending: 'në pritje', sent: 'dërguar', logged: 'regjistruar (pa SMTP)', failed: 'dështoi' };
 const when = (iso: string) => new Intl.DateTimeFormat('sq-AL', { timeZone: 'Europe/Belgrade', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 
-/** Dërgimi i faturës me email (PDF bashkëngjitur) dhe historiku i dërgimeve. */
-export function InvoiceEmail({ businessId, invoiceId, partnerEmail, canSend }: { businessId: string; invoiceId: string; partnerEmail: string | null; canSend: boolean }) {
+/**
+ * Dërgimi i një dokumenti me email (PDF bashkëngjitur) dhe historiku i dërgimeve: fatura (`/invoices/:id`) ose nota e
+ * kreditit / kthimi te furnitori (`/credit-notes/:id`). `base` është shtegu i dokumentit në API.
+ */
+export function DocumentEmail({ base, partnerEmail, canSend, heading = 'Fatura me email', sendLabel = 'Dërgo faturën', placeholder = 'email@klienti.com', defaultMessage, showPdf = true }: {
+  base: string; partnerEmail: string | null; canSend: boolean; heading?: string; sendLabel?: string; placeholder?: string; defaultMessage?: string; showPdf?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [to, setTo] = useState(partnerEmail ?? '');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [history, setHistory] = useState<Sent[]>([]);
-  const base = `/businesses/${businessId}/invoices/${invoiceId}`;
   const load = () => api<Sent[]>(`${base}/emails`).then(setHistory, () => undefined);
   useEffect(() => { load(); }, [base]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -37,25 +41,25 @@ export function InvoiceEmail({ businessId, invoiceId, partnerEmail, canSend }: {
   return (
     <section className="space-y-2 print:hidden">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-sm font-medium text-slate-600">Fatura me email</h2>
+        <h2 className="text-sm font-medium text-slate-600">{heading}</h2>
         <span className="flex-1" />
-        <a className="btn-secondary" href={`/api${base}/pdf`} target="_blank" rel="noreferrer">Hap PDF-në</a>
+        {showPdf && <a className="btn-secondary" href={`/api${base}/pdf`} target="_blank" rel="noreferrer">Hap PDF-në</a>}
         {canSend && <button className="btn-secondary" onClick={() => setOpen((o) => !o)}>Dërgo me email</button>}
       </div>
       {open && (
         <div className="card space-y-3 border-blue-200 bg-blue-50/40">
           <div>
             <label className="label" htmlFor="mail-to">Te</label>
-            <input id="mail-to" className="input max-w-md" type="email" value={to} placeholder="email@klienti.com" onChange={(e) => setTo(e.target.value)} />
+            <input id="mail-to" className="input max-w-md" type="email" value={to} placeholder={placeholder} onChange={(e) => setTo(e.target.value)} />
           </div>
           <div>
             <label className="label" htmlFor="mail-msg">Mesazhi (opsional)</label>
-            <textarea id="mail-msg" className="input max-w-2xl" rows={3} value={message} placeholder="Ju dërgojmë bashkëngjitur faturën. Faleminderit për bashkëpunimin."
+            <textarea id="mail-msg" className="input max-w-2xl" rows={3} value={message} placeholder={defaultMessage ?? 'Ju dërgojmë bashkëngjitur faturën. Faleminderit për bashkëpunimin.'}
               onChange={(e) => setMessage(e.target.value)} />
           </div>
           <div className="flex items-center gap-3">
-            <button className="btn" disabled={busy || !to} onClick={send}>{busy ? 'Duke dërguar…' : 'Dërgo faturën'}</button>
-            <span className="text-xs text-slate-500">PDF-ja e faturës bashkëngjitet automatikisht.</span>
+            <button className="btn" disabled={busy || !to} onClick={send}>{busy ? 'Duke dërguar…' : sendLabel}</button>
+            <span className="text-xs text-slate-500">PDF-ja bashkëngjitet automatikisht.</span>
           </div>
         </div>
       )}

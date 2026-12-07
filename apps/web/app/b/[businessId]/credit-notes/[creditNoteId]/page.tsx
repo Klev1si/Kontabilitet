@@ -6,6 +6,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { useBusiness } from '@/components/business-context';
 import { api, eur, qty } from '@/lib/api';
 import { CREDIT_NOTE_STATUS, type CreditNote } from '@/lib/credit-notes';
+import { DocumentEmail } from '@/components/document-email';
+
+const minus = (v: string | number) => (Number(v) ? `−${eur(v)}` : eur(0));
+const validated = (iso: string) => new Intl.DateTimeFormat('sq-AL', { timeZone: 'Europe/Belgrade', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(iso));
 
 export default function CreditNotePage() {
   const { businessId, creditNoteId } = useParams<{ businessId: string; creditNoteId: string }>();
@@ -45,6 +49,10 @@ export default function CreditNotePage() {
   const purchase = n.kind === 'purchase';
   const us = business ? { name: business.name, nui: business.nui, vatNumber: business.vatNumber, address: business.address, city: business.municipality } : undefined;
   const hasDiscount = n.lines.some((l) => Number(l.discountPercent) > 0);
+  const hasExtra = n.lines.some((l) => Number(l.extraDiscountPercent) > 0);
+  const sgn = n.returnGoods ? -1 : 1;
+  const sum = (k: 'discount' | 'extraDiscount') => n.lines.reduce((a, l) => a + Number(l[k]), 0);
+  const qtySum = n.lines.reduce((a, l) => a + Number(l.quantity), 0);
 
   return (
     <div className="space-y-6">
@@ -52,9 +60,10 @@ export default function CreditNotePage() {
         <Link className="text-sm text-slate-600 hover:underline" href={`/b/${businessId}/${purchase ? 'purchase-credit-notes' : 'credit-notes'}`}>← Kthimet</Link>
         <span className="flex-1" />
         {n.status === 'issued' && can('invoices.issue') && (
-          <button className="btn-secondary" onClick={() => setCancelling((c) => !c)}>Anulo notën</button>
+          <button className="btn-secondary" onClick={() => setCancelling((c) => !c)}>{purchase ? 'Anulo dokumentin' : 'Anulo notën'}</button>
         )}
-        <button className="btn-secondary" onClick={() => window.print()}>Printo / PDF</button>
+        <a className="btn-secondary" href={`/api/businesses/${businessId}/credit-notes/${n.id}/pdf`} target="_blank" rel="noreferrer">Hap PDF-në</a>
+        <button className="btn-secondary" onClick={() => window.print()}>Printo</button>
       </div>
 
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700 print:hidden">{error}</p>}
@@ -76,11 +85,13 @@ export default function CreditNotePage() {
       <article className="card space-y-8 print:border-0 print:p-0 print:shadow-none">
         <header className="flex flex-wrap justify-between gap-6">
           <div>
-            <h1 className="text-2xl font-semibold">{purchase ? 'Notë krediti e furnitorit' : 'Notë krediti'} nr. {n.number}</h1>
+            <h1 className="text-2xl font-semibold">{n.title} nr. {n.documentNumber}</h1>
             <span className={`mt-2 inline-block rounded px-2 py-0.5 text-xs ${st.cls} ${n.status === 'issued' ? 'print:hidden' : ''}`}>{st.label}</span>
           </div>
           <dl className="grid grid-cols-[auto_auto] gap-x-4 gap-y-1 text-sm">
+            {n.supplierNumber && <><dt className="text-slate-500">Nr. i notës së furnitorit</dt><dd className="tabular-nums">{n.supplierNumber}</dd></>}
             <dt className="text-slate-500">Data</dt><dd className="tabular-nums">{n.issueDate}</dd>
+            <dt className="text-slate-500">Data e validimit</dt><dd className="tabular-nums">{validated(n.createdAt)}</dd>
             <dt className="text-slate-500">Për faturën nr.</dt>
             <dd className="tabular-nums"><Link className="text-blue-700 hover:underline print:text-inherit print:no-underline" href={`/b/${businessId}/invoices/${n.invoice.id}`}>{n.invoice.number}</Link></dd>
             <dt className="text-slate-500">Data e faturës</dt><dd className="tabular-nums">{n.invoice.issueDate}</dd>
@@ -94,39 +105,59 @@ export default function CreditNotePage() {
 
         <p className="text-sm"><span className="text-slate-500">Arsyeja:</span> {n.returnGoods ? 'Kthim malli' : 'Zbritje / korrigjim çmimi'} — {n.reason}</p>
 
-        <table className="table">
+        <div className="overflow-x-auto">
+        <table className="table text-sm">
           <thead>
             <tr>
-              <th className="w-10">#</th>
+              <th className="w-8">Nr</th>
+              <th className="w-20">Shifra</th>
               <th>Përshkrimi</th>
               <th className="w-24 num">Sasia</th>
-              <th className="w-28 num">Çmimi</th>
-              {hasDiscount && <th className="w-20 num">Zbr. %</th>}
-              <th className="w-16 num">TVSH</th>
-              <th className="w-28 num">Neto</th>
-              <th className="w-28 num">TVSH e korrigjuar</th>
-              <th className="w-28 num">Totali</th>
+              <th className="w-20 num">Çmimi</th>
+              {hasDiscount && <><th className="w-14 num">Rab %</th><th className="w-20 num">Rab €</th></>}
+              {hasExtra && <><th className="w-16 num">Ekstra rab. %</th><th className="w-20 num">Vlera e ekstra rab.</th></>}
+              <th className="w-20 num">Kosto</th>
+              <th className="w-24 num">Vlera pa TVSH</th>
+              <th className="w-14 num">TVSH %</th>
+              <th className="w-20 num">TVSH €</th>
+              <th className="w-24 num">Vlera me TVSH</th>
             </tr>
           </thead>
           <tbody>
             {n.lines.map((l) => (
               <tr key={l.id}>
                 <td className="tabular-nums text-slate-500">{l.lineNo}</td>
+                <td className="tabular-nums">{l.itemCode ?? ''}</td>
                 <td>
                   {l.description}
-                  <div className="text-xs text-slate-500 print:hidden">{l.accountCode} · {l.accountName}{purchase && l.itemCode ? ` · ${l.itemCode}` : ''}</div>
+                  <div className="text-xs text-slate-500 print:hidden">{l.accountCode} · {l.accountName}</div>
                 </td>
-                <td className="num">{qty(l.quantity)} {l.unit}</td>
+                <td className="num">{qty(sgn * Number(l.quantity))} {l.unit}</td>
                 <td className="num">{eur(l.unitPrice)}</td>
-                {hasDiscount && <td className="num">{Number(l.discountPercent) ? qty(l.discountPercent, 2) : ''}</td>}
-                <td className="num">{qty(l.vatRate, 2)}%</td>
-                <td className="num">−{eur(l.net)}</td>
-                <td className="num">−{eur(l.vat)}</td>
-                <td className="num">−{eur(l.total)}</td>
+                {hasDiscount && <><td className="num">{qty(l.discountPercent, 2)}</td><td className="num">{minus(l.discount)}</td></>}
+                {hasExtra && <><td className="num">{qty(l.extraDiscountPercent, 2)}</td><td className="num">{minus(l.extraDiscount)}</td></>}
+                <td className="num">{eur(l.unitCost)}</td>
+                <td className="num">{minus(l.net)}</td>
+                <td className="num">{l.vatExempt ? 'Liruar' : qty(l.vatRate, 2)}</td>
+                <td className="num">{minus(l.vat)}</td>
+                <td className="num">{minus(l.total)}</td>
               </tr>
             ))}
+            <tr className="bg-slate-50 font-semibold">
+              <td colSpan={3}>Totalet</td>
+              <td className="num">{qty(sgn * qtySum)}</td>
+              <td />
+              {hasDiscount && <><td /><td className="num">{minus(sum('discount'))}</td></>}
+              {hasExtra && <><td /><td className="num">{minus(sum('extraDiscount'))}</td></>}
+              <td />
+              <td className="num">{minus(n.subtotal)}</td>
+              <td />
+              <td className="num">{minus(n.vatTotal)}</td>
+              <td className="num">{minus(n.total)}</td>
+            </tr>
           </tbody>
         </table>
+        </div>
 
         <section className="flex flex-wrap justify-between gap-6">
           <table className="text-sm">
@@ -145,6 +176,19 @@ export default function CreditNotePage() {
             <dt className="border-t border-slate-300 pt-1 text-base font-semibold">Totali i kredituar (€)</dt>
             <dd className="num border-t border-slate-300 pt-1 text-base font-semibold">−{eur(n.total)}</dd>
           </dl>
+        </section>
+
+        <section className="grid grid-cols-3 items-end gap-6 pt-6 text-sm">
+          <div>
+            <p>Kalkuloi</p>
+            <p className="mt-2 text-slate-600">{n.createdByName ?? ''}</p>
+            <div className="mt-6 border-t border-slate-800" />
+          </div>
+          <p className="text-center text-xs text-slate-400">V.V.</p>
+          <div className="text-right">
+            <p>Kontrolloi</p>
+            <div className="mt-12 border-t border-slate-800" />
+          </div>
         </section>
 
         <section className="rounded-md border border-slate-200 p-3 text-sm print:hidden">
@@ -173,6 +217,10 @@ export default function CreditNotePage() {
           </ul>
         </section>
       </article>
+
+      <DocumentEmail base={`/businesses/${businessId}/credit-notes/${n.id}`} partnerEmail={n.partner.email ?? null}
+        canSend={n.status === 'issued' && can('invoices.issue')} showPdf={false} heading={`${n.title} me email`} sendLabel="Dërgo dokumentin"
+        placeholder={purchase ? 'email@furnitori.com' : 'email@klienti.com'} defaultMessage={`Ju dërgojmë bashkëngjitur dokumentin “${n.title}” për faturën ${n.invoice.number}.`} />
     </div>
   );
 }

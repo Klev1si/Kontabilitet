@@ -121,3 +121,20 @@ ${pay ? `<p>${esc(pay)}</p>` : ''}
 </body></html>`;
   return { subject, text, html };
 }
+
+export function creditNoteEmail(p: {
+  partnerName: string; title: string; number: string; invoiceNumber: string; issueDate: string; total: string; message?: string | null; sender: Sender;
+}) {
+  const subject = `${p.title} ${p.number} · ${p.sender.name}`;
+  const message = p.message?.trim() || `Ju dërgojmë bashkëngjitur dokumentin "${p.title}" për faturën ${p.invoiceNumber}.`;
+  const facts = [`Dokumenti: ${p.title} ${p.number}, i datës ${dmy(p.issueDate)}`, `Për faturën: ${p.invoiceNumber}`, `Shuma: -${eur(p.total)}`];
+  const sig = [p.sender.name, p.sender.nui ? `NUI ${p.sender.nui}` : null, [p.sender.address, p.sender.municipality].filter(Boolean).join(', ') || null].filter(Boolean) as string[];
+  const text = [`I/E nderuar ${p.partnerName},`, '', message, '', ...facts, '', 'Me respekt,', ...sig].join('\n');
+  const html = `<!doctype html><html><body style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#0f172a;line-height:1.5">
+<p>I/E nderuar ${esc(p.partnerName)},</p>
+<p>${nl2br(message)}</p>
+<p>${facts.map(esc).join('<br>')}</p>
+<p>Me respekt,<br>${sig.map(esc).join('<br>')}</p>
+</body></html>`;
+  return { subject, text, html };
+}

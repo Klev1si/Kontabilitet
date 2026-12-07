@@ -59,10 +59,10 @@ describe('Notat e kreditit nga furnitorët: TVSH e zbritshme, borxhi ndaj furnit
     expect(acc['1210']).toBeDefined();
   });
 
-  it('numri i furnitorit kërkohet', async () => {
-    const r = await note({ issueDate: '2026-12-03', reason: 'Kthim', returnGoods: true, lines: [{ invoiceLineId: inv.lines[0].id, quantity: '1' }] });
+  it('rabati ekstra duhet të jetë nën 100%', async () => {
+    const r = await note({ issueDate: '2026-12-03', reason: 'Kthim', returnGoods: true, lines: [{ invoiceLineId: inv.lines[0].id, quantity: '1', extraDiscountPercent: '100' }] });
     expect(r.status).toBe(400);
-    expect(r.body.message).toContain('numrin');
+    expect(JSON.stringify(r.body)).toContain('nën 100%');
   });
 
   it('kthimi te furnitori: ul 2100 dhe 1400; malli del me koston mesatare, diferenca në 5100', async () => {

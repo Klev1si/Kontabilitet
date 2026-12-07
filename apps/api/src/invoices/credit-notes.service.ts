@@ -5,12 +5,12 @@ import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
 import {
-  accounts, businesses, creditNoteLines, creditNotes, invoiceLines, invoicePayments, invoices, items, partners, stockDocuments, warehouses,
+  accounts, businesses, users, creditNoteLines, creditNotes, invoiceLines, invoicePayments, invoices, items, partners, stockDocuments, warehouses,
 } from '../db/schema';
 import { InventoryService } from '../inventory/inventory.service';
 import { LedgerService } from '../ledger/ledger.service';
 import {
-  COGS, CONTROL_ACCOUNTS, CUSTOMER_REFUNDS, SUPPLIER_REFUNDS, creditNoteJournalLines, invoiceTotals, lineAmounts, purchaseCreditNoteJournalLines, vatBreakdown,
+  COGS, CONTROL_ACCOUNTS, CUSTOMER_REFUNDS, SUPPLIER_REFUNDS, creditNoteJournalLines, discountBreakdown, invoiceTotals, lineAmounts, purchaseCreditNoteJournalLines, vatBreakdown,
 } from './invoice-math';
 
 const decimal = (max: number, label: string) =>
@@ -21,7 +21,7 @@ const decimal = (max: number, label: string) =>
 
 export const CreditNoteSchema = z.object({
   invoiceId: z.uuid(),
-  /** Vetëm për blerjet: numri i notës së kreditit të furnitorit */
+  /** Vetëm për blerjet: numri i notës së furnitorit; pa të, dokumenti është yni (vetëm numri KF-…) */
   number: z.string().trim().max(50).nullish().transform((v) => v || null),
   issueDate: z.iso.date(),
   reason: z.string().trim().min(3, 'Shëno arsyen (p.sh. kthim malli, zbritje, gabim në çmim)').max(500),
@@ -34,6 +34,8 @@ export const CreditNoteSchema = z.object({
       quantity: decimal(3, 'Sasia').refine((v) => Number(v) > 0, 'Sasia duhet të jetë më e madhe se 0'),
       /** Çmimi për njësi që kreditohet; pa të, çmimi i faturës */
       unitPrice: decimal(4, 'Çmimi').optional(),
+      /** Rabati ekstra në % mbi çmimin pas zbritjes së faturës */
+      extraDiscountPercent: decimal(2, 'Rabati ekstra').refine((v) => Number(v) < 100, 'Rabati ekstra duhet të jetë nën 100%').optional(),
     }))
     .min(1, 'Zgjidh të paktën një rresht')
     .max(500),
@@ -52,6 +54,12 @@ export const ListCreditNotesSchema = z.object({
 const CancelSchema = z.object({ date: z.iso.date().optional() });
 export { CancelSchema as CancelCreditNoteSchema };
 
+/** Titulli i dokumentit sipas llojit: kthimi i mallit te furnitori del si në praktikë ("Kthim malli te furnitori"). */
+export function documentTitle(kind: 'sales' | 'purchase', returnGoods: boolean) {
+  if (kind === 'purchase') return returnGoods ? 'Kthim malli te furnitori' : 'Zbritje nga furnitori';
+  return returnGoods ? 'Notë krediti · kthim malli' : 'Notë krediti';
+}
+
 @Injectable()
 export class CreditNotesService {
   constructor(
@@ -64,7 +72,7 @@ export class CreditNotesService {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) =>
       tx
         .select({
-          id: creditNotes.id, kind: creditNotes.kind, number: creditNotes.number, status: creditNotes.status, issueDate: creditNotes.issueDate,
+          id: creditNotes.id, kind: creditNotes.kind, number: creditNotes.number, ownNumber: creditNotes.ownNumber, status: creditNotes.status, issueDate: creditNotes.issueDate,
           invoiceId: creditNotes.invoiceId, invoiceNumber: invoices.number, partnerId: creditNotes.partnerId, partnerName: partners.name,
           reason: creditNotes.reason, returnGoods: creditNotes.returnGoods,
           subtotal: creditNotes.subtotal, vatTotal: creditNotes.vatTotal, total: creditNotes.total,
@@ -103,8 +111,7 @@ export class CreditNotesService {
         throw new BadRequestException(`Nota e kreditit lëshohet vetëm për faturat e ${inv.kind === 'sales' ? 'lëshuara' : 'regjistruara'}`);
       }
       const purchase = inv.kind === 'purchase';
-      if (purchase) {
-        if (!input.number) throw new BadRequestException('Shëno numrin e notës së kreditit të furnitorit');
+      if (purchase && input.number) {
         const [dup] = await tx.select({ id: creditNotes.id }).from(creditNotes).where(and(
           eq(creditNotes.kind, 'purchase'), eq(creditNotes.partnerId, inv.partnerId), eq(creditNotes.number, input.number), eq(creditNotes.status, 'issued'),
         ));
@@ -128,7 +135,8 @@ export class CreditNotesService {
         seen.add(o.id);
         const unitPrice = l.unitPrice ?? o.unitPrice;
         if (new Decimal(unitPrice).gt(o.unitPrice)) throw new BadRequestException(`Rreshti ${o.lineNo}: çmimi nuk mund të jetë më i lartë se në faturë`);
-        const amounts = lineAmounts({ quantity: l.quantity, unitPrice, discountPercent: o.discountPercent, vatRate: o.vatRate });
+        const extraDiscountPercent = l.extraDiscountPercent ?? '0';
+        const amounts = lineAmounts({ quantity: l.quantity, unitPrice, discountPercent: o.discountPercent, extraDiscountPercent, vatRate: o.vatRate });
         if (!new Decimal(amounts.net).gt(0)) throw new BadRequestException(`Rreshti ${o.lineNo}: vlera për kreditim është zero`);
         const prev = credited.get(o.id) ?? { net: new Decimal(0), quantity: new Decimal(0) };
         if (input.returnGoods) {
@@ -143,7 +151,7 @@ export class CreditNotesService {
         }
         return {
           invoiceLineId: o.id, description: o.description, accountId: o.accountId, itemId: o.itemId,
-          quantity: l.quantity, unitPrice, discountPercent: o.discountPercent, vatRate: o.vatRate, ...amounts,
+          quantity: l.quantity, unitPrice, discountPercent: o.discountPercent, extraDiscountPercent, vatRate: o.vatRate, ...amounts,
           vatExempt: o.vatExempt, vatDeductible: o.vatDeductible,
         };
       });
@@ -189,12 +197,15 @@ export class CreditNotesService {
         date: input.issueDate, description: 'Notë krediti', source: 'credit_note', post: false, lines: journal,
       });
       const [note] = await tx.insert(creditNotes).values({
-        businessId: ctx.businessId, kind: inv.kind, number: purchase ? input.number! : '', invoiceId: inv.id, partnerId: inv.partnerId, issueDate: input.issueDate,
+        businessId: ctx.businessId, kind: inv.kind, number: purchase ? (input.number ?? '') : '', invoiceId: inv.id, partnerId: inv.partnerId, issueDate: input.issueDate,
         reason: input.reason, returnGoods: input.returnGoods, warehouseId: input.warehouseId,
         ...totals, applied: applied.toFixed(2), refund: refund.toFixed(2), journalEntryId: entryId, createdBy: ctx.userId,
-      }).returning({ id: creditNotes.id, number: creditNotes.number });
+      }).returning({ id: creditNotes.id, number: creditNotes.number, ownNumber: creditNotes.ownNumber });
+      const docName = purchase
+        ? `${documentTitle('purchase', input.returnGoods)} nr. ${note.ownNumber}${note.number !== note.ownNumber ? ` (nota e furnitorit ${note.number})` : ''}`
+        : `Notë krediti nr. ${note.number}`;
       await tx.execute(sql`
-        update journal_entries set description = ${`${purchase ? 'Notë krediti e furnitorit' : 'Notë krediti'} nr. ${note.number} (fatura ${inv.number}) · ${partner.name}`}, status = 'posted'
+        update journal_entries set description = ${`${docName} (fatura ${inv.number}) · ${partner.name}`}, status = 'posted'
          where id = ${entryId}`);
       await tx.insert(creditNoteLines).values(lines.map((l, i) => ({ businessId: ctx.businessId, creditNoteId: note.id, lineNo: i + 1, ...l })));
       if (applied.gt(0)) {
@@ -204,7 +215,7 @@ export class CreditNotesService {
       }
       if (purchase) await this.inventory.fromPurchaseCreditNote(tx, ctx, note.id, stockValues);
       else await this.inventory.fromCreditNote(tx, ctx, note.id);
-      await this.ledger.audit(tx, ctx, 'issue', 'credit_note', note.id, { ...input, number: note.number, journalEntryId: entryId });
+      await this.ledger.audit(tx, ctx, 'issue', 'credit_note', note.id, { ...input, number: note.number, ownNumber: note.ownNumber, journalEntryId: entryId });
       return this.load(tx, note.id);
     });
   }
@@ -217,7 +228,7 @@ export class CreditNotesService {
       if (n.status !== 'issued') throw new BadRequestException('Nota e kreditit është anuluar tashmë');
       const d = date ?? n.issueDate;
       if (d < n.issueDate) throw new BadRequestException('Data e anulimit nuk mund të jetë para datës së notës');
-      const reversalId = await this.ledger.reverseInTx(tx, ctx, n.journalEntryId, d, `Anulim i notës së kreditit nr. ${n.number}`);
+      const reversalId = await this.ledger.reverseInTx(tx, ctx, n.journalEntryId, d, `Anulim i ${n.kind === 'purchase' ? `dokumentit ${n.ownNumber}` : `notës së kreditit nr. ${n.number}`}`);
       await tx.delete(invoicePayments).where(eq(invoicePayments.creditNoteId, id));
       await this.inventory.cancelBySource(tx, ctx, { creditNoteId: id }, d);
       await tx.update(creditNotes).set({ status: 'cancelled', reversalEntryId: reversalId }).where(eq(creditNotes.id, id));
@@ -268,11 +279,13 @@ export class CreditNotesService {
     const [invoice] = await tx.select({ id: invoices.id, number: invoices.number, issueDate: invoices.issueDate, total: invoices.total })
       .from(invoices).where(eq(invoices.id, n.invoiceId));
     const [biz] = await tx.select({ vatRegistered: businesses.vatRegistered }).from(businesses).where(eq(businesses.id, n.businessId));
+    const [creator] = await tx.select({ name: users.fullName }).from(users).where(eq(users.id, n.createdBy));
     const lines = await tx
       .select({
         id: creditNoteLines.id, lineNo: creditNoteLines.lineNo, invoiceLineId: creditNoteLines.invoiceLineId, description: creditNoteLines.description,
         accountId: creditNoteLines.accountId, accountCode: accounts.code, accountName: accounts.name, itemId: creditNoteLines.itemId, itemCode: items.code,
         quantity: creditNoteLines.quantity, unit: invoiceLines.unit, unitPrice: creditNoteLines.unitPrice, discountPercent: creditNoteLines.discountPercent,
+        extraDiscountPercent: creditNoteLines.extraDiscountPercent,
         vatRate: creditNoteLines.vatRate, net: creditNoteLines.net, vat: creditNoteLines.vat, total: creditNoteLines.total,
         vatExempt: creditNoteLines.vatExempt, vatDeductible: creditNoteLines.vatDeductible,
       })
@@ -284,6 +297,11 @@ export class CreditNotesService {
       .orderBy(asc(creditNoteLines.lineNo));
     const [stock] = await tx.select({ id: stockDocuments.id, number: stockDocuments.number, status: stockDocuments.status, warehouseName: warehouses.name })
       .from(stockDocuments).innerJoin(warehouses, eq(warehouses.id, stockDocuments.warehouseId)).where(eq(stockDocuments.creditNoteId, id));
-    return { ...n, partner, invoice, vatRegistered: biz.vatRegistered, lines, vatBreakdown: vatBreakdown(lines), stockDocument: stock ?? null };
+    return {
+      ...n, title: documentTitle(n.kind, n.returnGoods), documentNumber: n.ownNumber ?? n.number,
+      /** Numri i notës së furnitorit, kur dokumenti nuk është vetëm yni */
+      supplierNumber: n.kind === 'purchase' && n.number !== n.ownNumber ? n.number : null,
+      createdByName: creator?.name ?? null, partner, invoice, vatRegistered: biz.vatRegistered,
+      lines: lines.map((l) => ({ ...l, ...discountBreakdown(l) })), vatBreakdown: vatBreakdown(lines), stockDocument: stock ?? null };
   }
 }

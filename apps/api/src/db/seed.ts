@@ -586,11 +586,13 @@ async function market(api: Api, firmId: string) {
     const full = await api.get(b.p(`/invoices/${pb.id}`));
     const line = full.lines.find((l: J) => l.itemId && (qty as Record<string, number>)[l.itemCode] >= 5 && Number(l.quantity) >= 2);
     if (!line) continue;
+    // Dokumenti e lëshojmë ne ("Kthim malli te furnitori", KF-…), pa notë të furnitorit, me rabatin ekstra 3% të marrëveshjes
     const sn = await api.post(b.p('/credit-notes'), {
-      invoiceId: full.id, number: `KN-${full.number}`, issueDate: TODAY, reason: 'Kthim te furnitori: dy njësi me defekt', returnGoods: true,
-      lines: [{ invoiceLineId: line.id, quantity: 2 }],
+      invoiceId: full.id, issueDate: TODAY, reason: 'Kthim te furnitori: dy njësi me defekt', returnGoods: true,
+      lines: [{ invoiceLineId: line.id, quantity: 2, extraDiscountPercent: 3 }],
     });
-    await b.cash({ kind: 'receipt', date: TODAY, partnerId: full.partnerId, description: `Kthim parash nga furnitori për notën ${sn.number}`, lines: [{ accountId: b.acc['1210'], amount: sn.refund }] });
+    await api.post(b.p(`/credit-notes/${sn.id}/email`), { to: 'kthime@furnitori.test', message: 'Ju dërgojmë dokumentin e kthimit për dy njësitë me defekt.' });
+    await b.cash({ kind: 'receipt', date: TODAY, partnerId: full.partnerId, description: `Kthim parash nga furnitori për dokumentin ${sn.ownNumber}`, lines: [{ accountId: b.acc['1210'], amount: sn.refund }] });
     break;
   }
 

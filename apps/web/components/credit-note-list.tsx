@@ -96,7 +96,10 @@ export function CreditNoteList({ kind }: { kind: 'sales' | 'purchase' }) {
           <tbody>
             {rows?.map((r) => (
               <tr key={r.id} className={`hover:bg-slate-50 ${r.status === 'cancelled' ? 'text-slate-400' : ''}`}>
-                <td className="tabular-nums"><Link className="text-blue-700 hover:underline" href={`/b/${businessId}/credit-notes/${r.id}`}>{r.number}</Link></td>
+                <td className="tabular-nums">
+                  <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/credit-notes/${r.id}`}>{r.ownNumber ?? r.number}</Link>
+                  {r.ownNumber && r.number !== r.ownNumber && <div className="text-xs text-slate-500">furnitori: {r.number}</div>}
+                </td>
                 <td className="tabular-nums">{r.issueDate}</td>
                 <td className="tabular-nums"><Link className="hover:underline" href={`/b/${businessId}/invoices/${r.invoiceId}`}>{r.invoiceNumber}</Link></td>
                 <td>{r.partnerName}</td>

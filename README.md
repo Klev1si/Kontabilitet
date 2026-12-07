@@ -700,9 +700,20 @@ Lista është te Shitjet → Kthimet (nota krediti).
 
 ### Kthimet te furnitorët (nota krediti e furnitorit)
 
-Kur i kthen mallin furnitorit ose ai jep zbritje pas faturës, ai lëshon notën e kreditit; ajo regjistrohet te fatura
-e blerjes (butoni **Notë krediti nga furnitori**) me **numrin e dokumentit të furnitorit** (i njëjti numër nga i njëjti
-furnitor refuzohet). Lista është te Blerjet → Kthimet te furnitorët.
+Kur i kthen mallin furnitorit ose ai jep zbritje pas faturës, regjistrohet te fatura e blerjes (butoni **Notë krediti
+nga furnitori**). Lista është te Blerjet → Kthimet te furnitorët.
+
+- **Dokumenti ynë**: çdo kthim/zbritje merr numrin tonë **KF-2026-0001** (seri pa boshllëqe për vit, nga baza), si dokumenti
+  "Kthim malli te furnitori" që lëshon vetë blerësi. **Numri i notës së furnitorit** është opsional: kur jepet, ruhen të dy
+  (i njëjti numër nga i njëjti furnitor refuzohet) dhe librat e TVSH-së përdorin numrin e furnitorit; pa të, numrin KF.
+  Cilën praktikë pranon ATK për zbritjen e TVSH-së, ta konfirmojë kontabilisti.
+- **Dokumenti** (ekran, printim dhe **PDF** A4 horizontal): Nr. dok., numri i faturës, viti, data, **data e validimit** (koha e
+  regjistrimit), furnitori me NUI/TVSH, kolonat Shifra, Përshkrimi, Njësia, Sasia (me minus kur kthehet malli), Çmimi, Rab %,
+  Rab €, **Ekstra rabat %**, Vlera e ekstra rabatit, Kosto (vlera pa TVSH / sasia), Vlera pa TVSH, TVSH %, TVSH €, Vlera me
+  TVSH, rreshti i totaleve, **Kalkuloi** (kush e regjistroi), **Kontrolloi**, vendi për vulën dhe "Pranoi (furnitori)".
+- **Rabati ekstra** shënohet për rresht te forma (p.sh. 3%) dhe zbatohet pas zbritjes së faturës: neto = sasia × çmimi ×
+  (1 − rabati) × (1 − rabati ekstra).
+- **Email**: **Dërgo me email** dërgon PDF-në te furnitori (ose klienti për notat e shitjes), me historik dhe auditim.
 
 - Rreshtat, kufijtë e sasisë/vlerës dhe anulimi si te notat e shitjes.
 - Regjistrimi: Dt **2100** Furnitorët sa borxhi i mbetur i faturës (pagesë "me notë krediti") dhe Dt **1210 Të arkëtueshme
@@ -725,7 +736,7 @@ Krijon zyrën "Zyra e Kontabilitetit Demo" me tre biznese dhe veprimtari nga 1 j
 - **Studio Arkitekture Bardhi** (shërbime, TVSH): fatura shërbimesh, qira, licenca, 3 punonjës, banka, tre asete fikse (dy nga gjendja fillestare, një laptop i blerë në mars) me amortizimin mujor.
 - **Berberi Ardi** (individual, pa TVSH): vetëm arkë, me tërheqje të pronarit.
 
-Veçoritë e reja në demo: te Market një faturë e dërguar me email, një turn i mbyllur me mungesë 0,40 € dhe një turn i hapur
+Kthimi te furnitori në Market është dokument KF me rabat ekstra 3%, i dërguar me email. Veçoritë e reja në demo: te Market një faturë e dërguar me email, një turn i mbyllur me mungesë 0,40 € dhe një turn i hapur
 pasdite; te Studio skanimi i faturës së laptopit dhe garancia e asetit si bashkëngjitje, dhe klienti gjerman
 "Architekturbüro Weber GmbH" me faturë shërbimi 0% (kutia [10a] në EDI).
 
@@ -780,7 +791,8 @@ rimbursimi, ndryshimi pas dorëzimit, teprica nga programi i vjetër, tatimi në
 çregjistrimi dhe rikthimi në TVSH) dhe skedarët për EDI (kodet e NUI-së, notat në librin tjetër, investimet, eksporti
 [11]/[10a], formulari i barazuar me përmbledhjen), gjurmët e veprimeve dhe kyçjet (filtrat, lejet, kyçjet e zyrës),
 PDF-në dhe email-in e faturës, turnet e arkës (mungesa në 5900, teprica në 4900, një turn i hapur), rrjedhën e parasë dhe
-ndryshimet në kapital (barazimi me 11xx dhe me bilancin) dhe bashkëngjitjet (lloji nga përmbajtja, lejet, heqja e butë).
+ndryshimet në kapital (barazimi me 11xx dhe me bilancin) dhe bashkëngjitjet (lloji nga përmbajtja, lejet, heqja e butë) dhe dokumentin e kthimit
+te furnitori (numri KF dhe numri opsional i furnitorit, rabati ekstra me shifrat e një dokumenti të vërtetë, PDF, email, rregullat e bazës).
 
 ## Shënime
 

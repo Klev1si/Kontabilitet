@@ -36,7 +36,7 @@ export function lineAccountAllowed(kind: 'sales' | 'purchase', a: { code: string
   return a.type === 'asset' && /^1[356]/.test(a.code) && a.code !== '1690';
 }
 
-export type LineInput = { quantity: string; unitPrice: string; discountPercent: string; vatRate: string };
+export type LineInput = { quantity: string; unitPrice: string; discountPercent: string; vatRate: string; extraDiscountPercent?: string };
 export type LineAmounts = { net: string; vat: string; total: string };
 
 const round2 = (d: Decimal) => d.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
@@ -47,7 +47,12 @@ const round2 = (d: Decimal) => d.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
  */
 export function lineAmounts(l: LineInput): LineAmounts {
   const gross = new Decimal(l.quantity).times(l.unitPrice);
-  const net = round2(gross.times(new Decimal(100).minus(l.discountPercent)).div(100));
+  let afterDiscount = gross.times(new Decimal(100).minus(l.discountPercent)).div(100);
+  // Rabati ekstra (vetëm te notat e kreditit) zbatohet mbi çmimin pas zbritjes së parë
+  if (l.extraDiscountPercent && !new Decimal(l.extraDiscountPercent).isZero()) {
+    afterDiscount = afterDiscount.times(new Decimal(100).minus(l.extraDiscountPercent)).div(100);
+  }
+  const net = round2(afterDiscount);
   const vat = round2(net.times(l.vatRate).div(100));
   return { net: net.toFixed(2), vat: vat.toFixed(2), total: net.plus(vat).toFixed(2) };
 }
@@ -220,4 +225,22 @@ export function purchaseCreditNoteJournalLines(args: {
   }
   if (!vat.isZero()) out.push({ accountId: accounts.vatDeductible, debit: '0', credit: vat.toFixed(2), memo: `TVSH · ${memo}` });
   return out;
+}
+
+/**
+ * Ndarja e një rreshti të notës për dokumentin e kthimit: vlera bruto, rabati (€), rabati ekstra (€) dhe kostoja për njësi
+ * (vlera pa TVSH / sasia). Shuma: bruto − rabati − rabati ekstra = neto.
+ */
+export function discountBreakdown(l: { quantity: string; unitPrice: string; discountPercent: string; net: string }) {
+  const q = new Decimal(l.quantity);
+  const raw = q.times(l.unitPrice);
+  const gross = round2(raw);
+  const afterFirst = round2(raw.times(new Decimal(100).minus(l.discountPercent)).div(100));
+  const net = new Decimal(l.net);
+  return {
+    gross: gross.toFixed(2),
+    discount: gross.minus(afterFirst).toFixed(2),
+    extraDiscount: afterFirst.minus(net).toFixed(2),
+    unitCost: q.isZero() ? '0.00' : net.div(q).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2),
+  };
 }

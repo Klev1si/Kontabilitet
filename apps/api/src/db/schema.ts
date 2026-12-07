@@ -454,6 +454,12 @@ export const creditNotes = pgTable('credit_notes', {
   /** Shitje: NK-2026-0001 (seri e veçantë, pa boshllëqe brenda vitit). Blerje: numri i dokumentit të furnitorit. */
   number: text('number').notNull(),
   sequence: integer('sequence'),
+  /**
+   * Blerje: numri ynë i dokumentit të kthimit/zbritjes (KF-2026-0001), seri pa boshllëqe brenda vitit. Kur dokumentin e lëshon
+   * vetë biznesi (p.sh. "Kthim malli te furnitori") pa notë nga furnitori, `number` = ky numër.
+   */
+  ownNumber: text('own_number'),
+  ownSequence: integer('own_sequence'),
   invoiceId: uuid('invoice_id').notNull().references(() => invoices.id),
   partnerId: uuid('partner_id').notNull().references(() => partners.id),
   issueDate: date('issue_date').notNull(),
@@ -474,6 +480,7 @@ export const creditNotes = pgTable('credit_notes', {
 }, (t) => [
   uniqueIndex('credit_notes_number_uq').on(t.businessId, t.number).where(sql`${t.kind} = 'sales'`),
   uniqueIndex('credit_notes_purchase_number_uq').on(t.businessId, t.partnerId, t.number).where(sql`${t.kind} = 'purchase' and ${t.status} <> 'cancelled'`),
+  uniqueIndex('credit_notes_own_number_uq').on(t.businessId, t.ownNumber).where(sql`${t.ownNumber} is not null`),
   index('credit_notes_invoice_idx').on(t.invoiceId),
   index('credit_notes_list_idx').on(t.businessId, t.issueDate),
   check('credit_notes_totals_ck', sql`${t.total} = ${t.subtotal} + ${t.vatTotal} and ${t.total} > 0`),
@@ -493,6 +500,8 @@ export const creditNoteLines = pgTable('credit_note_lines', {
   quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
   unitPrice: numeric('unit_price', { precision: 18, scale: 4 }).notNull(),
   discountPercent: numeric('discount_percent', { precision: 5, scale: 2 }).notNull(),
+  /** Rabati ekstra mbi çmimin pas zbritjes së faturës (p.sh. 3% te kthimi i mallit); 0 kur s'ka */
+  extraDiscountPercent: numeric('extra_discount_percent', { precision: 5, scale: 2 }).notNull().default('0'),
   vatRate: numeric('vat_rate', { precision: 5, scale: 2 }).notNull(),
   net: numeric('net', { precision: 18, scale: 2 }).notNull(),
   vat: numeric('vat', { precision: 18, scale: 2 }).notNull(),
@@ -504,6 +513,7 @@ export const creditNoteLines = pgTable('credit_note_lines', {
   index('credit_note_lines_note_idx').on(t.creditNoteId),
   index('credit_note_lines_invoice_line_idx').on(t.invoiceLineId),
   check('credit_note_lines_amounts_ck', sql`${t.quantity} > 0 and ${t.net} > 0 and ${t.total} = ${t.net} + ${t.vat}`),
+  check('credit_note_lines_extra_discount_ck', sql`${t.extraDiscountPercent} >= 0 and ${t.extraDiscountPercent} < 100`),
 ]);
 
 export const openingStatus = pgEnum('opening_status', ['draft', 'posted']);
@@ -879,7 +889,7 @@ export const reminderSettings = pgTable('reminder_settings', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [check('reminder_settings_steps_ck', sql`cardinality(${t.steps}) between 1 and 6 and 0 < all(${t.steps}) and 366 > all(${t.steps})`)]);
 
-export const emailKind = pgEnum('email_kind', ['invoice_reminder', 'deadline_digest', 'invoice']);
+export const emailKind = pgEnum('email_kind', ['invoice_reminder', 'deadline_digest', 'invoice', 'credit_note']);
 /** logged: pa SMTP (zhvillim), mesazhi vetëm u regjistrua */
 export const emailStatus = pgEnum('email_status', ['pending', 'sent', 'logged', 'failed']);
 
@@ -905,6 +915,8 @@ export const emailOutbox = pgTable('email_outbox', {
   dedupeKey: text('dedupe_key'),
   /** Fatura që u dërgua si PDF bashkëngjitur (kind = 'invoice') */
   invoiceId: uuid('invoice_id').references(() => invoices.id),
+  /** Nota e kreditit / kthimi që u dërgua si PDF (kind = 'credit_note') */
+  creditNoteId: uuid('credit_note_id').references((): AnyPgColumn => creditNotes.id),
   createdAt: createdAt(),
   sentAt: timestamp('sent_at', { withTimezone: true }),
 }, (t) => [

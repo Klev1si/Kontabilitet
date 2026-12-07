@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { InvoiceReminders } from '@/components/invoice-reminders';
-import { InvoiceEmail } from '@/components/invoice-email';
+import { DocumentEmail } from '@/components/document-email';
 import { Attachments } from '@/components/attachments';
 import { api, eur, INVOICE_STATUS, statusLabel, qty, type Invoice } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
@@ -267,7 +267,7 @@ export default function InvoicePage() {
         )}
 
         {inv.status !== 'draft' && inv.kind === 'sales' && (
-          <InvoiceEmail businessId={businessId} invoiceId={inv.id} partnerEmail={inv.partner.email ?? null} canSend={inv.status === 'issued' && can('invoices.issue')} />
+          <DocumentEmail base={`/businesses/${businessId}/invoices/${inv.id}`} partnerEmail={inv.partner.email ?? null} canSend={inv.status === 'issued' && can('invoices.issue')} />
         )}
 
         {inv.status === 'issued' && inv.kind === 'sales' && (

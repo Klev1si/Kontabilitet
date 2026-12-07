@@ -6,8 +6,10 @@ export type CreditNoteSummary = {
   id: string;
   /** Shitje: nota jonë për blerësin. Blerje: nota e furnitorit. */
   kind: 'sales' | 'purchase';
-  /** Shitje: NK-2026-0001. Blerje: numri i dokumentit të furnitorit. */
+  /** Shitje: NK-2026-0001. Blerje: numri i notës së furnitorit, ose numri ynë KF kur s'ka. */
   number: string;
+  /** Blerje: numri ynë i dokumentit (KF-2026-0001) */
+  ownNumber: string | null;
   status: CreditNoteStatus;
   issueDate: string;
   invoiceId: string;
@@ -33,9 +35,16 @@ export type CreditNote = Omit<CreditNoteSummary, 'invoiceNumber' | 'partnerName'
   partner: Partner;
   invoice: { id: string; number: string; issueDate: string; total: string };
   vatRegistered: boolean;
+  /** P.sh. "Kthim malli te furnitori" */
+  title: string;
+  documentNumber: string;
+  supplierNumber: string | null;
+  createdByName: string | null;
+  createdAt: string;
   lines: {
     id: string; lineNo: number; invoiceLineId: string; description: string; accountCode: string; accountName: string; itemCode: string | null;
     quantity: string; unit: string | null; unitPrice: string; discountPercent: string; vatRate: string; net: string; vat: string; total: string;
+    extraDiscountPercent: string; gross: string; discount: string; extraDiscount: string; unitCost: string; vatExempt: boolean;
   }[];
   vatBreakdown: { rate: string; net: string; vat: string }[];
   stockDocument: { id: string; number: string; status: 'posted' | 'cancelled'; warehouseName: string } | null;
