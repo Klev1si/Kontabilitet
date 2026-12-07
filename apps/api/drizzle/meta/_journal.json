@@ -379,6 +379,20 @@
       "when": 1796657944197,
       "tag": "0053_client_portal_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1796660656991,
+      "tag": "0054_calendar",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1796660657795,
+      "tag": "0055_calendar_rules",
+      "breakpoints": true
     }
   ]
 }

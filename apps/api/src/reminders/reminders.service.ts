@@ -3,6 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { PERMISSIONS } from '../common/permissions';
+import { CalendarService, DIGEST_CHOICES } from '../calendar/calendar.service';
 import { DashboardService } from '../dashboard/dashboard.service';
 import { DbService, type Tx } from '../db/db.service';
 import { bankAccounts, businesses, emailOutbox, invoiceReminders, reminderSettings, userSettings } from '../db/schema';
@@ -22,7 +23,12 @@ export const RemindSchema = z.object({
   to: z.string().trim().max(200).nullish().transform((v) => v || null).pipe(email.nullable()),
   message: z.string().trim().max(2000).nullish().transform((v) => v || null),
 });
-export const UserSettingsSchema = z.object({ deadlineDigest: z.boolean() });
+export const UserSettingsSchema = z.object({
+  deadlineDigest: z.boolean(),
+  /** Ditët para afatit kur vjen njoftimi (0 = dita e afatit) */
+  digestDays: z.array(z.number().int().refine((n) => (DIGEST_CHOICES as readonly number[]).includes(n), `Ditët e lejuara: ${DIGEST_CHOICES.join(', ')}`))
+    .min(1, 'Zgjidh të paktën një ditë').max(8).optional(),
+});
 
 /** Pa kujtesë tjetër për të njëjtën faturë brenda kaq ditëve (p.sh. pas një kujtese me dorë). */
 const QUIET_DAYS = 3;
@@ -46,6 +52,7 @@ export class RemindersService {
     private readonly dbs: DbService,
     private readonly mailer: Mailer,
     private readonly dashboard: DashboardService,
+    private readonly calendar: CalendarService,
   ) {}
 
   // ---------- Cilësimet ----------
@@ -173,30 +180,44 @@ export class RemindersService {
   getUserSettings(userId: string) {
     return this.dbs.asUser(userId, async (tx) => {
       const [s] = await tx.select().from(userSettings).where(eq(userSettings.userId, userId));
-      return { deadlineDigest: s?.deadlineDigest ?? true, digestDays: DIGEST_DAYS };
+      return { deadlineDigest: s?.deadlineDigest ?? true, digestDays: s?.digestDays ?? DIGEST_DAYS, digestChoices: DIGEST_CHOICES };
     });
   }
 
   updateUserSettings(userId: string, input: z.infer<typeof UserSettingsSchema>) {
     return this.dbs.asUser(userId, async (tx) => {
-      const values = { deadlineDigest: input.deadlineDigest, updatedAt: new Date() };
-      await tx.insert(userSettings).values({ userId, ...values }).onConflictDoUpdate({ target: userSettings.userId, set: values });
-      return { ...input, digestDays: DIGEST_DAYS };
+      const days = input.digestDays ? [...new Set(input.digestDays)].sort((a, b) => b - a) : undefined;
+      const values = { deadlineDigest: input.deadlineDigest, ...(days ? { digestDays: days } : {}), updatedAt: new Date() };
+      const [row] = await tx.insert(userSettings).values({ userId, ...values }).onConflictDoUpdate({ target: userSettings.userId, set: values }).returning();
+      return { deadlineDigest: row.deadlineDigest, digestDays: row.digestDays, digestChoices: DIGEST_CHOICES };
     });
   }
 
   /** Njoftimi i një përdoruesi: vetëm kur afati më i afërt i hapur është pas 5, 2 ose 0 ditësh (ose ka kaluar). */
   async digest(user: { id: string; email: string; fullName: string }, date = kosovoDate(new Date())) {
     const office = await this.dashboard.office(user.id, date);
+    const digestDays = await this.calendar.digestDays(user.id);
+    const horizon = Math.max(...digestDays, 7);
     const web = (process.env.WEB_ORIGIN ?? 'http://localhost:3000').split(',')[0].replace(/\/$/, '');
-    const items = office.businesses.map((b) => ({
-      name: b.name, url: `${web}/b/${b.id}`,
-      deadlines: b.nextDeadline && b.nextDeadline.daysLeft <= 7 ? [b.nextDeadline] : [],
-      tasks: b.tasks.filter((t) => t.tone === 'warn').map((t) => ({ label: t.label, count: t.count })),
-      overdueReceivables: b.overdueCount ? b.overdueReceivables : null,
-    }));
-    const days = items.flatMap((b) => b.deadlines.map((d) => d.daysLeft));
-    if (!days.some((d) => DIGEST_DAYS.includes(d))) return null;
+    // Afatet e veta dhe kërkesat për dokumente nga kalendari (afatet ligjore vijnë nga paneli, me shumat)
+    const extra = (await this.calendar.all(user.id, date, new Date(Date.parse(`${date}T00:00:00Z`) + 60 * 86_400_000).toISOString().slice(0, 10), date))
+      .filter((i) => !i.done && (i.kind === 'event' ? i.daysLeft === i.remindDays || i.daysLeft === 0 : i.kind === 'request' && i.daysLeft <= horizon));
+    let trigger = false;
+    const items = office.businesses.map((b) => {
+      const own = extra.filter((i) => i.businessId === b.id);
+      if (own.some((i) => i.kind === 'event' || digestDays.includes(i.daysLeft))) trigger = true;
+      return {
+        name: b.name, url: `${web}/b/${b.id}`,
+        deadlines: [
+          ...(b.nextDeadline && b.nextDeadline.daysLeft <= horizon ? [b.nextDeadline] : []),
+          ...own.map((i) => ({ label: i.title, due: i.date, daysLeft: i.daysLeft, amount: i.amount })),
+        ].sort((x, y) => x.due.localeCompare(y.due)),
+        tasks: b.tasks.filter((t) => t.tone === 'warn').map((t) => ({ label: t.label, count: t.count })),
+        overdueReceivables: b.overdueCount ? b.overdueReceivables : null,
+      };
+    });
+    const days = office.businesses.flatMap((b) => (b.nextDeadline && b.nextDeadline.daysLeft <= horizon ? [b.nextDeadline.daysLeft] : []));
+    if (!trigger && !days.some((d) => digestDays.includes(d))) return null;
     const relevant = items.filter((b) => b.deadlines.length || b.tasks.length);
     const m = digestEmail({ fullName: user.fullName, date, businesses: relevant, settingsUrl: `${web}/settings` });
     const mail: Mail = { to: user.email, subject: m.subject, text: m.text, html: m.html };

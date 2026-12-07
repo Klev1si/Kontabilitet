@@ -842,6 +842,16 @@ async function portal(api: Api, owner: Api, b: Biz) {
   return reqs.length + 1;
 }
 
+/** Afatet e veta të Market Dardania në kalendar: qiraja çdo muaj (e paguar muajin e kaluar), licenca dhe sigurimi i furgonit. */
+async function calendarDemo(api: Api, b: Biz) {
+  const rent = await api.post(b.p('/calendar/events'), { title: 'Qiraja e dyqanit (Qendra Lakrishte)', date: `${Y}-01-05`, repeat: 'monthly', amount: '1200', remindDays: 3, note: 'Pagesë me bankë, fatura vjen pas pagesës' });
+  const prev = CUR_MONTH === 1 ? null : `${Y}-${pad(CUR_MONTH - 1)}-05`;
+  if (prev) await api.post(b.p(`/calendar/events/${rent.id}/done`), { occurrence: prev });
+  await api.post(b.p('/calendar/events'), { title: 'Rinovimi i lejes së punës (komuna)', date: addDays(TODAY, 12), repeat: 'yearly', amount: '150', remindDays: 7 });
+  await api.post(b.p('/calendar/events'), { title: 'Sigurimi i furgonit të shpërndarjes', date: addDays(TODAY, 4), repeat: 'yearly', amount: '380', remindDays: 3 });
+  return 3;
+}
+
 // ---------- Nisja ----------
 
 async function main() {
@@ -872,6 +882,7 @@ async function main() {
     console.log(`  ✓ ${PEOPLE.length} përdorues të bizneseve dhe 1 ftesë në pritje`);
     const n = await portal(api, users['pronari@market-dardania.test'], m.b);
     console.log(`  ✓ Portali: ${n} kërkesa për dokumente dhe 4 dokumente të ngarkuara nga pronari i Market Dardania`);
+    console.log(`  ✓ Kalendari: ${await calendarDemo(api, m.b)} afate të veta te Market Dardania`);
     console.log(`\nGati për ${Math.round((Date.now() - t0) / 1000)} s. Hyr në http://localhost:3000 (fjalëkalimi për të gjithë: ${PASSWORD}):`);
     console.log(`  ${EMAIL.padEnd(32)} zyra e kontabilitetit (të gjitha bizneset)`);
     for (const p of PEOPLE) console.log(`  ${p.email.padEnd(32)} ${p.label}`);

@@ -948,6 +948,8 @@ export const invoiceReminders = pgTable('invoice_reminders', {
 export const userSettings = pgTable('user_settings', {
   userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
   deadlineDigest: boolean('deadline_digest').notNull().default(true),
+  /** Ditët para afatit kur vjen njoftimi me email (0 = dita e afatit) */
+  digestDays: integer('digest_days').array().notNull().default(sql`'{5,2,0}'::int[]`),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -1431,3 +1433,52 @@ export const clientDocuments = pgTable('client_documents', {
   check('client_documents_period_ck', sql`${t.period} is null or extract(day from ${t.period}) = 1`),
   check('client_documents_link_ck', sql`(${t.linkedEntity} is null) = (${t.linkedEntityId} is null)`),
 ]);
+
+// ---------- Kalendari i afateve ----------
+
+export const calendarRepeat = pgEnum('calendar_repeat', ['none', 'monthly', 'quarterly', 'yearly']);
+
+/**
+ * Afatet e veta të biznesit (qiraja, licenca, sigurimi i automjetit, kontrata që skadon...), krahas afateve ligjore
+ * që kalendari i llogarit vetë. Përsëritja: çdo muaj, tremujor ose vit nga data e parë, deri në `until`.
+ */
+export const calendarEvents = pgTable('calendar_events', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  date: date('date').notNull(),
+  repeat: calendarRepeat('repeat').notNull().default('none'),
+  until: date('until'),
+  note: text('note'),
+  amount: numeric('amount', { precision: 18, scale: 2 }),
+  /** Sa ditë para afatit vjen njoftimi me email (edhe ditën e afatit) */
+  remindDays: integer('remind_days').notNull().default(3),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  index('calendar_events_business_idx').on(t.businessId, t.date),
+  check('calendar_events_title_ck', sql`length(btrim(${t.title})) between 3 and 200`),
+  check('calendar_events_until_ck', sql`${t.until} is null or (${t.repeat} <> 'none' and ${t.until} >= ${t.date})`),
+  check('calendar_events_remind_ck', sql`${t.remindDays} between 0 and 60`),
+  check('calendar_events_amount_ck', sql`${t.amount} is null or ${t.amount} >= 0`),
+]);
+
+/** Një përsëritje e afatit të vet e shënuar si e kryer (p.sh. qiraja e nëntorit u pagua). */
+export const calendarEventDone = pgTable('calendar_event_done', {
+  eventId: uuid('event_id').notNull().references(() => calendarEvents.id, { onDelete: 'cascade' }),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  occurrence: date('occurrence').notNull(),
+  doneBy: uuid('done_by').notNull().references(() => users.id),
+  doneAt: timestamp('done_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.eventId, t.occurrence] })]);
+
+/**
+ * Lidhja e kalendarit për telefonin (Google/Apple/Outlook Calendar): një token sekret për përdorues; në bazë vetëm hash-i.
+ * Kalendari i telefonit njofton vetë para afateve (VALARM).
+ */
+export const calendarFeeds = pgTable('calendar_feeds', {
+  userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull(),
+  createdAt: createdAt(),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+}, (t) => [uniqueIndex('calendar_feeds_token_uq').on(t.tokenHash)]);

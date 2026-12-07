@@ -10,6 +10,7 @@ type Entry = Item | { label: string; items: Item[] };
 const NAV: Entry[] = [
   { href: '', label: 'Paneli' },
   { href: 'documents', label: 'Dokumentet', perm: 'documents.upload' },
+  { href: 'calendar', label: 'Kalendari' },
   {
     label: 'Shitjet',
     items: [
@@ -59,8 +60,13 @@ const NAV: Entry[] = [
     ],
   },
   { href: 'reports', label: 'Raportet', also: ['trial-balance'], perm: 'reports.read' },
-  { href: 'settings', label: 'Të dhënat', perm: 'business.read' },
-  { href: 'users', label: 'Përdoruesit', adminOnly: true },
+  {
+    label: 'Biznesi',
+    items: [
+      { href: 'settings', label: 'Të dhënat e biznesit', perm: 'business.read' },
+      { href: 'users', label: 'Përdoruesit', adminOnly: true },
+    ],
+  },
 ];
 
 function isGroup(e: Entry): e is { label: string; items: Item[] } {
@@ -125,7 +131,7 @@ export function BusinessNav({ businessId, access }: { businessId: string; access
   return (
     <div ref={ref}>
       {/* Ekrane të gjera: një rresht me grupe */}
-      <nav className="hidden items-center gap-5 md:flex" aria-label="Menyja e biznesit">
+      <nav className="hidden items-center gap-4 lg:flex" aria-label="Menyja e biznesit">
         {NAV.map((e) => {
           if (!isGroup(e)) {
             return (
@@ -171,7 +177,7 @@ export function BusinessNav({ businessId, access }: { businessId: string; access
       </nav>
 
       {/* Ekrane të vogla: butoni "Menyja" me listë vertikale */}
-      <div className="md:hidden">
+      <div className="lg:hidden">
         <button
           type="button"
           className="flex w-full items-center justify-between py-2.5 text-sm font-medium text-slate-700"

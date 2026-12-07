@@ -36,7 +36,10 @@ export default function DashboardPage() {
         <section className="grid gap-4 lg:grid-cols-2">
           {d.deadlines.length > 0 && (
             <div className="card space-y-3">
-              <h2 className="font-semibold">Afatet</h2>
+              <div className="flex items-center justify-between">
+                <h2 className="font-semibold">Afatet</h2>
+                <Link className="text-sm text-blue-700 hover:underline" href={`/b/${businessId}/calendar`}>Kalendari →</Link>
+              </div>
               <ul className="divide-y divide-slate-100">
                 {d.deadlines.map((x) => <DeadlineRow key={x.key} d={x} href={href(x.href)} />)}
               </ul>

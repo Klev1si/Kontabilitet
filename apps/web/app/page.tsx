@@ -70,6 +70,7 @@ export default function HomePage() {
         <div className="mb-6 flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-semibold">Bizneset</h1>
+            {list.length > 0 && <Link href="/calendar" className="text-sm text-blue-700 hover:underline">Kalendari i afateve →</Link>}
             {office && list.length > 0 && (
               <p className="text-sm text-slate-500">
                 {upcoming ? `${upcoming} me afat brenda 7 ditëve` : 'Asnjë afat brenda 7 ditëve'} · {withTasks ? `${withTasks} me detyra ose borxhe të vonuara` : 'asnjë detyrë në pritje'}
