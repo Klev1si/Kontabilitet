@@ -40,8 +40,14 @@ export class MembersService {
   ) {}
 
   /** Përdoruesit e biznesit menaxhohen vetëm nga pronari/administratori i zyrës. */
-  private assertAdmin(ctx: BusinessContext) {
-    if (!ctx.role.startsWith('firm_')) throw new ForbiddenException('Vetëm pronari ose administratori i zyrës menaxhon përdoruesit e biznesit');
+  /**
+   * Lejen members.manage e kontrollon BusinessGuard (pronari/administratori i zyrës dhe kontabilisti kryesor).
+   * Askush nën nivelin e zyrës nuk ndryshon ose heq qasjen e vet (e ruan edhe baza).
+   */
+  private assertNotSelf(ctx: BusinessContext, userId: string) {
+    if (userId === ctx.userId && !ctx.role.startsWith('firm_')) {
+      throw new ForbiddenException('Nuk mund të ndryshoni ose hiqni qasjen tuaj; këtë e bën pronari ose administratori i zyrës');
+    }
   }
 
   private async assertRole(tx: Parameters<Parameters<DbService['asUser']>[1]>[0], roleKey: string) {
@@ -51,7 +57,6 @@ export class MembersService {
   }
 
   async list(ctx: BusinessContext) {
-    this.assertAdmin(ctx);
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const [b] = await tx.select({ firmId: businesses.firmId }).from(businesses).where(eq(businesses.id, ctx.businessId));
       const firmAdmins = await tx
@@ -81,7 +86,6 @@ export class MembersService {
 
   /** Krijon ftesën (ose zëvendëson atë të hapur për të njëjtin email) dhe e dërgon me email. */
   async invite(ctx: BusinessContext, input: z.infer<typeof InviteSchema>) {
-    this.assertAdmin(ctx);
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + INVITE_DAYS * 86400_000);
     const data = await this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
@@ -112,7 +116,6 @@ export class MembersService {
 
   /** Ridërgon ftesën me një lidhje të re; e vjetra nuk vlen më. */
   async resend(ctx: BusinessContext, invitationId: string) {
-    this.assertAdmin(ctx);
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + INVITE_DAYS * 86400_000);
     const data = await this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
@@ -140,7 +143,6 @@ export class MembersService {
   }
 
   async revoke(ctx: BusinessContext, invitationId: string) {
-    this.assertAdmin(ctx);
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const r = await tx.update(invitations).set({ revokedAt: new Date() })
         .where(and(eq(invitations.id, invitationId), eq(invitations.businessId, ctx.businessId), isNull(invitations.acceptedAt), isNull(invitations.revokedAt)))
@@ -152,7 +154,7 @@ export class MembersService {
   }
 
   async setRole(ctx: BusinessContext, userId: string, roleKey: string) {
-    this.assertAdmin(ctx);
+    this.assertNotSelf(ctx, userId);
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const role = await this.assertRole(tx, roleKey);
       const r = await tx.update(businessMembers).set({ roleKey: role.key })
@@ -165,7 +167,7 @@ export class MembersService {
   }
 
   async remove(ctx: BusinessContext, userId: string) {
-    this.assertAdmin(ctx);
+    this.assertNotSelf(ctx, userId);
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const r = await tx.delete(businessMembers)
         .where(and(eq(businessMembers.businessId, ctx.businessId), eq(businessMembers.userId, userId)))

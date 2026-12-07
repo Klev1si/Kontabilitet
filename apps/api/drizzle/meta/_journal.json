@@ -435,6 +435,13 @@
       "when": 1796666832875,
       "tag": "0061_bank_connections_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1796685748282,
+      "tag": "0062_member_managers",
+      "breakpoints": true
     }
   ]
 }

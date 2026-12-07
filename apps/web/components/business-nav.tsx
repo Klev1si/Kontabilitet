@@ -5,7 +5,7 @@ import { InstallApp } from '@/components/pwa';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
-type Item = { href: string; label: string; also?: string[]; perm?: string; adminOnly?: boolean };
+type Item = { href: string; label: string; also?: string[]; perm?: string };
 type Entry = Item | { label: string; items: Item[] };
 
 const NAV: Entry[] = [
@@ -72,7 +72,7 @@ const NAV: Entry[] = [
     label: 'Biznesi',
     items: [
       { href: 'settings', label: 'Të dhënat e biznesit', perm: 'business.read' },
-      { href: 'users', label: 'Përdoruesit', adminOnly: true },
+      { href: 'users', label: 'Përdoruesit', perm: 'members.manage' },
     ],
   },
 ];
@@ -83,7 +83,7 @@ function isGroup(e: Entry): e is { label: string; items: Item[] } {
 
 /** Menyja sipas lejeve: pa qasje (ende pa u ngarkuar) shfaqet vetëm Paneli. */
 function visibleNav(access?: { role: string; permissions: string[] }): Entry[] {
-  const can = (i: Item) => (i.adminOnly ? !!access?.role.startsWith('firm_') : !i.perm || !!access?.permissions.includes(i.perm));
+  const can = (i: Item) => !i.perm || !!access?.permissions.includes(i.perm);
   return NAV.flatMap((e): Entry[] => {
     if (!isGroup(e)) return can(e) ? [e] : [];
     const items = e.items.filter(can);

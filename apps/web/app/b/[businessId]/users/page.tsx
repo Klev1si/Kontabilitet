@@ -51,11 +51,15 @@ export default function UsersPage() {
   const [busy, setBusy] = useState(false);
   const base = `/businesses/${businessId}`;
 
+  // Pronari/administratori i zyrës dhe kontabilisti kryesor (leja members.manage)
   const isAdmin = !!business?.access?.role.startsWith('firm_');
+  const canManage = isAdmin || !!business?.access?.permissions.includes('members.manage');
+  const [me, setMe] = useState<string>();
   const load = useCallback(() => api<UsersOverview>(`${base}/users`).then(setData, (e) => setError(e.message)), [base]);
   useEffect(() => {
-    if (isAdmin) load();
-  }, [isAdmin, load]);
+    if (canManage) load();
+  }, [canManage, load]);
+  useEffect(() => { api<{ id: string }>('/auth/me').then((m) => setMe(m.id), () => undefined); }, []);
 
   async function run(fn: () => Promise<unknown>) {
     setError(undefined);
@@ -80,8 +84,8 @@ export default function UsersPage() {
     setBusy(false);
   }
 
-  if (business?.access && !isAdmin) {
-    return <p className="card text-slate-600">Përdoruesit e biznesit i menaxhon pronari ose administratori i zyrës së kontabilitetit.</p>;
+  if (business?.access && !canManage) {
+    return <p className="card text-slate-600">Përdoruesit e biznesit i menaxhon pronari ose administratori i zyrës dhe kontabilisti kryesor.</p>;
   }
 
   const roles = data ? sortRoles(data.roles) : [];
@@ -137,6 +141,9 @@ export default function UsersPage() {
                   <td className="pl-6 font-medium">{m.fullName}</td>
                   <td className="text-slate-600">{m.email}</td>
                   <td>
+                    {m.userId === me && !isAdmin ? (
+                      <span>{m.roleName} <span className="text-slate-500">· ju (rolin tuaj e ndryshon zyra)</span></span>
+                    ) : (
                     <select
                       className="input max-w-60 py-1"
                       value={m.roleKey}
@@ -150,16 +157,17 @@ export default function UsersPage() {
                     >
                       {roles.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
                     </select>
+                    )}
                   </td>
                   <td className="whitespace-nowrap tabular-nums text-slate-600">{fmtDate(m.since.slice(0, 10))}</td>
                   <td className="pr-6 text-right">
-                    <button
+                    {!(m.userId === me && !isAdmin) && <button
                       type="button"
                       className="text-sm text-red-700 hover:underline"
                       onClick={() => confirm(`T’i hiqet qasja ${m.fullName} në këtë biznes?`) && run(() => api(`${base}/users/${m.userId}`, { method: 'DELETE' }))}
                     >
                       Hiq qasjen
-                    </button>
+                    </button>}
                   </td>
                 </tr>
               ))}

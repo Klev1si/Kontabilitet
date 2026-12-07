@@ -204,4 +204,50 @@ describe('Përdoruesit e biznesit: ftesat, pranimi, rolet', () => {
     await c.end();
     expect(Object.fromEntries(rows.map((r) => [r.action, r.n]))).toMatchObject({ invite: 7, accept: 3, resend: 1, revoke: 1, set_member: 1, remove_member: 1 });
   });
+
+  it('kontabilisti kryesor menaxhon përdoruesit, por jo qasjen e vet; kontabilisti nuk i menaxhon', async () => {
+    const join = async (email: string, roleKey: string, fullName: string) => {
+      const inv = await admin.post(`/businesses/${b}/invitations`).send({ email, roleKey });
+      const a = agent();
+      const r = await a.post(`/invitations/${tokenOf(inv.body.link)}/register`).send({ fullName, password: 'fjalekalim-i-gjate' });
+      expect(r.status).toBe(201);
+      return { a, id: r.body.userId as string };
+    };
+    const chief = await join('kryesori@market.test', 'chief_accountant', 'Liridona Kryesore');
+    const acc = await join('kontabilisti2@market.test', 'accountant', 'Besnik Kontabilisti');
+
+    // Kontabilisti i zakonshëm: pa qasje te përdoruesit
+    expect((await acc.a.get(`/businesses/${b}/users`)).status).toBe(403);
+    expect((await acc.a.post(`/businesses/${b}/invitations`).send({ email: 'x2@test.ks', roleKey: 'cashier' })).status).toBe(403);
+
+    // Kontabilisti kryesor: sheh listën, fton, ndryshon rolin, heq qasjen
+    const list = (await chief.a.get(`/businesses/${b}/users`)).body;
+    expect(list.members.map((m: { fullName: string }) => m.fullName)).toContain('Besnik Kontabilisti');
+    const inv = await chief.a.post(`/businesses/${b}/invitations`).send({ email: 'arketari2@market.test', roleKey: 'cashier' });
+    expect(inv.status).toBe(201);
+    expect((await chief.a.post(`/businesses/${b}/invitations/${inv.body.id}/resend`)).status).toBe(200);
+    expect((await chief.a.delete(`/businesses/${b}/invitations/${inv.body.id}`)).status).toBe(200);
+    expect((await chief.a.put(`/businesses/${b}/users/${acc.id}`).send({ roleKey: 'auditor' })).status).toBe(200);
+    expect((await acc.a.get('/businesses')).body[0].access.role).toBe('auditor');
+    expect((await chief.a.delete(`/businesses/${b}/users/${acc.id}`)).status).toBe(200);
+    expect((await acc.a.get('/businesses')).body).toEqual([]);
+
+    // Jo qasja e vet: as nga API, as drejtpërdrejt në bazë
+    const self = await chief.a.put(`/businesses/${b}/users/${chief.id}`).send({ roleKey: 'cashier' });
+    expect(self.status).toBe(403);
+    expect(self.body.message).toMatch(/qasjen tuaj/);
+    expect((await chief.a.delete(`/businesses/${b}/users/${chief.id}`)).status).toBe(403);
+    await expect(asApp(chief.id, `update business_members set role_key = 'auditor' where user_id = $1`, [chief.id])).rejects.toThrow(/qasjen tuaj/);
+    // Shtimi i drejtpërdrejtë me ID (pa ftesë): vetëm zyra
+    expect((await chief.a.post(`/businesses/${b}/members`).send({ userId: acc.id, roleKey: 'accountant' })).status).toBe(403);
+    // Pronari i zyrës e ndryshon edhe kontabilistin kryesor
+    expect((await admin.put(`/businesses/${b}/users/${chief.id}`).send({ roleKey: 'accountant' })).status).toBe(200);
+    expect((await chief.a.get(`/businesses/${b}/users`)).status).toBe(403);
+    // Biznesi tjetër i zyrës: pa qasje
+    const firmId = (await admin.get('/auth/me')).body.firms[0].id;
+    const b2 = (await admin.post('/businesses').send({ firmId, name: 'Biznesi tjetër', categoryKey: 'services' })).body.id;
+    expect((await admin.put(`/businesses/${b}/users/${chief.id}`).send({ roleKey: 'chief_accountant' })).status).toBe(200);
+    expect((await chief.a.get(`/businesses/${b2}/users`)).status).toBe(404);
+    expect((await asApp(chief.id, `select count(*)::int as n from business_members where business_id = $1`, [b2])).rows[0].n).toBe(0);
+  });
 });

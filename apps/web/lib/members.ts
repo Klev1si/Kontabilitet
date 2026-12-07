@@ -14,7 +14,7 @@ export const ROLE_INFO: { key: string; text: string }[] = [
   { key: 'client_owner', text: 'Pronari i biznesit: sheh panelin, raportet, faturat dhe borxhet, por nuk ndryshon asgjë.' },
   { key: 'cashier', text: 'Punon me arkën dhe kuponët fiskalë; sheh artikujt dhe faturat, pa kontabilitet.' },
   { key: 'accountant', text: 'Regjistron faturat, bankën, arkën, pagat dhe inventarin; nuk mbyll periudhat.' },
-  { key: 'chief_accountant', text: 'Të gjitha modulet, përfshirë mbylljen e periudhave dhe të vitit.' },
+  { key: 'chief_accountant', text: 'Të gjitha modulet, përfshirë mbylljen e periudhave dhe të vitit dhe përdoruesit e biznesit (fton, ndryshon rolet, heq qasjen; jo qasjen e vet).' },
   { key: 'payroll', text: 'Vetëm punonjësit dhe listëpagesat.' },
   { key: 'auditor', text: 'Vetëm lexim në të gjitha modulet.' },
 ];

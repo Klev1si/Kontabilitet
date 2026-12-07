@@ -171,6 +171,8 @@ export class BusinessesController {
   @UseGuards(BusinessGuard)
   @RequirePermission('members.manage')
   addMember(@Ctx() ctx: BusinessContext, @Param('businessId') _id: string, @Body(new ZodPipe(AddMemberSchema)) body: z.infer<typeof AddMemberSchema>) {
+    // Shtimi i drejtpërdrejtë me ID (pa ftesë me email): vetëm pronari/administratori i zyrës.
+    if (!ctx.role.startsWith('firm_')) throw new ForbiddenException('Përdoruesit e rinj shtohen me ftesë (Biznesi → Përdoruesit)');
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       await tx
         .insert(businessMembers)

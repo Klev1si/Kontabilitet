@@ -367,13 +367,16 @@ Biznesi ngarkon faturat, ekstraktet dhe dokumentet e tjera; zyra i regjistron os
 
 ### Përdoruesit e biznesit
 
-Te **Përdoruesit** (menyja e biznesit, vetëm për pronarin/administratorin e zyrës) ftohet dikush me email dhe rol: pronari i biznesit (sheh raportet, faturat dhe borxhet, ngarkon dokumente; nuk sheh regjistrimet kontabël dhe nuk regjistron), arkëtari, kontabilisti, kontabilisti kryesor, llogaritësi i pagave ose auditori.
+Te **Përdoruesit** (menyja e biznesit, për pronarin/administratorin e zyrës dhe kontabilistin kryesor) ftohet dikush me email dhe rol: pronari i biznesit (sheh raportet, faturat dhe borxhet, ngarkon dokumente; nuk sheh regjistrimet kontabël dhe nuk regjistron), arkëtari, kontabilisti, kontabilisti kryesor, llogaritësi i pagave ose auditori.
 
 - I ftuari merr një lidhje që vlen 7 ditë dhe përdoret një herë. Pa llogari, krijon fjalëkalimin; me llogari, kyçet. Ftesën e pranon vetëm llogaria me email-in e ftesës.
 - Pa `SMTP_URL` email-i nuk dërgohet, por lidhja shfaqet te zyra për ta dërguar vetë (butoni "Kopjo").
 - Ftesat ridërgohen (lidhja e vjetër nuk vlen më) ose anulohen; rolet ndryshohen dhe qasja hiqet nga e njëjta faqe.
 - Menyja, paneli dhe butonat e veprimeve shfaqin vetëm atë që lejon roli; një faqe pa leje (edhe me lidhje direkte) tregon "Nuk keni qasje në këtë faqe". Lejet i zbaton edhe API-ja (me mesazh si "Roli juaj nuk lejon krijimin dhe ndryshimin e faturave") dhe baza (RLS).
-- Në bazë ruhet vetëm hash-i i tokenit. Ftesat i sheh vetëm zyra; pranimi bëhet me funksionin `app_accept_invitation`, që kontrollon afatin, statusin dhe email-in (`drizzle/0023_invitations_rules.sql`).
+- Kontabilisti kryesor fton, ndryshon rolet dhe heq qasjen vetëm në bizneset ku e ka këtë rol, por jo qasjen e vet:
+  këtë e ndryshon vetëm pronari/administratori i zyrës (e ruan edhe baza, `drizzle/0062_member_managers.sql`).
+  Shtimi i drejtpërdrejtë pa ftesë mbetet vetëm për zyrën.
+- Në bazë ruhet vetëm hash-i i tokenit. Ftesat i sheh vetëm kush menaxhon përdoruesit e atij biznesi; pranimi bëhet me funksionin `app_accept_invitation`, që kontrollon afatin, statusin dhe email-in (`drizzle/0023_invitations_rules.sql`).
 
 ### Verifikimi me dy hapa
 
