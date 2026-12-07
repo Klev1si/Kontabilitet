@@ -1,9 +1,13 @@
 /*
+ * Aplikacioni i instalueshëm: faqja "Pa lidhje" kur rrjeti mungon, ikonat dhe skedarët e ndarë me "Ndaj" (share target).
+ *
  * Arka pa lidhje: kjo faqe pune ruan skedarët e aplikacionit dhe të dhënat që i duhen arkës (biznesi, pajisjet,
  * artikujt), që faqja e Fiskalizimit të hapet edhe kur serveri nuk arrihet. Shitjet ruhen nga vetë faqja (localStorage).
  * Kujtesa e të dhënave fshihet kur përdoruesi del (top-bar.tsx).
  */
-const STATIC = 'kontabilist-static-v1';
+const STATIC = 'kontabilist-static-v2';
+const SHARE = 'kontabilist-share';
+const OFFLINE = '/offline';
 const DATA = 'kontabilist-data';
 
 const API_CACHED = [
@@ -14,7 +18,33 @@ const API_CACHED = [
 ];
 const PAGE_CACHED = /^\/b\/[^/]+\/fiscal\/?$/;
 
-self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('install', (e) => {
+  e.waitUntil((async () => {
+    const cache = await caches.open(STATIC);
+    await cache.addAll([OFFLINE, '/icons/icon-192.png']).catch(() => undefined);
+    await self.skipWaiting();
+  })());
+});
+
+/**
+ * "Ndaj" → Kontabilist: skedarët ruhen në kujtesën e shfletuesit (jo në server) dhe faqja /share i ngarkon
+ * te biznesi që zgjedh përdoruesi. Kështu funksionon edhe kur përdoruesi duhet të kyçet më parë.
+ */
+async function receiveShare(request) {
+  const form = await request.formData();
+  const cache = await caches.open(SHARE);
+  for (const k of await cache.keys()) await cache.delete(k);
+  let i = 0;
+  for (const f of form.getAll('file')) {
+    if (!(f instanceof File) || i >= 10) continue;
+    await cache.put(`/share/file/${i++}`, new Response(f, {
+      headers: { 'Content-Type': f.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(f.name || `dokument-${i}`) },
+    }));
+  }
+  const note = [form.get('title'), form.get('text')].filter((x) => typeof x === 'string' && x.trim()).join(' · ').slice(0, 500);
+  if (note) await cache.put('/share/note', new Response(note));
+  return Response.redirect(`/share?shared=${i}`, 303);
+}
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
     for (const k of await caches.keys()) if (k.startsWith('kontabilist-static-') && k !== STATIC) await caches.delete(k);
@@ -40,11 +70,15 @@ async function networkFirst(request, cacheKey) {
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (req.method === 'POST' && url.pathname === '/share') {
+    event.respondWith(receiveShare(req).catch(() => Response.redirect('/share?shared=error', 303)));
+    return;
+  }
+  if (req.method !== 'GET') return;
 
-  if (url.pathname.startsWith('/_next/static/')) {
+  if (url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/icons/')) {
     // Skedarë me hash në emër: nuk ndryshojnë
     event.respondWith((async () => {
       const cache = await caches.open(STATIC);
@@ -62,5 +96,10 @@ self.addEventListener('fetch', (event) => {
   }
   if (API_CACHED.some((r) => r.test(url.pathname))) {
     event.respondWith(networkFirst(req, url.pathname));
+    return;
+  }
+  // Faqet e tjera: rrjeti; pa rrjet, faqja "Pa lidhje" (me lidhjen për te arka)
+  if (req.mode === 'navigate') {
+    event.respondWith(fetch(req).catch(async () => (await caches.match(OFFLINE)) ?? Response.error()));
   }
 });

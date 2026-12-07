@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { InstallApp } from '@/components/pwa';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
@@ -206,6 +207,10 @@ export function BusinessNav({ businessId, access }: { businessId: string; access
                 ))}
               </div>
             ))}
+            <div className="col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-slate-100 pt-3">
+              {access?.permissions.includes('documents.upload') && <Link href="/share" className="font-medium text-blue-700">Dërgo dokument me foto</Link>}
+              <InstallApp />
+            </div>
           </nav>
         )}
       </div>

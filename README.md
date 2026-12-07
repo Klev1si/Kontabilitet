@@ -463,6 +463,32 @@ Paneli tregon afatin nga janari deri në mars.
 Rregullat (4 vjet humbje, 1% përfaqësimi) janë në `apps/api/src/common/income-tax.ts`, nga përmbledhjet e PwC dhe Deloitte; kontrolloji
 me kontabilistin. Rregullimet e tjera (p.sh. donacionet, shpenzimet pa dokument) shënohen me dorë.
 
+### Kalendari i afateve
+
+Faqja **Kalendari** (te çdo biznes, dhe për gjithë zyrën nga faqja e parë) tregon në muaj ose listë:
+
+- **Afatet ligjore** me statusin: TVSH-ja më 20, tatimi në burim dhe pagat më 15 të muajit pasues, parapagimet tremujore dhe deklarata vjetore më 31 mars. Shënohen "kryer" vetë kur deklarata dorëzohet, kësti regjistrohet ose deklarata vjetore dorëzohet.
+- **Dokumentet e kërkuara** nga klienti, **faturat e blerjes** që duhen paguar (sipas ditës) dhe **afatet e veta** (qiraja, lejet e punës, sigurimet) me përsëritje mujore, tremujore ose vjetore, shumë, shënim dhe "kujto X ditë para"; çdo përsëritje shënohet e kryer më vete (leja `calendar.manage`).
+- **Njoftimet me email**: te Cilësimet zgjidhen ditët para afatit (p.sh. 5, 2 dhe ditën e afatit); përmbledhja ditore përfshin edhe afatet e veta.
+- **Kalendari i telefonit**: te Cilësimet krijohet një lidhje private `.ics` (Google, Apple, Outlook) me kujtesat në orën 9:00; lidhja mund të fshihet dhe të krijohet e re.
+- **Baza**: afati i vet ndryshohet vetëm nga krijuesi brenda biznesit; shënimi "kryer" vetëm për një datë të vërtetë të përsëritjes; lidhja ruhet vetëm si hash (`drizzle/0055_calendar_rules.sql`).
+
+### Leximi i faturave të blerjes (OCR)
+
+Te **Faturë blerjeje** butoni "Lexo faturën (PDF/foto)" plotëson furnitorin, numrin, datat dhe shumat sipas normës së TVSH-së; dokumenti i klientit (Dokumentet → "Regjistro si faturë blerjeje") lexohet vetë. Asgjë nuk ruhet pa kontrollin e përdoruesit.
+
+- PDF me tekst lexohet drejtpërdrejt; PDF e skanuar dhe fotot me Tesseract (shqip + anglisht) në server, pa dërguar skedarin askund.
+- Furnitori gjendet sipas NUI-së, numrit të TVSH-së ose emrit (NUI-ja e vetë biznesit dhe të dhënat e blerësit anashkalohen); llogaria propozohet nga blerjet e mëparshme të furnitorit. Furnitori i ri shtohet me emrin, NUI-në dhe nr. e TVSH-së të plotësuara.
+- Paralajmërime: fatura me të njëjtin numër e regjistruar tashmë, shumat që nuk barazohen me totalin, vetëm totali (supozohet 18%), foto e paqartë.
+- Opsionale, **Claude** si lexues (artikujt rresht për rresht, edhe faturat e vështira): `OCR_ENGINE=claude` te `apps/api/.env`, me `ant auth login` ose `ANTHROPIC_API_KEY`. Atëherë fatura dërgohet te Anthropic; nëse s'arrihet, përdoret leximi lokal.
+
+### Aplikacioni në telefon (PWA)
+
+Kontabilist instalohet si aplikacion (Chrome/Edge/Android: "Instalo aplikacionin" lart ose te menyja; iPhone: Safari → Ndaj → Shto në ekranin bazë) dhe hapet pa shiritin e shfletuesit.
+
+- **Dërgo dokument** (`/share`): "Fotografo" hap kamerën direkt; ose zgjidhen PDF/foto. Pas instalimit, Kontabilist del te **Ndaj** i galerisë, email-it dhe aplikacioneve të skanimit: skedarët mbahen në telefon derisa përdoruesi zgjedh biznesin (edhe nëse duhet të kyçet më parë) dhe shkojnë te Dokumentet.
+- Pa lidhje shfaqet faqja "Pa lidhje"; arka punon si më parë pa lidhje. Në dalje fshihen kopjet në telefon.
+
 ## Struktura
 
 ```
@@ -804,7 +830,10 @@ PDF-në dhe email-in e faturës, turnet e arkës (mungesa në 5900, teprica në 
 ndryshimet në kapital (barazimi me 11xx dhe me bilancin) dhe bashkëngjitjet (lloji nga përmbajtja, lejet, heqja e butë) dhe dokumentin e kthimit
 te furnitori (numri KF dhe numri opsional i furnitorit, rabati ekstra me shifrat e një dokumenti të vërtetë, PDF, email, rregullat e bazës)
 dhe portalin e klientit (kërkesat e muajit, ngarkimi dhe dyfishimet, regjistrimi si faturë me bashkëngjitje, refuzimi dhe tërheqja,
-rihapja e kërkesës, pronari pa qasje në regjistrimet kontabël, ndarja mes bizneseve, rregullat e bazës).
+rihapja e kërkesës, pronari pa qasje në regjistrimet kontabël, ndarja mes bizneseve, rregullat e bazës) dhe kalendarin e afateve
+(përsëritjet në fund të muajit, statusi nga deklaratat, afatet e veta dhe "kryer" sipas datës, lidhja .ics me kujtesat, njoftimet sipas ditëve)
+dhe leximin e faturave (shumat në formate të ndryshme, dy norma TVSH-je, blerësi i anashkaluar, PDF me tekst dhe foto me OCR,
+furnitori sipas NUI-së, llogaria e zakonshme, fatura e dyfishtë, lejet, kthimi te leximi lokal kur Claude s'arrihet).
 
 ## Shënime
 

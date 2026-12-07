@@ -8,6 +8,13 @@ import { api } from '@/lib/api';
 type LoginResult = { userId?: string; twoFactorRequired?: boolean; challenge?: string; twoFactorSetupRequired?: boolean };
 type VerifyResult = { userId: string; method: 'totp' | 'recovery'; recoveryCodesLeft?: number };
 
+/** Kthimi pas hyrjes (p.sh. te /share kur u nda një faturë pa qenë i kyçur); vetëm shtigje të brendshme. */
+function nextPath() {
+  if (typeof window === 'undefined') return '/';
+  const n = new URLSearchParams(window.location.search).get('next') ?? '';
+  return /^\/(?![/\\])/.test(n) && !n.startsWith('/login') ? n : '/';
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const [error, setError] = useState<string>();
@@ -24,7 +31,7 @@ export default function LoginPage() {
     try {
       const r = await api<LoginResult>('/auth/login', { method: 'POST', json: { email: f.get('email'), password: f.get('password') } });
       if (r.twoFactorRequired && r.challenge) setChallenge(r.challenge);
-      else router.push(r.twoFactorSetupRequired ? '/settings?2fa=required' : '/');
+      else router.push(r.twoFactorSetupRequired ? '/settings?2fa=required' : nextPath());
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -40,7 +47,7 @@ export default function LoginPage() {
     try {
       const r = await api<VerifyResult>('/auth/login/verify', { method: 'POST', json: { challenge, code } });
       // Me kod rezervë: kujtoji sa kanë mbetur, te Cilësimet mund të krijojë të reja.
-      router.push(r.method === 'recovery' ? `/settings?recovery=${r.recoveryCodesLeft ?? 0}` : '/');
+      router.push(r.method === 'recovery' ? `/settings?recovery=${r.recoveryCodesLeft ?? 0}` : nextPath());
     } catch (err) {
       const msg = (err as Error).message;
       setError(msg);

@@ -21,7 +21,8 @@ export async function api<T = unknown>(path: string, init?: RequestInit & { json
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && typeof window !== 'undefined' && !path.startsWith('/auth/')) {
-      window.location.href = '/login';
+      const here = window.location.pathname + window.location.search;
+      window.location.href = here === '/' ? '/login' : `/login?next=${encodeURIComponent(here)}`;
     }
     // Zyra kërkon verifikimin me dy hapa dhe përdoruesi s'e ka aktivizuar: te Cilësimet.
     if (res.status === 403 && body.code === 'two_factor_setup_required' && typeof window !== 'undefined' && window.location.pathname !== '/settings') {

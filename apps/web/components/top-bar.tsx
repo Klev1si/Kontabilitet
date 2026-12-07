@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api, type Me } from '@/lib/api';
+import { InstallApp } from '@/components/pwa';
 
 export function TopBar({ me, title, children }: { me?: Me; title?: React.ReactNode; children?: React.ReactNode }) {
   const router = useRouter();
@@ -13,7 +14,10 @@ export function TopBar({ me, title, children }: { me?: Me; title?: React.ReactNo
     if (waiting > 0 && !confirm(`${waiting} shitje pa lidhje ende nuk janë dërguar. Mbeten në këtë shfletues dhe dërgohen kur të hapet sërish arka. Të dilni?`)) return;
     await api('/auth/logout', { method: 'POST' });
     // Kopjet e të dhënave për arkën pa lidhje i përkasin këtij përdoruesi
-    if ('caches' in window) await caches.delete('kontabilist-data').catch(() => undefined);
+    if ('caches' in window) {
+      await caches.delete('kontabilist-data').catch(() => undefined);
+      await caches.delete('kontabilist-share').catch(() => undefined);
+    }
     router.push('/login');
   }
   return (
@@ -28,6 +32,7 @@ export function TopBar({ me, title, children }: { me?: Me; title?: React.ReactNo
           </>
         )}
         <div className="ml-auto flex items-center gap-4 text-sm">
+          <InstallApp className="hidden sm:inline" />
           <Link href="/settings" className="whitespace-nowrap text-slate-600 hover:underline">{me ? me.fullName : 'Cilësimet'}</Link>
           <button onClick={logout} className="text-slate-600 hover:underline">Dil</button>
         </div>

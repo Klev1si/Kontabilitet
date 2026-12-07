@@ -217,6 +217,7 @@ function UploadCard({ base, request, onClose, onDone }: { base: string; request:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
 
   const submit = async () => {
     setBusy(true);
@@ -262,10 +263,18 @@ function UploadCard({ base, request, onClose, onDone }: { base: string; request:
       <div>
         <input ref={input} type="file" multiple className="hidden" accept="application/pdf,image/*,.xlsx,.xls,.csv,.xml,.docx"
           onChange={(e) => { setFiles([...files, ...Array.from(e.target.files ?? [])]); e.target.value = ''; }} />
-        <button type="button" className="w-full rounded-md border-2 border-dashed border-slate-300 p-5 text-sm text-slate-600 hover:border-blue-400 hover:text-blue-800"
-          onClick={() => input.current?.click()}>
-          Zgjidh skedarët ose bëj foto · PDF, foto, Excel deri në 20 MB
-        </button>
+        <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" aria-label="Fotografo dokumentin"
+          onChange={(e) => { setFiles([...files, ...Array.from(e.target.files ?? [])]); e.target.value = ''; }} />
+        <div className="flex gap-2">
+          <button type="button" className="flex-1 rounded-md border-2 border-dashed border-slate-300 p-5 text-sm text-slate-600 hover:border-blue-400 hover:text-blue-800"
+            onClick={() => input.current?.click()}>
+            Zgjidh skedarët · PDF, foto, Excel deri në 20 MB
+          </button>
+          <button type="button" className="rounded-md border-2 border-dashed border-slate-300 px-5 text-sm text-slate-600 hover:border-blue-400 hover:text-blue-800"
+            onClick={() => camera.current?.click()}>
+            Fotografo
+          </button>
+        </div>
         {files.length > 0 && (
           <ul className="mt-2 space-y-1 text-sm">
             {files.map((f, i) => (
