@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 
 const REPORTS = [
+  { href: 'analytics', title: 'Analitika', text: 'Trendi, marzhet, klientët dhe artikujt kryesorë, parashikimi i parasë për 8 javë.' },
   { href: 'reports/balance-sheet', title: 'Bilanci i gjendjes', text: 'Asetet, detyrimet dhe kapitali në një datë.' },
   { href: 'reports/income', title: 'Pasqyra e të ardhurave', text: 'Të hyrat, shpenzimet dhe fitimi për një periudhë, me krahasim me vitin e kaluar.' },
   { href: 'reports/cash-flow', title: 'Rrjedha e parasë', text: 'Nga fitimi te ndryshimi i parasë: veprimtaria, investimet dhe financimi (metoda indirekte).' },

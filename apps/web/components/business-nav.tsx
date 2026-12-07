@@ -60,7 +60,13 @@ const NAV: Entry[] = [
       { href: 'audit', label: 'Gjurmët e veprimeve', perm: 'audit.read' },
     ],
   },
-  { href: 'reports', label: 'Raportet', also: ['trial-balance'], perm: 'reports.read' },
+  {
+    label: 'Raportet',
+    items: [
+      { href: 'reports', label: 'Raportet financiare', also: ['trial-balance'], perm: 'reports.read' },
+      { href: 'analytics', label: 'Analitika', perm: 'reports.read' },
+    ],
+  },
   {
     label: 'Biznesi',
     items: [
