@@ -393,6 +393,20 @@
       "when": 1796660657795,
       "tag": "0055_calendar_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1796664817173,
+      "tag": "0056_projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1796664817952,
+      "tag": "0057_projects_rules",
+      "breakpoints": true
     }
   ]
 }

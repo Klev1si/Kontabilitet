@@ -31,6 +31,7 @@ const NAV: Entry[] = [
     ],
   },
   { href: 'inventory', label: 'Inventari', perm: 'inventory.read' },
+  { href: 'projects', label: 'Projektet' },
   {
     label: 'Banka & Arka',
     items: [

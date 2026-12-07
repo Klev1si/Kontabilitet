@@ -728,6 +728,107 @@ async function studio(api: Api, firmId: string) {
   return { b, reminders: rem };
 }
 
+// ---------- 4. Ndërtimi Dukagjini: ndërtim me projekte, preventiv dhe situacione ----------
+
+const BOQ = [
+  { code: '1.1', description: 'Gërmimi i dheut me makineri', unit: 'm³', quantity: '1200', unitPrice: '6.5' },
+  { code: '1.2', description: 'Mbushja me zhavor dhe ngjeshja', unit: 'm³', quantity: '600', unitPrice: '14' },
+  { code: '2.1', description: 'Betoni MB30 për themele dhe pllaka', unit: 'm³', quantity: '420', unitPrice: '115' },
+  { code: '2.2', description: 'Armatura B500 e përpunuar dhe e vendosur', unit: 'kg', quantity: '38000', unitPrice: '1.15' },
+  { code: '3.1', description: 'Muret me bllok qeramike 25 cm', unit: 'm²', quantity: '2600', unitPrice: '22' },
+  { code: '4.1', description: 'Kulmi me konstruksion druri dhe tjegulla', unit: 'm²', quantity: '1400', unitPrice: '38' },
+  { code: '5.1', description: 'Suvatimi i brendshëm', unit: 'm²', quantity: '5200', unitPrice: '7.5' },
+  { code: '6.1', description: 'Dyer dhe dritare PVC', unit: 'copë', quantity: '120', unitPrice: '260' },
+];
+/** Sa përqind e çdo pozicioni është kryer në fund të secilit muaj të kantierit (kumulative). */
+const PROGRESS: Record<string, number[]> = {
+  '1.1': [0.7, 1, 1, 1, 1], '1.2': [0.3, 0.9, 1, 1, 1], '2.1': [0, 0.45, 0.85, 1, 1], '2.2': [0, 0.4, 0.8, 1, 1],
+  '3.1': [0, 0, 0.25, 0.6, 0.85], '4.1': [0, 0, 0, 0.2, 0.55], '5.1': [0, 0, 0, 0, 0.15], '6.1': [0, 0, 0, 0, 0],
+};
+
+async function construction(api: Api, firmId: string) {
+  const b = new Biz(api, (await api.post('/businesses', { firmId, name: 'Ndërtimi Dukagjini Sh.p.k.', categoryKey: 'construction', legalForm: 'shpk', vatRegistered: true, nui: '810999111', vatNumber: '330999111', address: 'Rr. Lidhja e Prizrenit 8', municipality: 'Prizren' })).id, 'Ndërtimi Dukagjini Sh.p.k.');
+  await b.load();
+  b.bankId = (await api.post(b.p('/bank/accounts'), { name: 'Llogaria e kantiereve', iban: 'XK051212012345678906' })).id;
+  await api.put(b.p('/opening'), { date: `${Y}-01-01`, lines: [{ accountId: b.acc['1110'], debit: '80000' }, { accountId: b.acc['3100'], credit: '80000' }] });
+  await api.post(b.p('/opening/post'));
+  const investor = await b.partner({ name: 'Komuna e Prizrenit', nui: '810400099', email: 'prokurimi@komuna-prizren.test' });
+  const privateClient = await b.partner({ name: 'Familja Berisha', email: 'berisha@example.test' });
+  const concrete = await b.partner({ name: 'Betoni Dukagjini Sh.p.k.', isCustomer: false, isSupplier: true, nui: '810600001' });
+  const steel = await b.partner({ name: 'Hekurana Sh.p.k.', isCustomer: false, isSupplier: true, nui: '810600002' });
+  const roofer = await b.partner({ name: 'Kulmet Gashi (nënkontraktor)', isCustomer: false, isSupplier: true, nui: '810600003' });
+  const blocks = await b.partner({ name: 'Tulltorja Rahoveci', isCustomer: false, isSupplier: true, nui: '810600004' });
+  const cement = (await api.post(b.p('/inventory/items'), { code: 'CEM', name: 'Çimento 25 kg', unit: 'thes', vatRate: 18 })).id;
+  const wh = (await api.get(b.p('/inventory/warehouses')))[0].id;
+
+  // Kantieri nis 5 muaj para muajit aktual; situacioni çdo fund muaji, fatura lëshohet dhe paguhet pas 30 ditësh (minus garancia)
+  const start = Math.max(1, CUR_MONTH - 5);
+  const school = await api.post(b.p('/projects'), {
+    code: 'SH-01', name: 'Shkolla fillore në Arbanë', partnerId: investor, startDate: day(start, 3), endDate: `${Y + 1}-06-30`,
+    contractValue: '288800', budget: '235000', retentionPercent: '5', revenueAccountId: b.acc['4250'], vatRate: 18,
+    notes: 'Kontrata me Komunën e Prizrenit, tenderi i hapur. Garancia 5% lirohet pas pranimit teknik.',
+  });
+  const project = await api.post(b.p(`/projects/${school.id}/positions`), { positions: BOQ });
+  const pos = new Map<string, string>(project.positions.map((x: J) => [x.code, x.id]));
+  // Projekt i dytë, i vogël: shtëpi private pa preventiv (vetëm qendër kostoje dhe faturë me projekt)
+  const house = await api.post(b.p('/projects'), { code: 'SHT-02', name: 'Shtëpia Berisha (rinovim)', partnerId: privateClient, startDate: day(Math.max(1, CUR_MONTH - 2), 10), contractValue: '24000', budget: '17500', vatRate: 18 });
+  let situations = 0;
+  for (let k = 0; k < 5; k++) {
+    const m = start + k;
+    const d = (n: number) => day(m, n);
+    if (!d(28) || m >= CUR_MONTH) break;
+    const tag = { projectId: school.id };
+    const conc = await b.invoice({ kind: 'purchase', partnerId: concrete, number: `BD-${pad(m)}-${int(100, 999)}`, issueDate: d(12)!, dueDate: addDays(d(12)!, 30),
+      lines: [{ description: 'Beton MB30 me pompë', accountId: b.acc['5110'], quantity: [40, 150, 170, 60, 10][k], unitPrice: 78, vatRate: 18, ...tag }] });
+    b.payInvoiceByBank(conc, addDays(conc.issueDate, 28), conc.total, 'Betoni Dukagjini Sh.p.k.', false);
+    if (k >= 1 && k <= 3) {
+      const st = await b.invoice({ kind: 'purchase', partnerId: steel, number: `HK-${Y}-${pad(m)}`, issueDate: d(8)!, dueDate: addDays(d(8)!, 20),
+        lines: [{ description: 'Hekur armature B500, i prerë dhe i lakuar', accountId: b.acc['5110'], quantity: [0, 15000, 15000, 8000][k], unitPrice: 0.82, vatRate: 18, ...tag }] });
+      b.payInvoiceByBank(st, addDays(st.issueDate, 19), st.total, 'Hekurana Sh.p.k.', false);
+    }
+    if (k >= 2) {
+      const bl = await b.invoice({ kind: 'purchase', partnerId: blocks, number: `TR-${int(1000, 9999)}`, issueDate: d(5)!, dueDate: addDays(d(5)!, 30),
+        lines: [{ description: 'Bllok qeramike 25 cm (paleta)', accountId: b.acc['5110'], quantity: [0, 0, 22, 30, 22][k], unitPrice: 310, vatRate: 18, ...tag }] });
+      if (addDays(bl.issueDate, 30) < TODAY) b.payInvoiceByBank(bl, addDays(bl.issueDate, 30), bl.total, 'Tulltorja Rahoveci', false);
+    }
+    if (k >= 3) {
+      await b.invoice({ kind: 'purchase', partnerId: roofer, number: `KG-${pad(m)}`, issueDate: d(25)!, dueDate: addDays(d(25)!, 45),
+        lines: [{ description: 'Punimet e kulmit sipas kontratës së nënkontraktimit', accountId: b.acc['5150'], quantity: 1, unitPrice: [0, 0, 0, 5000, 9000][k], vatRate: 18, ...tag }] });
+    }
+    // Çimento në magazinë, pastaj dalje për kantierin
+    const cem = await b.invoice({ kind: 'purchase', partnerId: concrete, number: `BD-C-${pad(m)}`, issueDate: d(3)!, dueDate: d(3)!,
+      lines: [{ description: 'Çimento 25 kg', accountId: b.acc['1300'], itemId: cement, quantity: 300, unitPrice: 5.8, vatRate: 18 }] });
+    b.payInvoiceByBank(cem, cem.issueDate, cem.total, 'Betoni Dukagjini Sh.p.k.', false);
+    await api.post(b.p('/inventory/documents'), { kind: 'issue', date: d(20)!, warehouseId: wh, description: 'Çimento për kantierin e shkollës', counterpartAccountId: b.acc['5110'], ...tag, lines: [{ itemId: cement, quantity: 240 }] });
+    // Paga e ekipit në kantier (regjistrim me dorë, e ngarkuar projektit)
+    const wages = money([4500, 6000, 7000, 7000, 6500][k]);
+    await api.post(b.p('/journal'), { date: d(28)!, description: `Paga e ekipit në kantier ${pad(m)}/${Y}`, post: true, lines: [
+      { accountId: b.acc['5200'], debit: wages, projectId: school.id }, { accountId: b.acc['2300'], credit: wages }] });
+    b.tx({ date: d(28)!, text: `Pagat e kantierit ${pad(m)}/${Y}`, party: 'Punonjësit', amount: -Number(wages), match: { lines: [{ accountId: b.acc['2300'], amount: wages }] } });
+    // Situacioni i muajit
+    const lines = BOQ.map((x) => ({ positionId: pos.get(x.code)!, cumulative: String(Math.round(Number(x.quantity) * PROGRESS[x.code][k])) }))
+      .filter((l) => Number(l.cumulative) > 0);
+    const s = await api.post(b.p(`/projects/${school.id}/situations`), { date: d(28)!, dueDate: addDays(d(28)!, 30), lines });
+    situations++;
+    // Situacioni i fundit mbetet në draft për ta parë kontabilisti
+    if (m === CUR_MONTH - 1) continue;
+    const inv = await api.post(b.p(`/invoices/${s.invoiceId}/issue`));
+    const paid = r2(Number(inv.total) - Number(s.retention));
+    if (addDays(d(28)!, 30) < TODAY) b.payInvoiceByBank({ id: inv.id, number: inv.number }, addDays(d(28)!, 30), paid, 'Komuna e Prizrenit', true);
+  }
+  const hd = day(Math.max(1, CUR_MONTH - 1), 15);
+  if (hd) {
+    await b.invoice({ kind: 'purchase', partnerId: blocks, number: `TR-${int(1000, 9999)}`, issueDate: hd, dueDate: addDays(hd, 30),
+      lines: [{ description: 'Pllaka dhe ngjitës për banjot', accountId: b.acc['5110'], quantity: 1, unitPrice: 3800, vatRate: 18, projectId: house.id }] });
+    await b.invoice({ kind: 'sales', partnerId: privateClient, issueDate: addDays(hd, 5), dueDate: addDays(hd, 20),
+      lines: [{ description: 'Rinovimi i banjove dhe kuzhinës: faza e parë', accountId: b.acc['4250'], quantity: 1, unitPrice: 9500, vatRate: 18, projectId: house.id }] });
+  }
+  await b.payVat();
+  b.bankFees();
+  await b.importBank();
+  return { b, situations };
+}
+
 // ---------- 3. Berberi Ardi: biznes individual, pa TVSH, vetëm arkë ----------
 
 async function barber(api: Api, firmId: string) {
@@ -878,6 +979,8 @@ async function main() {
     console.log(`  ✓ ${s.b.name}: ${s.b.stats.sales} fatura shitjeje, ${s.b.stats.purchases} blerjeje, ${s.b.stats.bankTx} lëvizje bankare`);
     const r = await barber(api, firmId);
     console.log(`  ✓ ${r.b.name}: ${r.b.stats.sales} fatura shitjeje, ${r.b.stats.purchases} blerjeje, ${r.b.stats.cashDocs} mandate arke`);
+    const c = await construction(api, firmId);
+    console.log(`  ✓ ${c.b.name}: 2 projekte, preventivi i shkollës me ${BOQ.length} pozicione dhe ${c.situations} situacione`);
     const users = await people(api, base, { market: m.b, studio: s.b });
     console.log(`  ✓ ${PEOPLE.length} përdorues të bizneseve dhe 1 ftesë në pritje`);
     const n = await portal(api, users['pronari@market-dardania.test'], m.b);

@@ -61,7 +61,12 @@ export const BASE_CHART: TemplateAccount[] = [
 /** Llogari shtesë sipas kategorisë së biznesit. */
 export const CATEGORY_EXTRAS: Record<string, TemplateAccount[]> = {
   hospitality: [{ code: '4110', name: 'Të hyrat nga ushqimi dhe pijet', type: 'revenue', parentCode: '4' }],
-  construction: [{ code: '1350', name: 'Punimet në vazhdim', type: 'asset', parentCode: '1' }],
+  construction: [
+    { code: '1350', name: 'Punimet në vazhdim', type: 'asset', parentCode: '1' },
+    { code: '4250', name: 'Të hyrat nga punimet e ndërtimit', type: 'revenue', parentCode: '4' },
+    { code: '5110', name: 'Materialet e ndërtimit', type: 'expense', parentCode: '5' },
+    { code: '5150', name: 'Nënkontraktorët', type: 'expense', parentCode: '5' },
+  ],
   manufacturing: [
     { code: '1310', name: 'Lëndët e para', type: 'asset', parentCode: '1' },
     { code: '1320', name: 'Produktet e gatshme', type: 'asset', parentCode: '1' },

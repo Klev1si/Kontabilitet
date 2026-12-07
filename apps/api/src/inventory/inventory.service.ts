@@ -30,12 +30,13 @@ export const ItemUpdateSchema = ItemSchema.partial();
 export const DocumentSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('receipt'), date: z.iso.date(), warehouseId: z.uuid(), description: z.string().trim().min(2).max(300),
-    counterpartAccountId: z.uuid(),
+    counterpartAccountId: z.uuid(), projectId: z.uuid().nullish().transform((v) => v ?? null),
     lines: z.array(z.object({ itemId: z.uuid(), quantity: positive(3, 'Sasia'), unitCost: decimal(4, 'Kosto') })).min(1).max(500),
   }),
   z.object({
     kind: z.literal('issue'), date: z.iso.date(), warehouseId: z.uuid(), description: z.string().trim().min(2).max(300),
-    counterpartAccountId: z.uuid(),
+    /** Dalja e materialit për një projekt (kantier): kosto i ngarkohet projektit */
+    counterpartAccountId: z.uuid(), projectId: z.uuid().nullish().transform((v) => v ?? null),
     lines: z.array(z.object({ itemId: z.uuid(), quantity: positive(3, 'Sasia') })).min(1).max(500),
   }),
   z.object({
@@ -238,6 +239,7 @@ export class InventoryService {
       const id = await this.post(tx, ctx, {
         kind: input.kind, date: input.date, warehouseId: wh.id, toWarehouseId: input.kind === 'transfer' ? input.toWarehouseId : null,
         description: input.description, counterpartAccountId: counterpart, moves,
+        projectId: input.kind === 'receipt' || input.kind === 'issue' ? input.projectId : null,
       });
       return this.load(tx, id);
     });
@@ -253,8 +255,11 @@ export class InventoryService {
     const wh = inv.warehouseId ? await this.warehouse(tx, inv.warehouseId) : await this.defaultWarehouse(tx, ctx);
     const [p] = await tx.select({ name: partners.name }).from(partners).where(eq(partners.id, inv.partnerId));
     const sale = inv.kind === 'sales';
+    // Kosto e mallit të shitur i ngarkohet projektit kur të gjithë artikujt e faturës janë të një projekti
+    const projectIds = [...new Set(lines.map((l) => l.projectId))];
     return this.post(tx, ctx, {
       kind: sale ? 'sale' : 'purchase', date: inv.issueDate, warehouseId: wh.id, invoiceId,
+      projectId: sale && projectIds.length === 1 ? projectIds[0] : null,
       description: `Fatura ${sale ? 'e shitjes' : 'e blerjes'} nr. ${inv.number} · ${p.name}`,
       moves: lines.map((l) => ({
         itemId: l.itemId!, warehouseId: wh.id,
@@ -416,6 +421,8 @@ export class InventoryService {
   private async post(tx: Tx, ctx: BusinessContext, d: {
     kind: Kind; date: string; warehouseId: string; toWarehouseId?: string | null; description: string; counterpartAccountId?: string | null;
     invoiceId?: string; couponId?: string; creditNoteId?: string; moves: { itemId: string; warehouseId: string; quantity: Decimal; value?: Decimal }[];
+    /** Projekti: rreshti i kostos (kundërparti ose 5100) i ngarkohet atij */
+    projectId?: string | null;
   }) {
     const ids = [...new Set(d.moves.map((m) => m.itemId))];
     const its = await tx.select({ id: items.id, name: items.name, active: items.active, stockAccountId: items.stockAccountId }).from(items).where(inArray(items.id, ids));
@@ -463,7 +470,7 @@ export class InventoryService {
         byStock.set(acc, (byStock.get(acc) ?? new Decimal(0)).plus(m.value));
       }
       const other = d.kind === 'sale' || d.kind === 'pos' || d.kind === 'sale_return' || d.kind === 'pos_return' ? await this.accountId(tx, COGS) : d.counterpartAccountId ?? null;
-      const lines: { accountId: string; debit: string; credit: string; memo?: string }[] = [];
+      const lines: { accountId: string; debit: string; credit: string; memo?: string; projectId?: string | null }[] = [];
       for (const [acc, v] of byStock) if (!v.isZero()) lines.push({ accountId: acc, debit: v.gt(0) ? v.toFixed(2) : '0', credit: v.lt(0) ? v.neg().toFixed(2) : '0' });
       if (d.kind === 'count') {
         const out = moves.filter((m) => m.value.lt(0)).reduce((s, m) => s.plus(m.value.neg()), new Decimal(0));
@@ -472,7 +479,7 @@ export class InventoryService {
         if (!inn.isZero()) lines.push({ accountId: await this.accountId(tx, SURPLUS), debit: '0', credit: inn.toFixed(2), memo: 'Tepricë në inventarizim' });
       } else {
         const total = moves.reduce((s, m) => s.plus(m.value), new Decimal(0));
-        if (!total.isZero()) lines.push({ accountId: other!, debit: total.lt(0) ? total.neg().toFixed(2) : '0', credit: total.gt(0) ? total.toFixed(2) : '0' });
+        if (!total.isZero()) lines.push({ accountId: other!, debit: total.lt(0) ? total.neg().toFixed(2) : '0', credit: total.gt(0) ? total.toFixed(2) : '0', projectId: d.projectId ?? null });
       }
       if (lines.length >= 2) {
         entryId = await this.ledger.insertEntry(tx, ctx, { date: d.date, description: `${KIND_LABEL[d.kind]} · ${d.description}`, source: 'inventory', post: true, lines });
@@ -486,7 +493,7 @@ export class InventoryService {
     const [doc] = await tx.insert(stockDocuments).values({
       businessId: ctx.businessId, kind: d.kind, number, date: d.date, warehouseId: d.warehouseId, toWarehouseId: d.toWarehouseId ?? null,
       description: d.description, counterpartAccountId: d.counterpartAccountId ?? null, invoiceId: d.invoiceId ?? null, couponId: d.couponId ?? null,
-      creditNoteId: d.creditNoteId ?? null, journalEntryId: entryId, createdBy: ctx.userId,
+      creditNoteId: d.creditNoteId ?? null, projectId: d.projectId ?? null, journalEntryId: entryId, createdBy: ctx.userId,
     }).returning({ id: stockDocuments.id });
     await tx.insert(stockMovements).values(moves.map((m) => ({
       businessId: ctx.businessId, documentId: doc.id, itemId: m.itemId, warehouseId: m.warehouseId, date: d.date,

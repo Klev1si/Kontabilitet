@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { ProjectSelect, useProjects } from '@/components/project-select';
 import { api, eur, qty, type Account } from '@/lib/api';
 import { KIND_LABEL, MANUAL_KINDS, type Item, type StockDoc, type Warehouse } from '@/lib/inventory';
 
@@ -28,6 +29,8 @@ export function NewDocument({ businessId, warehouses, items, accounts, onCancel,
   const [toWarehouseId, setToWarehouseId] = useState('');
   const [description, setDescription] = useState('');
   const [counterpartAccountId, setCounterpart] = useState('');
+  const [projectId, setProjectId] = useState('');
+  const projects = useProjects(businessId);
   const [lines, setLines] = useState<Line[]>([emptyLine()]);
   const [book, setBook] = useState<Map<string, Item>>(new Map());
   const [busy, setBusy] = useState(false);
@@ -60,7 +63,7 @@ export function NewDocument({ businessId, warehouses, items, accounts, onCancel,
       const body = {
         kind, date, warehouseId, description,
         ...(kind === 'transfer' ? { toWarehouseId } : {}),
-        ...(needsCounterpart ? { counterpartAccountId } : {}),
+        ...(needsCounterpart ? { counterpartAccountId, projectId: projectId || null } : {}),
         lines: filled.map((l) => kind === 'receipt' ? { itemId: l.itemId, quantity: l.quantity, unitCost: l.unitCost }
           : kind === 'count' ? { itemId: l.itemId, counted: l.quantity, ...(l.unitCost ? { unitCost: l.unitCost } : {}) }
           : { itemId: l.itemId, quantity: l.quantity }),
@@ -117,6 +120,12 @@ export function NewDocument({ businessId, warehouses, items, accounts, onCancel,
               <option value="">Zgjidh…</option>
               {counterparts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
             </select>
+          </div>
+        )}
+        {needsCounterpart && projects.some((p) => p.status === 'active') && (
+          <div>
+            <label className="label" htmlFor="doc-project">{kind === 'issue' ? 'Për projektin / kantierin' : 'Projekti'}</label>
+            <ProjectSelect projects={projects} value={projectId} onChange={setProjectId} label="Projekti" />
           </div>
         )}
         <div className="md:col-span-4">

@@ -80,7 +80,14 @@ export function vatBreakdown(lines: (LineAmounts & { vatRate: string })[]) {
     .map(([rate, v]) => ({ rate, net: v.net.toFixed(2), vat: v.vat.toFixed(2) }));
 }
 
-export type JournalLine = { accountId: string; debit: string; credit: string; memo?: string };
+export type JournalLine = { accountId: string; debit: string; credit: string; memo?: string; projectId?: string | null };
+
+/** Grupimi i rreshtave të librit sipas llogarisë dhe projektit (qendrës së kostos). */
+const keyOf = (accountId: string, projectId?: string | null) => `${accountId}|${projectId ?? ''}`;
+const fromKey = (k: string) => {
+  const [accountId, projectId] = k.split('|');
+  return { accountId, projectId: projectId || null };
+};
 
 /**
  * Regjistrimi kontabël i një fature.
@@ -93,7 +100,7 @@ export function invoiceJournalLines(args: {
   kind: 'sales' | 'purchase';
   vatRegistered: boolean;
   /** Blerje: `vatDeductible: false` e çon TVSH-në e rreshtit në kosto (p.sh. përfaqësim, vetura) */
-  lines: (LineAmounts & { accountId: string; vatDeductible?: boolean })[];
+  lines: (LineAmounts & { accountId: string; vatDeductible?: boolean; projectId?: string | null })[];
   control: { receivables: string; payables: string; vatPayable: string; vatDeductible: string };
   memo: string;
 }): JournalLine[] {
@@ -104,7 +111,8 @@ export function invoiceJournalLines(args: {
   for (const l of lines) {
     const deductible = kind === 'sales' || (vatRegistered && l.vatDeductible !== false);
     const amount = deductible ? new Decimal(l.net) : new Decimal(l.total);
-    byAccount.set(l.accountId, (byAccount.get(l.accountId) ?? new Decimal(0)).plus(amount));
+    const k = keyOf(l.accountId, l.projectId);
+    byAccount.set(k, (byAccount.get(k) ?? new Decimal(0)).plus(amount));
     if (deductible) vat = vat.plus(l.vat);
     total = total.plus(l.total);
   }
@@ -114,8 +122,8 @@ export function invoiceJournalLines(args: {
   const isSales = kind === 'sales';
 
   out.push({ accountId: isSales ? control.receivables : control.payables, ...side(total, isSales), memo });
-  for (const [accountId, amount] of byAccount) {
-    if (!amount.isZero()) out.push({ accountId, ...side(amount, !isSales), memo });
+  for (const [k, amount] of byAccount) {
+    if (!amount.isZero()) out.push({ ...fromKey(k), ...side(amount, !isSales), memo });
   }
   if (!vat.isZero()) {
     out.push({ accountId: isSales ? control.vatPayable : control.vatDeductible, ...side(vat, !isSales), memo: `TVSH · ${memo}` });
@@ -162,7 +170,7 @@ export function customsJournalLines(args: {
  *  Kr 1200 Klientët (sa ul borxhin e faturës) / Kr 2120 Kthime klientëve (pjesa që i kthehet klientit).
  */
 export function creditNoteJournalLines(args: {
-  lines: (LineAmounts & { accountId: string })[];
+  lines: (LineAmounts & { accountId: string; projectId?: string | null })[];
   applied: string;
   refund: string;
   accounts: { receivables: string; vatPayable: string; refunds: string };
@@ -172,11 +180,12 @@ export function creditNoteJournalLines(args: {
   const byAccount = new Map<string, Decimal>();
   let vat = new Decimal(0);
   for (const l of lines) {
-    byAccount.set(l.accountId, (byAccount.get(l.accountId) ?? new Decimal(0)).plus(l.net));
+    const k = keyOf(l.accountId, l.projectId);
+    byAccount.set(k, (byAccount.get(k) ?? new Decimal(0)).plus(l.net));
     vat = vat.plus(l.vat);
   }
   const out: JournalLine[] = [];
-  for (const [accountId, amount] of byAccount) if (!amount.isZero()) out.push({ accountId, debit: amount.toFixed(2), credit: '0', memo });
+  for (const [k, amount] of byAccount) if (!amount.isZero()) out.push({ ...fromKey(k), debit: amount.toFixed(2), credit: '0', memo });
   if (!vat.isZero()) out.push({ accountId: accounts.vatPayable, debit: vat.toFixed(2), credit: '0', memo: `TVSH · ${memo}` });
   if (new Decimal(applied).gt(0)) out.push({ accountId: accounts.receivables, debit: '0', credit: new Decimal(applied).toFixed(2), memo });
   if (new Decimal(refund).gt(0)) out.push({ accountId: accounts.refunds, debit: '0', credit: new Decimal(refund).toFixed(2), memo: `Për t'u kthyer · ${memo}` });
@@ -192,7 +201,7 @@ export function creditNoteJournalLines(args: {
  */
 export function purchaseCreditNoteJournalLines(args: {
   /** `vatDeductible`: si në rreshtin e faturës; i pazbritshëm del nga kosto me TVSH */
-  lines: (LineAmounts & { accountId: string; stock?: { accountId: string; value: string } | null; item?: boolean; vatDeductible?: boolean })[];
+  lines: (LineAmounts & { accountId: string; stock?: { accountId: string; value: string } | null; item?: boolean; vatDeductible?: boolean; projectId?: string | null })[];
   vatRegistered: boolean;
   applied: string;
   refund: string;
@@ -202,26 +211,29 @@ export function purchaseCreditNoteJournalLines(args: {
   const { lines, vatRegistered, applied, refund, accounts, memo } = args;
   // shuma me shenjë: pozitive = kredi
   const credit = new Map<string, Decimal>();
-  const add = (acc: string, v: Decimal) => credit.set(acc, (credit.get(acc) ?? new Decimal(0)).plus(v));
+  const add = (acc: string, v: Decimal, projectId?: string | null) => {
+    const k = keyOf(acc, projectId);
+    credit.set(k, (credit.get(k) ?? new Decimal(0)).plus(v));
+  };
   let vat = new Decimal(0);
   for (const l of lines) {
     const deductible = vatRegistered && l.vatDeductible !== false;
     const amount = new Decimal(deductible ? l.net : l.total);
     if (deductible) vat = vat.plus(l.vat);
     if (!l.item) {
-      add(l.accountId, amount);
+      add(l.accountId, amount, l.projectId);
       continue;
     }
     const sv = new Decimal(l.stock?.value ?? 0);
     if (l.stock && !sv.isZero()) add(l.stock.accountId, sv);
-    if (!amount.minus(sv).isZero()) add(accounts.cogs, amount.minus(sv));
+    if (!amount.minus(sv).isZero()) add(accounts.cogs, amount.minus(sv), l.projectId);
   }
   const out: JournalLine[] = [];
   if (new Decimal(applied).gt(0)) out.push({ accountId: accounts.payables, debit: new Decimal(applied).toFixed(2), credit: '0', memo });
   if (new Decimal(refund).gt(0)) out.push({ accountId: accounts.refunds, debit: new Decimal(refund).toFixed(2), credit: '0', memo: `Për t'u kthyer nga furnitori · ${memo}` });
-  for (const [accountId, v] of credit) {
+  for (const [k, v] of credit) {
     if (v.isZero()) continue;
-    out.push({ accountId, debit: v.lt(0) ? v.neg().toFixed(2) : '0', credit: v.gt(0) ? v.toFixed(2) : '0', memo });
+    out.push({ ...fromKey(k), debit: v.lt(0) ? v.neg().toFixed(2) : '0', credit: v.gt(0) ? v.toFixed(2) : '0', memo });
   }
   if (!vat.isZero()) out.push({ accountId: accounts.vatDeductible, debit: '0', credit: vat.toFixed(2), memo: `TVSH · ${memo}` });
   return out;

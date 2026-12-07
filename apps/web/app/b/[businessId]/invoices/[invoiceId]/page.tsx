@@ -161,7 +161,7 @@ export default function InvoicePage() {
                 <td className="tabular-nums text-slate-500">{l.lineNo}</td>
                 <td>
                   {l.description}
-                  {!seller && <div className="text-xs text-slate-500 print:hidden">{l.accountCode} · {l.accountName}</div>}
+                  {!seller && <div className="text-xs text-slate-500 print:hidden">{l.accountCode} · {l.accountName}{l.projectCode && <> · Projekti <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/projects/${l.projectId}`}>{l.projectCode}</Link></>}</div>}
                 </td>
                 <td className="num">{qty(l.quantity)} {l.unit}</td>
                 <td className="num">{eur(l.unitPrice)}</td>

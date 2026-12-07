@@ -17,6 +17,8 @@ export const JournalLineSchema = z.object({
   debit: money.default('0'),
   credit: money.default('0'),
   memo: z.string().max(500).optional(),
+  /** Projekti / qendra e kostos (opsional) */
+  projectId: z.uuid().nullish().transform((v) => v ?? null),
 });
 
 export const CreateEntrySchema = z.object({
@@ -115,7 +117,7 @@ export class LedgerService {
   async insertEntry(
     tx: Tx,
     ctx: BusinessContext,
-    input: { date: string; description: string; source: string; post: boolean; lines: { accountId: string; debit: string; credit: string; memo?: string }[] },
+    input: { date: string; description: string; source: string; post: boolean; lines: { accountId: string; debit: string; credit: string; memo?: string; projectId?: string | null }[] },
   ) {
     assertBalanced(input.lines);
     const id = randomUUID();
@@ -124,7 +126,7 @@ export class LedgerService {
     });
     await tx.insert(journalLines).values(
       input.lines.map((l, i) => ({
-        businessId: ctx.businessId, entryId: id, accountId: l.accountId, debit: l.debit, credit: l.credit, memo: l.memo, lineNo: i + 1,
+        businessId: ctx.businessId, entryId: id, accountId: l.accountId, debit: l.debit, credit: l.credit, memo: l.memo, lineNo: i + 1, projectId: l.projectId ?? null,
       })),
     );
     if (input.post) await tx.update(journalEntries).set({ status: 'posted' }).where(eq(journalEntries.id, id));
@@ -204,7 +206,7 @@ export class LedgerService {
     });
     await tx.insert(journalLines).values(
       entry.lines.map((l, i) => ({
-        businessId: ctx.businessId, entryId: newId, accountId: l.accountId, debit: l.credit, credit: l.debit, memo: l.memo, lineNo: i + 1,
+        businessId: ctx.businessId, entryId: newId, accountId: l.accountId, debit: l.credit, credit: l.debit, memo: l.memo, lineNo: i + 1, projectId: l.projectId,
       })),
     );
     await tx.update(journalEntries).set({ status: 'posted' }).where(eq(journalEntries.id, newId));
@@ -300,7 +302,7 @@ export class LedgerService {
       .select({
         id: journalLines.id, lineNo: journalLines.lineNo, accountId: journalLines.accountId,
         accountCode: accounts.code, accountName: accounts.name,
-        debit: journalLines.debit, credit: journalLines.credit, memo: journalLines.memo,
+        debit: journalLines.debit, credit: journalLines.credit, memo: journalLines.memo, projectId: journalLines.projectId,
       })
       .from(journalLines)
       .innerJoin(accounts, eq(accounts.id, journalLines.accountId))

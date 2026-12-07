@@ -2,15 +2,16 @@
 
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ProjectSelect, useProjects } from '@/components/project-select';
 import { api, eur, type Account, type EntrySummary } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
 
-type Line = { accountId: string; debit: string; credit: string; memo: string };
+type Line = { accountId: string; debit: string; credit: string; memo: string; projectId: string };
 type EntryDetail = EntrySummary & {
   lines: { id: string; accountCode: string; accountName: string; debit: string; credit: string; memo: string | null }[];
 };
 
-const emptyLine = (): Line => ({ accountId: '', debit: '', credit: '', memo: '' });
+const emptyLine = (): Line => ({ accountId: '', debit: '', credit: '', memo: '', projectId: '' });
 const today = () => new Date().toISOString().slice(0, 10);
 const cents = (v: string) => Math.round(Number(v || 0) * 100);
 
@@ -42,6 +43,8 @@ export default function JournalPage() {
   const [description, setDescription] = useState('');
   const [lines, setLines] = useState<Line[]>([emptyLine(), emptyLine()]);
   const [busy, setBusy] = useState(false);
+  const projects = useProjects(businessId);
+  const showProjects = projects.some((p) => p.status === 'active');
 
   const load = useCallback(async () => {
     const [a, e] = await Promise.all([
@@ -78,7 +81,7 @@ export default function JournalPage() {
           post,
           lines: lines
             .filter((l) => l.accountId && (l.debit || l.credit))
-            .map((l) => ({ accountId: l.accountId, debit: l.debit || '0', credit: l.credit || '0', memo: l.memo || undefined })),
+            .map((l) => ({ accountId: l.accountId, debit: l.debit || '0', credit: l.credit || '0', memo: l.memo || undefined, projectId: l.projectId || null })),
         },
       });
       setDescription('');
@@ -134,7 +137,7 @@ export default function JournalPage() {
           </div>
           <table className="table">
             <thead>
-              <tr><th>Llogaria</th><th className="w-36 num">Debi</th><th className="w-36 num">Kredi</th><th>Shënim</th><th className="w-10" /></tr>
+              <tr><th>Llogaria</th><th className="w-36 num">Debi</th><th className="w-36 num">Kredi</th>{showProjects && <th className="w-44">Projekti</th>}<th>Shënim</th><th className="w-10" /></tr>
             </thead>
             <tbody>
               {lines.map((l, i) => (
@@ -155,6 +158,7 @@ export default function JournalPage() {
                     <input className="input num" inputMode="decimal" value={l.credit} aria-label={`Kredi rreshti ${i + 1}`}
                       onChange={(e) => setLine(i, { credit: e.target.value, debit: e.target.value ? '' : l.debit })} />
                   </td>
+                  {showProjects && <td><ProjectSelect projects={projects} value={l.projectId} onChange={(projectId) => setLine(i, { projectId })} label={`Projekti i rreshtit ${i + 1}`} /></td>}
                   <td><input className="input" value={l.memo} onChange={(e) => setLine(i, { memo: e.target.value })} aria-label={`Shënim rreshti ${i + 1}`} /></td>
                   <td>
                     {lines.length > 2 && (

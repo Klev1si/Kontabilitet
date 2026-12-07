@@ -191,8 +191,11 @@ export const journalLines = pgTable('journal_lines', {
   credit: numeric('credit', { precision: 18, scale: 2 }).notNull().default('0'),
   memo: text('memo'),
   lineNo: integer('line_no').notNull(),
+  /** Projekti / qendra e kostos: raporti i projektit lexon vetëm këto rreshta */
+  projectId: uuid('project_id').references((): AnyPgColumn => projects.id),
 }, (t) => [
   index('journal_lines_entry_idx').on(t.entryId),
+  index('journal_lines_project_idx').on(t.projectId).where(sql`${t.projectId} is not null`),
   index('journal_lines_account_idx').on(t.businessId, t.accountId),
   check('journal_lines_amount_ck', sql`${t.debit} >= 0 and ${t.credit} >= 0 and (${t.debit} = 0) <> (${t.credit} = 0)`),
 ]);
@@ -305,6 +308,8 @@ export const invoiceLines = pgTable('invoice_lines', {
   vatExempt: boolean('vat_exempt').notNull().default(false),
   /** Blerje: TVSH zbritet (1400) apo shkon në kosto. Vendoset përfundimisht në lëshim (pa TVSH në atë datë = jo). */
   vatDeductible: boolean('vat_deductible').notNull().default(true),
+  /** Projekti / qendra e kostos (opsional): të hyrat ose kosto e rreshtit i ngarkohen projektit */
+  projectId: uuid('project_id').references((): AnyPgColumn => projects.id),
 }, (t) => [
   index('invoice_lines_invoice_idx').on(t.invoiceId),
   check('invoice_lines_exempt_ck', sql`not ${t.vatExempt} or ${t.vatRate} = 0`),
@@ -835,6 +840,8 @@ export const stockDocuments = pgTable('stock_documents', {
   couponId: uuid('coupon_id').references(() => fiscalCoupons.id),
   /** Kthimi i mallit me notë krediti (nga blerësi ose te furnitori) */
   creditNoteId: uuid('credit_note_id').references(() => creditNotes.id),
+  /** Dalja e materialit për një projekt (p.sh. kantier): kosto i ngarkohet projektit */
+  projectId: uuid('project_id').references((): AnyPgColumn => projects.id),
   journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
   reversalEntryId: uuid('reversal_entry_id').references(() => journalEntries.id),
   cancelDate: date('cancel_date'),
@@ -1482,3 +1489,91 @@ export const calendarFeeds = pgTable('calendar_feeds', {
   createdAt: createdAt(),
   lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
 }, (t) => [uniqueIndex('calendar_feeds_token_uq').on(t.tokenHash)]);
+
+// ---------- Projektet (qendrat e kostos) dhe ndërtimi ----------
+
+export const projectStatus = pgEnum('project_status', ['active', 'closed']);
+
+/**
+ * Projekti ose qendra e kostos: rreshtat e faturave, regjistrimet me dorë dhe daljet e materialit i ngarkohen atij.
+ * Për ndërtimin: vlera e kontratës, buxheti i kostos, garancia që mban investitori dhe preventivi me situacionet.
+ */
+export const projects = pgTable('projects', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  /** Klienti / investitori (për situacionet) */
+  partnerId: uuid('partner_id').references(() => partners.id),
+  status: projectStatus('status').notNull().default('active'),
+  startDate: date('start_date'),
+  endDate: date('end_date'),
+  /** Vlera e kontratës pa TVSH */
+  contractValue: numeric('contract_value', { precision: 18, scale: 2 }),
+  /** Buxheti i kostos */
+  budget: numeric('budget', { precision: 18, scale: 2 }),
+  /** Garancia që mban investitori nga çdo situacion (%), paguhet pas pranimit të punëve */
+  retentionPercent: numeric('retention_percent', { precision: 5, scale: 2 }).notNull().default('0'),
+  /** Llogaria e të hyrave dhe TVSH-ja për faturat e situacioneve */
+  revenueAccountId: uuid('revenue_account_id').references(() => accounts.id),
+  vatRate: numeric('vat_rate', { precision: 5, scale: 2 }).notNull().default('18'),
+  notes: text('notes'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('projects_code_uq').on(t.businessId, t.code),
+  check('projects_code_ck', sql`${t.code} ~ '^[A-Za-z0-9._/-]{1,20}$'`),
+  check('projects_name_ck', sql`length(btrim(${t.name})) between 2 and 200`),
+  check('projects_dates_ck', sql`${t.endDate} is null or ${t.startDate} is null or ${t.endDate} >= ${t.startDate}`),
+  check('projects_amounts_ck', sql`coalesce(${t.contractValue}, 0) >= 0 and coalesce(${t.budget}, 0) >= 0`),
+  check('projects_retention_ck', sql`${t.retentionPercent} between 0 and 30`),
+  check('projects_vat_ck', sql`${t.vatRate} in (0, 8, 18)`),
+]);
+
+/** Pozicioni i preventivit (paramasa dhe parallogaria): sasia e kontraktuar dhe çmimi për njësi. */
+export const projectPositions = pgTable('project_positions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  projectId: uuid('project_id').notNull().references(() => projects.id),
+  lineNo: integer('line_no').notNull(),
+  code: text('code').notNull(),
+  description: text('description').notNull(),
+  unit: text('unit').notNull(),
+  quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+  unitPrice: numeric('unit_price', { precision: 18, scale: 4 }).notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('project_positions_code_uq').on(t.projectId, t.code),
+  check('project_positions_ck', sql`${t.quantity} > 0 and ${t.unitPrice} >= 0 and length(btrim(${t.description})) between 2 and 500
+    and length(btrim(${t.code})) between 1 and 20 and length(btrim(${t.unit})) between 1 and 20`),
+]);
+
+/** Situacioni: punët e kryera deri në një datë (sasia kumulative); krijon faturën e shitjes për diferencën. */
+export const projectSituations = pgTable('project_situations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  projectId: uuid('project_id').notNull().references(() => projects.id),
+  number: integer('number').notNull(),
+  date: date('date').notNull(),
+  /** Fatura e situacionit; kur fatura anulohet ose drafti fshihet, situacioni nuk llogaritet më */
+  invoiceId: uuid('invoice_id').references(() => invoices.id, { onDelete: 'set null' }),
+  net: numeric('net', { precision: 18, scale: 2 }).notNull(),
+  retention: numeric('retention', { precision: 18, scale: 2 }).notNull().default('0'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('project_situations_number_uq').on(t.projectId, t.number),
+  check('project_situations_ck', sql`${t.net} > 0 and ${t.retention} >= 0 and ${t.retention} <= ${t.net}`),
+]);
+
+export const projectSituationLines = pgTable('project_situation_lines', {
+  situationId: uuid('situation_id').notNull().references(() => projectSituations.id, { onDelete: 'cascade' }),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  positionId: uuid('position_id').notNull().references(() => projectPositions.id),
+  /** Sasia e kryer deri në datën e situacionit dhe sasia e faturuar në këtë situacion */
+  cumulative: numeric('cumulative', { precision: 18, scale: 3 }).notNull(),
+  quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.situationId, t.positionId] }),
+  check('project_situation_lines_ck', sql`${t.quantity} > 0 and ${t.cumulative} >= ${t.quantity}`),
+]);

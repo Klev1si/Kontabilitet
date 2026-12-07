@@ -183,13 +183,14 @@ export class CreditNotesService {
           vatRegistered: true, applied: applied.toFixed(2), refund: refund.toFixed(2), memo,
           accounts: { payables: acc.payables, vatDeductible: acc.vatDeductible, refunds: acc.supplierRefunds, cogs: acc.cogs },
           lines: lines.map((l) => ({
-            ...l, item: !!l.itemId,
+            ...l, item: !!l.itemId, projectId: byId.get(l.invoiceLineId)!.projectId,
             stock: l.itemId && stockValues.has(l.invoiceLineId) ? { accountId: stockAcc.get(l.itemId)!, value: stockValues.get(l.invoiceLineId)!.toFixed(2) } : null,
           })),
         });
       } else {
         journal = creditNoteJournalLines({
-          lines, applied: applied.toFixed(2), refund: refund.toFixed(2), memo,
+          // Kthimi i ngarkohet projektit të rreshtit të faturës
+          lines: lines.map((l) => ({ ...l, projectId: byId.get(l.invoiceLineId)!.projectId })), applied: applied.toFixed(2), refund: refund.toFixed(2), memo,
           accounts: { receivables: acc.receivables, vatPayable: acc.vatPayable, refunds: acc.refunds },
         });
       }

@@ -134,6 +134,8 @@ export type InvoiceLine = {
   accountId: string;
   accountCode: string;
   accountName: string;
+  projectId?: string | null;
+  projectCode?: string | null;
   quantity: string;
   unit: string | null;
   unitPrice: string;

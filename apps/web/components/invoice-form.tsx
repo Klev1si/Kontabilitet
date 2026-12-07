@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ProjectSelect, useProjects } from '@/components/project-select';
 import { api, eur, type Account, type Invoice, type InvoiceKind, type Partner, type WithholdingCategory } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
 import { PartnerForm } from '@/components/partner-form';
@@ -28,6 +29,8 @@ type InvoiceReading = {
 
 type Line = {
   itemId: string;
+  /** Projekti / qendra e kostos (bosh = pa projekt) */
+  projectId: string;
   description: string;
   accountId: string;
   quantity: string;
@@ -121,9 +124,10 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
   const [whtCats, setWhtCats] = useState<WithholdingCategory[]>([]);
   const [whtCategory, setWhtCategory] = useState(invoice?.whtCategory ?? '');
   const [whtRate, setWhtRate] = useState(invoice?.whtRate ? String(Number(invoice.whtRate)) : '');
+  const projects = useProjects(businessId);
   const [lines, setLines] = useState<Line[]>(
     invoice?.lines.map((l) => ({
-      itemId: l.itemId ?? '', description: l.description, accountId: l.accountId, quantity: String(Number(l.quantity)), unit: l.unit ?? '',
+      itemId: l.itemId ?? '', projectId: l.projectId ?? '', description: l.description, accountId: l.accountId, quantity: String(Number(l.quantity)), unit: l.unit ?? '',
       unitPrice: String(Number(l.unitPrice)), discountPercent: String(Number(l.discountPercent)), vatRate: String(Number(l.vatRate)),
       vatExempt: !!l.vatExempt, vatDeductible: l.vatDeductible !== false,
     })) ?? [],
@@ -139,7 +143,7 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
   }, [lineAccounts, kind]);
 
   const emptyLine = (): Line => ({
-    itemId: '', description: '', accountId: defaultAccount, quantity: '1', unit: 'copë', unitPrice: '', discountPercent: '0', vatRate: defaultRate, vatExempt: false, vatDeductible: true,
+    itemId: '', projectId: '', description: '', accountId: defaultAccount, quantity: '1', unit: 'copë', unitPrice: '', discountPercent: '0', vatRate: defaultRate, vatExempt: false, vatDeductible: true,
   });
 
   useEffect(() => {
@@ -260,7 +264,7 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
       const body = {
         kind, partnerId, issueDate, dueDate: dueDate || null, number: kind === 'purchase' ? number : null, notes,
         warehouseId: usesItems && warehouseId ? warehouseId : null,
-        lines: lines.map((l) => ({ ...l, itemId: l.itemId || null, unit: l.unit || null })),
+        lines: lines.map((l) => ({ ...l, itemId: l.itemId || null, projectId: l.projectId || null, unit: l.unit || null })),
         withholding: kind === 'purchase' && whtCategory ? { category: whtCategory, rate: whtRate || undefined } : null,
       };
       const saved = invoice
@@ -288,6 +292,7 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
   }
 
   const can = (p: string) => business?.access?.permissions.includes(p) ?? false;
+  const showProjects = projects.some((p) => p.status === 'active') || lines.some((l) => l.projectId);
   const valid = partnerId && issueDate && lines.length > 0 && lines.every((l) => l.description && l.accountId && num(l.quantity) > 0 && l.unitPrice !== '');
 
   return (
@@ -378,12 +383,13 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
       </div>
 
       <div className="card overflow-x-auto p-0">
-        <table className={`table ${activeItems.length ? "min-w-[1140px]" : "min-w-[960px]"}`}>
+        <table className="table" style={{ minWidth: 960 + (activeItems.length ? 180 : 0) + (showProjects ? 160 : 0) }}>
           <thead>
             <tr>
               {activeItems.length > 0 && <th className="w-44">Artikulli</th>}
               <th>Përshkrimi</th>
               <th className="w-48">{L.accountHint}</th>
+              {showProjects && <th className="w-40">Projekti</th>}
               <th className="w-24 num">Sasia</th>
               <th className="w-20">Njësia</th>
               <th className="w-28 num">Çmimi</th>
@@ -411,6 +417,9 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
                     {lineAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
                   </select>
                 </td>
+                {showProjects && (
+                  <td><ProjectSelect projects={projects} value={l.projectId} onChange={(projectId) => setLine(i, { projectId })} label={`Projekti i rreshtit ${i + 1}`} /></td>
+                )}
                 <td><input className="input num" inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} aria-label={`Sasia e rreshtit ${i + 1}`} /></td>
                 <td><input className="input" value={l.unit} onChange={(e) => setLine(i, { unit: e.target.value })} aria-label={`Njësia e rreshtit ${i + 1}`} /></td>
                 <td><input className="input num" inputMode="decimal" value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} aria-label={`Çmimi i rreshtit ${i + 1}`} /></td>

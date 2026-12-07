@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
-import { accounts, businesses, creditNoteLines, creditNotes, items, invoiceLines, invoicePayments, invoices, partners, cashDocuments } from '../db/schema';
+import { accounts, businesses, creditNoteLines, creditNotes, items, invoiceLines, invoicePayments, invoices, partners, cashDocuments, projects } from '../db/schema';
 import { InventoryService } from '../inventory/inventory.service';
 import { LedgerService } from '../ledger/ledger.service';
 import Decimal from 'decimal.js';
@@ -61,6 +61,8 @@ export const InvoiceLineSchema = z.object({
   vatExempt: z.boolean().default(false),
   /** Vetëm blerje: false = TVSH nuk zbritet, shkon në kosto */
   vatDeductible: z.boolean().default(true),
+  /** Projekti / qendra e kostos (opsional) */
+  projectId: z.uuid().nullish().transform((v) => v ?? null),
 }).refine((l) => !l.vatExempt || l.vatRate === '0', { message: 'Furnizimi i liruar ka TVSH 0%', path: ['vatExempt'] });
 
 export const InvoiceSchema = z
@@ -176,7 +178,12 @@ export class InvoicesService {
   }
 
   create(ctx: BusinessContext, input: InvoiceInput) {
-    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => this.createTx(tx, ctx, input));
+  }
+
+  /** Drafti i faturës brenda një transaksioni ekzistues (p.sh. situacioni i projektit). */
+  async createTx(tx: Tx, ctx: BusinessContext, input: InvoiceInput) {
+    {
       const id = randomUUID();
       const { lines, totals } = await this.prepare(tx, ctx, input);
       await this.assertSupplierNumberFree(tx, input);
@@ -188,7 +195,7 @@ export class InvoicesService {
       await this.insertLines(tx, ctx, id, lines);
       await this.ledger.audit(tx, ctx, 'create_draft', 'invoice', id, input);
       return this.load(tx, id);
-    });
+    }
   }
 
   update(ctx: BusinessContext, id: string, input: InvoiceInput) {
@@ -241,7 +248,7 @@ export class InvoicesService {
       const memo = `${full.partner.name}${inv.kind === 'purchase' ? ` · ${inv.number}` : ''}`;
       const journalLines = invoiceJournalLines({
         kind: inv.kind, vatRegistered: vatActive, control, memo,
-        lines: full.lines.map((l) => ({ accountId: l.accountId, net: l.net, vat: l.vat, total: l.total, vatDeductible: l.vatDeductible })),
+        lines: full.lines.map((l) => ({ accountId: l.accountId, net: l.net, vat: l.vat, total: l.total, vatDeductible: l.vatDeductible, projectId: l.projectId })),
       });
       // Tatimi i mbajtur: furnitorit i detyrohemi më pak (Dt 2100), ATK-së sa tatimi (Kr 2330).
       const wht = new Decimal(inv.whtAmount);
@@ -349,7 +356,7 @@ export class InvoicesService {
       lines.map((l, i) => ({
         businessId: ctx.businessId, invoiceId, lineNo: i + 1, description: l.description, accountId: l.accountId,
         quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, discountPercent: l.discountPercent, vatRate: l.vatRate,
-        net: l.net, vat: l.vat, total: l.total, itemId: l.itemId, vatExempt: l.vatExempt, vatDeductible: l.vatDeductible,
+        net: l.net, vat: l.vat, total: l.total, itemId: l.itemId, vatExempt: l.vatExempt, vatDeductible: l.vatDeductible, projectId: l.projectId,
       })),
     );
   }
@@ -396,10 +403,12 @@ export class InvoicesService {
         discountPercent: invoiceLines.discountPercent, vatRate: invoiceLines.vatRate,
         net: invoiceLines.net, vat: invoiceLines.vat, total: invoiceLines.total, itemId: invoiceLines.itemId, itemCode: items.code,
         vatExempt: invoiceLines.vatExempt, vatDeductible: invoiceLines.vatDeductible,
+        projectId: invoiceLines.projectId, projectCode: projects.code,
       })
       .from(invoiceLines)
       .innerJoin(accounts, eq(accounts.id, invoiceLines.accountId))
       .leftJoin(items, eq(items.id, invoiceLines.itemId))
+      .leftJoin(projects, eq(projects.id, invoiceLines.projectId))
       .where(eq(invoiceLines.invoiceId, id))
       .orderBy(asc(invoiceLines.lineNo));
     const payments = await tx
