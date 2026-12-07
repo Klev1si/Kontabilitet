@@ -1,8 +1,12 @@
 -- Kthimi te furnitori si dokument i yni: numri KF-VVVV-NNNN për çdo notë blerjeje (numri i furnitorit bëhet opsional),
 -- rabati ekstra në rreshtat e notës dhe dërgimi i notës me email (PDF).
 
--- 1) Numrat KF për notat ekzistuese të furnitorëve, sipas datës brenda vitit
+-- 1) Numrat KF për notat ekzistuese të furnitorëve, sipas datës brenda vitit. Ndryshohen vetëm kolonat e reja, ndaj
+--    rregullat e notës (edhe kontrolli i shtyrë i totaleve) çaktivizohen gjatë këtij përditësimi: kontrolli i shtyrë
+--    përndryshe mbetet në pritje dhe Postgres nuk lejon ALTER TABLE në të njëjtin transaksion.
 ALTER TABLE credit_notes DISABLE TRIGGER credit_notes_guard_trg;
+--> statement-breakpoint
+ALTER TABLE credit_notes DISABLE TRIGGER credit_notes_check_trg;
 --> statement-breakpoint
 UPDATE credit_notes c SET own_sequence = x.seq, own_number = 'KF-' || x.yr || '-' || lpad(x.seq::text, 4, '0')
   FROM (SELECT id, to_char(issue_date, 'YYYY') AS yr,
@@ -11,6 +15,8 @@ UPDATE credit_notes c SET own_sequence = x.seq, own_number = 'KF-' || x.yr || '-
  WHERE c.id = x.id;
 --> statement-breakpoint
 ALTER TABLE credit_notes ENABLE TRIGGER credit_notes_guard_trg;
+--> statement-breakpoint
+ALTER TABLE credit_notes ENABLE TRIGGER credit_notes_check_trg;
 --> statement-breakpoint
 ALTER TABLE credit_notes ADD CONSTRAINT credit_notes_own_number_ck
   CHECK ((kind = 'purchase') = (own_number IS NOT NULL) AND (own_number IS NULL) = (own_sequence IS NULL));
