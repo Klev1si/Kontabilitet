@@ -151,14 +151,15 @@ describe('Kontabilist API', () => {
     }
   });
 
-  it('roli "pronari i biznesit" lexon, por nuk regjistron', async () => {
+  it('roli "pronari i biznesit" lexon raportet, por jo regjistrimet kontabël, dhe nuk regjistron', async () => {
     const client = await registerAgent('Biznesi Klient', 'client@test.ks');
     const add = await http.post(`/businesses/${businessId}/members`).send({ userId: client.userId, roleKey: 'client_owner' });
     expect(add.status).toBe(201);
+    // Portali i klientit: regjistrimet kontabël janë punë e zyrës; pronari sheh bilancin dhe raportet
     const list = await client.agent.get(`/businesses/${businessId}/journal`);
-    expect(list.status).toBe(200);
-    expect(list.body.length).toBe(3);
-    expect(list.body.map((e: { total: string }) => e.total).sort()).toEqual(['118.00', '300.00', '300.00']);
+    expect(list.status).toBe(403);
+    const tb = await client.agent.get(`/businesses/${businessId}/reports/trial-balance?to=2026-12-31`);
+    expect(tb.status).toBe(200);
     const create = await client.agent.post(`/businesses/${businessId}/journal`).send({
       date: '2026-11-20', description: 'x', lines: [{ accountId: acc['5900'], debit: '1' }, { accountId: acc['1100'], credit: '1' }],
     });

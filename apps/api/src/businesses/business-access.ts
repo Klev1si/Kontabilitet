@@ -11,12 +11,13 @@ import { Reflector } from '@nestjs/core';
 import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import type { AuthedRequest } from '../auth/auth.guard';
-import { PERMISSIONS, type Permission } from '../common/permissions';
+import { PERMISSION_LABELS, PERMISSIONS, type Permission } from '../common/permissions';
 import { DbService, type Tx } from '../db/db.service';
 import { businessMembers, businesses, firmMembers, roles } from '../db/schema';
 
 export const REQUIRED_PERMISSION = 'requiredPermission';
-export const RequirePermission = (p: Permission) => SetMetadata(REQUIRED_PERMISSION, p);
+/** Kërkon të paktën njërën nga lejet e dhëna. */
+export const RequirePermission = (...p: [Permission, ...Permission[]]) => SetMetadata(REQUIRED_PERMISSION, p);
 
 export type BusinessContext = { userId: string; businessId: string; permissions: Permission[]; role: string };
 export type BusinessRequest = AuthedRequest & { business: BusinessContext };
@@ -58,9 +59,9 @@ export class BusinessGuard implements CanActivate {
     const businessId = parsed.data;
     const access = await this.dbs.asUser(req.userId, (tx) => resolveAccess(tx, req.userId, businessId));
     if (!access) throw new NotFoundException('Biznesi nuk u gjet');
-    const needed = this.reflector.getAllAndOverride<Permission | undefined>(REQUIRED_PERMISSION, [ctx.getHandler(), ctx.getClass()]);
-    if (needed && !access.permissions.includes(needed)) {
-      throw new ForbiddenException(`Nuk keni lejen "${needed}"`);
+    const needed = this.reflector.getAllAndOverride<Permission[] | undefined>(REQUIRED_PERMISSION, [ctx.getHandler(), ctx.getClass()]);
+    if (needed && !needed.some((p) => access.permissions.includes(p))) {
+      throw new ForbiddenException(`Roli juaj nuk lejon ${PERMISSION_LABELS[needed[0]]}`);
     }
     req.business = { userId: req.userId, businessId, ...access };
     return true;

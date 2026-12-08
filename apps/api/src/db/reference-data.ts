@@ -3,19 +3,23 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { PERMISSIONS, type Permission } from '../common/permissions';
 import { businessCategories, roles } from './schema';
 
-const read: Permission[] = ['business.read', 'accounts.read', 'journal.read', 'reports.read'];
+const read: Permission[] = ['business.read', 'accounts.read', 'journal.read', 'reports.read', 'invoices.read', 'bank.read', 'cash.read', 'fiscal.read', 'payroll.read', 'inventory.read', 'assets.read'];
 
 export const ROLE_DEFINITIONS: { key: string; name: string; permissions: Permission[] }[] = [
   { key: 'chief_accountant', name: 'Kontabilisti kryesor', permissions: [...PERMISSIONS] },
   {
     key: 'accountant',
     name: 'Kontabilisti',
-    permissions: [...read, 'journal.create', 'journal.post'],
+    permissions: [...read, 'journal.create', 'journal.post', 'partners.manage', 'invoices.create', 'invoices.issue', 'bank.manage', 'cash.manage', 'cash.shift', 'cash.deposit', 'fiscal.issue', 'fiscal.return', 'fiscal.price', 'fiscal.backup', 'fiscal.manage', 'payroll.manage', 'inventory.manage', 'assets.manage', 'documents.upload', 'documents.manage', 'calendar.manage', 'projects.manage'],
   },
-  { key: 'payroll', name: 'Llogaritësi i pagave', permissions: ['business.read'] },
-  { key: 'cashier', name: 'Arkëtari / shitësi', permissions: ['business.read'] },
-  { key: 'client_owner', name: 'Pronari i biznesit (klient)', permissions: read },
-  { key: 'auditor', name: 'Auditori', permissions: read },
+  { key: 'payroll', name: 'Llogaritësi i pagave', permissions: ['business.read', 'payroll.read', 'payroll.manage'] },
+  // Arka e dyqanit: arkëtari vetëm shet dhe hap/mbyll turnin e vet; mbikëqyrësi bën kthimet, barazimet,
+  // raportin ditor, derdhjet në bankë dhe bllokun rezervë. Asnjëri nuk sheh librat, faturat apo kostot.
+  { key: 'cash_supervisor', name: 'Mbikëqyrësi i arkave', permissions: ['business.read', 'cash.read', 'cash.shift', 'cash.deposit', 'fiscal.read', 'fiscal.issue', 'fiscal.return', 'fiscal.price', 'fiscal.backup'] },
+  { key: 'cashier', name: 'Arkëtari / shitësi', permissions: ['business.read', 'cash.shift', 'fiscal.issue'] },
+  // Portali i klientit: sheh raportet, faturat dhe borxhet, ngarkon dokumente; jo regjistrimet kontabël.
+  { key: 'client_owner', name: 'Pronari i biznesit (klient)', permissions: [...read.filter((p) => p !== 'journal.read'), 'documents.upload', 'calendar.manage'] },
+  { key: 'auditor', name: 'Auditori', permissions: [...read, 'audit.read'] },
 ];
 
 export const CATEGORY_DEFINITIONS = [

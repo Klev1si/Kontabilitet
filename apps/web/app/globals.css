@@ -39,3 +39,10 @@ body {
 .table th.num {
   @apply text-right;
 }
+
+/* Printohet vetëm ky element (p.sh. kuponi i përkohshëm i arkës pa lidhje) */
+@media print {
+  body:has(.print-solo) * { visibility: hidden; }
+  body:has(.print-solo) .print-solo, body:has(.print-solo) .print-solo * { visibility: visible; }
+  body:has(.print-solo) .print-solo { position: absolute; left: 0; top: 0; }
+}

@@ -16,18 +16,23 @@ export const BASE_CHART: TemplateAccount[] = [
   { code: '1100', name: 'Paraja në arkë', type: 'asset', parentCode: '1' },
   { code: '1110', name: 'Paraja në bankë', type: 'asset', parentCode: '1' },
   { code: '1200', name: 'Llogaritë e arkëtueshme - klientët', type: 'asset', parentCode: '1' },
+  { code: '1210', name: 'Të arkëtueshme nga furnitorët për kthime', type: 'asset', parentCode: '1' },
   { code: '1300', name: 'Stoqet', type: 'asset', parentCode: '1' },
   { code: '1400', name: 'TVSH e zbritshme', type: 'asset', parentCode: '1' },
   { code: '1500', name: 'Parapagimet', type: 'asset', parentCode: '1' },
+  { code: '1510', name: 'Tatimi në fitim i parapaguar', type: 'asset', parentCode: '1' },
   { code: '1600', name: 'Pajisjet dhe makineritë', type: 'asset', parentCode: '1' },
   { code: '1690', name: 'Amortizimi i akumuluar', type: 'asset', parentCode: '1' },
 
   { code: '2', name: 'Detyrimet', type: 'liability', isPostable: false },
   { code: '2100', name: 'Llogaritë e pagueshme - furnitorët', type: 'liability', parentCode: '2' },
+  { code: '2120', name: 'Detyrimet për kthime klientëve', type: 'liability', parentCode: '2' },
+  { code: '2150', name: 'Detyrimet ndaj doganës', type: 'liability', parentCode: '2' },
   { code: '2200', name: 'TVSH e pagueshme', type: 'liability', parentCode: '2' },
   { code: '2300', name: 'Pagat e pagueshme', type: 'liability', parentCode: '2' },
   { code: '2310', name: 'Tatimi në paga i pagueshëm', type: 'liability', parentCode: '2' },
   { code: '2320', name: 'Kontributet pensionale të pagueshme', type: 'liability', parentCode: '2' },
+  { code: '2330', name: 'Tatimi i mbajtur në burim i pagueshëm', type: 'liability', parentCode: '2' },
   { code: '2400', name: 'Tatimi në fitim i pagueshëm', type: 'liability', parentCode: '2' },
   { code: '2500', name: 'Kreditë', type: 'liability', parentCode: '2' },
 
@@ -49,13 +54,19 @@ export const BASE_CHART: TemplateAccount[] = [
   { code: '5400', name: 'Shërbimet komunale', type: 'expense', parentCode: '5' },
   { code: '5500', name: 'Amortizimi', type: 'expense', parentCode: '5' },
   { code: '5600', name: 'Shpenzimet bankare', type: 'expense', parentCode: '5' },
+  { code: '5800', name: 'Shpenzimi i tatimit në fitim', type: 'expense', parentCode: '5' },
   { code: '5900', name: 'Shpenzime të tjera', type: 'expense', parentCode: '5' },
 ];
 
 /** Llogari shtesë sipas kategorisë së biznesit. */
 export const CATEGORY_EXTRAS: Record<string, TemplateAccount[]> = {
   hospitality: [{ code: '4110', name: 'Të hyrat nga ushqimi dhe pijet', type: 'revenue', parentCode: '4' }],
-  construction: [{ code: '1350', name: 'Punimet në vazhdim', type: 'asset', parentCode: '1' }],
+  construction: [
+    { code: '1350', name: 'Punimet në vazhdim', type: 'asset', parentCode: '1' },
+    { code: '4250', name: 'Të hyrat nga punimet e ndërtimit', type: 'revenue', parentCode: '4' },
+    { code: '5110', name: 'Materialet e ndërtimit', type: 'expense', parentCode: '5' },
+    { code: '5150', name: 'Nënkontraktorët', type: 'expense', parentCode: '5' },
+  ],
   manufacturing: [
     { code: '1310', name: 'Lëndët e para', type: 'asset', parentCode: '1' },
     { code: '1320', name: 'Produktet e gatshme', type: 'asset', parentCode: '1' },

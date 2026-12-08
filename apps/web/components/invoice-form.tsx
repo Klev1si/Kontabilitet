@@ -1,0 +1,584 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ProjectSelect, useProjects } from '@/components/project-select';
+import { api, eur, type Account, type Invoice, type InvoiceKind, type Partner, type WithholdingCategory } from '@/lib/api';
+import { useBusiness } from '@/components/business-context';
+import { PartnerForm } from '@/components/partner-form';
+import type { Item, Warehouse } from '@/lib/inventory';
+
+/** Propozimi i API-së nga leximi i faturës së blerjes (asgjë nuk ruhet pa e konfirmuar përdoruesi). */
+type InvoiceReading = {
+  engine: 'local' | 'claude' | 'ubl';
+  source: 'pdf-text' | 'pdf-ocr' | 'image-ocr' | 'claude' | 'ubl';
+  supplier: { nui: string | null; vatNumber: string | null; name: string | null };
+  number: string | null;
+  issueDate: string | null;
+  dueDate: string | null;
+  total: string | null;
+  lines: { vatRate: number; base: string; vat: string }[];
+  items: { description: string; quantity: string; unitPrice: string; vatRate: number }[];
+  warnings: string[];
+  confidence: 'high' | 'medium' | 'low';
+  partner: { id: string; name: string; matchedBy: 'nui' | 'vat' | 'name' } | null;
+  accountId: string | null;
+  duplicateOf: { id: string; number: string | null } | null;
+};
+
+type Line = {
+  itemId: string;
+  /** Projekti / qendra e kostos (bosh = pa projekt) */
+  projectId: string;
+  description: string;
+  accountId: string;
+  quantity: string;
+  unit: string;
+  unitPrice: string;
+  discountPercent: string;
+  vatRate: string;
+  /** I liruar nga TVSH (jo 0% me të drejtë zbritjeje); vetëm me normë 0 */
+  vatExempt: boolean;
+  /** Blerje: TVSH zbritet apo shkon në kosto */
+  vatDeductible: boolean;
+};
+
+/** Trajtimi i TVSH-së në një fushë: "18", "18nd" (pa zbritje), "8", "8nd", "0", "exempt". */
+const vatCode = (l: Pick<Line, 'vatRate' | 'vatExempt' | 'vatDeductible'>) => (l.vatExempt ? 'exempt' : `${l.vatRate}${l.vatDeductible || l.vatRate === '0' ? '' : 'nd'}`);
+const fromVatCode = (c: string): Pick<Line, 'vatRate' | 'vatExempt' | 'vatDeductible'> =>
+  c === 'exempt' ? { vatRate: '0', vatExempt: true, vatDeductible: true } : { vatRate: c.replace('nd', ''), vatExempt: false, vatDeductible: !c.endsWith('nd') };
+
+const today = () => new Date().toISOString().slice(0, 10);
+const plusDays = (d: string, n: number) => {
+  const x = new Date(`${d}T00:00:00Z`);
+  x.setUTCDate(x.getUTCDate() + n);
+  return x.toISOString().slice(0, 10);
+};
+const num = (v: string) => Number((v || '0').replace(',', '.'));
+
+/** Numër dhjetor si BigInt i shkallëzuar me `scale` shifra (p.sh. "14.9", 4 -> 149000n). */
+function scaled(v: string, scale: number): bigint {
+  const m = (v || '0').trim().replace(',', '.').match(/^(\d*)(?:\.(\d*))?$/);
+  if (!m) return 0n;
+  return BigInt((m[1] || '0') + (m[2] ?? '').slice(0, scale).padEnd(scale, '0'));
+}
+/** Pjesëtim me rrumbullakim gjysmë lart (vlera jo-negative). */
+const divRound = (a: bigint, b: bigint) => (a * 2n + b) / (2n * b);
+
+/**
+ * Parapamje në shfletues me aritmetikë të saktë (si decimal.js në API), që shuma këtu
+ * të jetë e njëjtë me atë që del në faturë. Kthen cent.
+ */
+function preview(l: Line) {
+  const q = scaled(l.quantity, 3);
+  const p = scaled(l.unitPrice, 4);
+  const keep = 10000n - scaled(l.discountPercent, 2); // (100 - zbritja) me 2 decimale
+  const net = divRound(q * p * keep, 10n ** 9n); // shkalla 3+4+2+2 = 11 -> cent (2)
+  const vat = divRound(net * scaled(l.vatRate, 2), 10000n);
+  return { net: Number(net) / 100, vat: Number(vat) / 100, total: Number(net + vat) / 100 };
+}
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+const LABELS: Record<InvoiceKind, { title: string; partner: string; accountHint: string }> = {
+  sales: { title: 'Faturë shitjeje', partner: 'Klienti', accountHint: 'Llogaria e të hyrave' },
+  purchase: { title: 'Faturë blerjeje', partner: 'Furnitori', accountHint: 'Shpenzimi ose aseti' },
+};
+
+/**
+ * Njësoj si `lineAccountAllowed` në API: shitje -> të hyrat; blerje -> shpenzime, stoqe (13xx),
+ * parapagime (15xx), pajisje (16xx). Klientët, furnitorët, TVSH dhe paraja i plotëson sistemi.
+ */
+const CONTROL_CODES = ['1200', '1400', '2100', '2200'];
+function lineAccountAllowed(kind: InvoiceKind, a: Account) {
+  if (!a.isPostable || !a.isActive || CONTROL_CODES.includes(a.code)) return false;
+  if (kind === 'sales') return a.type === 'revenue';
+  if (a.type === 'expense') return true;
+  return a.type === 'asset' && /^1[356]/.test(a.code) && a.code !== '1690';
+}
+
+export function InvoiceForm({ businessId, kind, invoice, documentId }: { businessId: string; kind: InvoiceKind; invoice?: Invoice; documentId?: string }) {
+  const router = useRouter();
+  const business = useBusiness();
+  const L = LABELS[kind];
+
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [partners, setPartners] = useState<Partner[]>([]);
+  const [showPartner, setShowPartner] = useState(false);
+  const [items, setItems] = useState<Item[]>([]);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [warehouseId, setWarehouseId] = useState(invoice?.warehouseId ?? '');
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+
+  const [partnerId, setPartnerId] = useState(invoice?.partnerId ?? '');
+  const [issueDate, setIssueDate] = useState(invoice?.issueDate ?? today());
+  // Shitja ka TVSH vetëm kur biznesi është në TVSH në datën e faturës (nga data e regjistrimit)
+  const vatActive = !business || (business.vatRegistered && (!business.vatRegisteredFrom || issueDate >= business.vatRegisteredFrom));
+  const vatAllowed = kind === 'purchase' || vatActive;
+  const defaultRate = vatAllowed ? '18' : '0';
+  const [dueDate, setDueDate] = useState(invoice?.dueDate ?? (kind === 'sales' ? plusDays(today(), 15) : ''));
+  const [number, setNumber] = useState(invoice?.number ?? '');
+  const [notes, setNotes] = useState(invoice?.notes ?? '');
+  // Tatimi i mbajtur në burim (vetëm blerje): kategoria dhe norma; norma propozohet nga kategoria.
+  const [whtCats, setWhtCats] = useState<WithholdingCategory[]>([]);
+  const [whtCategory, setWhtCategory] = useState(invoice?.whtCategory ?? '');
+  const [whtRate, setWhtRate] = useState(invoice?.whtRate ? String(Number(invoice.whtRate)) : '');
+  const projects = useProjects(businessId);
+  const [lines, setLines] = useState<Line[]>(
+    invoice?.lines.map((l) => ({
+      itemId: l.itemId ?? '', projectId: l.projectId ?? '', description: l.description, accountId: l.accountId, quantity: String(Number(l.quantity)), unit: l.unit ?? '',
+      unitPrice: String(Number(l.unitPrice)), discountPercent: String(Number(l.discountPercent)), vatRate: String(Number(l.vatRate)),
+      vatExempt: !!l.vatExempt, vatDeductible: l.vatDeductible !== false,
+    })) ?? [],
+  );
+
+  const lineAccounts = useMemo(
+    () => accounts.filter((a) => lineAccountAllowed(kind, a)),
+    [accounts, kind],
+  );
+  const defaultAccount = useMemo(() => {
+    const preferred = kind === 'sales' ? ['4100', '4200'] : ['5900', '1300'];
+    return lineAccounts.find((a) => preferred.includes(a.code))?.id ?? lineAccounts[0]?.id ?? '';
+  }, [lineAccounts, kind]);
+
+  const emptyLine = (): Line => ({
+    itemId: '', projectId: '', description: '', accountId: defaultAccount, quantity: '1', unit: 'copë', unitPrice: '', discountPercent: '0', vatRate: defaultRate, vatExempt: false, vatDeductible: true,
+  });
+
+  useEffect(() => {
+    Promise.all([
+      api<Account[]>(`/businesses/${businessId}/accounts`),
+      api<Partner[]>(`/businesses/${businessId}/partners`),
+    ]).then(([a, p]) => {
+      setAccounts(a);
+      setPartners(p);
+    }, (e) => setError(e.message));
+    // Artikujt e magazinës (vetëm nëse përdoruesi e sheh inventarin).
+    Promise.all([
+      api<Item[]>(`/businesses/${businessId}/inventory/items`),
+      api<Warehouse[]>(`/businesses/${businessId}/inventory/warehouses`),
+    ]).then(([i, w]) => {
+      setItems(i);
+      setWarehouses(w.filter((x) => x.active));
+    }, () => {});
+  }, [businessId]);
+
+  // Rreshti i parë shtohet kur dihet llogaria e paracaktuar.
+  useEffect(() => {
+    if (!invoice && defaultAccount && lines.length === 0) setLines([emptyLine()]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultAccount]);
+
+  const totals = useMemo(() => {
+    const ps = lines.map(preview);
+    const net = round2(ps.reduce((s, p) => s + p.net, 0));
+    const vat = round2(ps.reduce((s, p) => s + p.vat, 0));
+    return { net, vat, total: round2(net + vat) };
+  }, [lines]);
+
+  useEffect(() => {
+    if (kind === 'purchase') api<WithholdingCategory[]>(`/businesses/${businessId}/withholding/categories`).then(setWhtCats, () => undefined);
+  }, [kind, businessId]);
+  const whtCat = whtCats.find((c) => c.key === whtCategory);
+  const whtAmount = whtCategory && Number(whtRate) > 0 ? round2((totals.net * Number(whtRate)) / 100) : 0;
+
+  const relevantPartners = partners.filter((p) => (kind === 'sales' ? p.isCustomer : p.isSupplier) || p.id === partnerId);
+
+  // ---------- Leximi automatik i faturës së blerjes ----------
+  const [reading, setReading] = useState<InvoiceReading>();
+  const [readingBusy, setReadingBusy] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const autoRead = useRef(false);
+  const canRead = kind === 'purchase' && !invoice;
+
+  function applyReading(r: InvoiceReading) {
+    setReading(r);
+    if (r.partner) setPartnerId(r.partner.id);
+    if (r.number) setNumber(r.number);
+    if (r.issueDate) setIssueDate(r.issueDate);
+    if (r.dueDate) setDueDate(r.dueDate);
+    const accountId = r.accountId && lineAccounts.some((a) => a.id === r.accountId) ? r.accountId : defaultAccount;
+    const rate = (v: number) => (vatAllowed ? String(v) : '0');
+    const next: Line[] = r.items.length
+      ? r.items.map((it) => ({ ...emptyLine(), description: it.description, accountId, quantity: it.quantity, unitPrice: it.unitPrice, vatRate: rate(it.vatRate) }))
+      : r.lines.map((l) => ({
+          ...emptyLine(), accountId, unitPrice: l.base, vatRate: rate(l.vatRate),
+          description: `${r.supplier.name ? `${r.supplier.name} · ` : ''}fatura ${r.number ?? ''}${r.lines.length > 1 ? ` · TVSH ${l.vatRate}%` : ''}`.trim(),
+        }));
+    if (next.length) setLines(next);
+  }
+
+  async function readFile(file: File) {
+    setReadingBusy(true);
+    setError(undefined);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      applyReading(await api<InvoiceReading>(`/businesses/${businessId}/ocr/invoice`, { method: 'POST', body: fd }));
+    } catch (e) {
+      setError(`Leximi i faturës: ${(e as Error).message}`);
+    } finally {
+      setReadingBusy(false);
+      if (fileInput.current) fileInput.current.value = '';
+    }
+  }
+
+  // Dokumenti i klientit lexohet vetë sapo dihen llogaritë
+  useEffect(() => {
+    if (!canRead || !documentId || !defaultAccount || autoRead.current || !can('invoices.create')) return;
+    autoRead.current = true;
+    setReadingBusy(true);
+    api<InvoiceReading>(`/businesses/${businessId}/client-documents/${documentId}/read`)
+      .then(applyReading, (e) => setError(`Leximi i dokumentit: ${(e as Error).message}`))
+      .finally(() => setReadingBusy(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [documentId, defaultAccount]);
+
+  function setLine(i: number, patch: Partial<Line>) {
+    setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  }
+
+  /** Zgjedhja e artikullit plotëson përshkrimin, njësinë, llogarinë dhe (te shitja) çmimin pa TVSH. */
+  function pickItem(i: number, itemId: string) {
+    const it = items.find((x) => x.id === itemId);
+    if (!it) return setLine(i, { itemId: '' });
+    const rate = vatAllowed ? String(Number(it.vatRate)) : '0';
+    const patch: Partial<Line> = { itemId, description: it.name, unit: it.unit };
+    if (kind === 'sales') {
+      // Çmimi i artikullit përfshin TVSH-në; në faturë shkruhet pa TVSH (4 decimale).
+      const net = Number(it.salePrice) / (1 + Number(it.vatRate) / 100);
+      Object.assign(patch, { accountId: it.revenueAccountId, vatRate: rate, vatExempt: false, vatDeductible: true, unitPrice: Number(it.salePrice) ? String(Math.round(net * 10000) / 10000) : '' });
+    } else {
+      Object.assign(patch, { accountId: it.stockAccountId });
+    }
+    setLine(i, patch);
+  }
+  const usesItems = lines.some((l) => l.itemId);
+  const activeItems = items.filter((x) => x.active || lines.some((l) => l.itemId === x.id));
+
+  async function save(thenIssue: boolean) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const body = {
+        kind, partnerId, issueDate, dueDate: dueDate || null, number: kind === 'purchase' ? number : null, notes,
+        warehouseId: usesItems && warehouseId ? warehouseId : null,
+        lines: lines.map((l) => ({ ...l, itemId: l.itemId || null, projectId: l.projectId || null, unit: l.unit || null })),
+        withholding: kind === 'purchase' && whtCategory ? { category: whtCategory, rate: whtRate || undefined } : null,
+      };
+      const saved = invoice
+        ? await api<Invoice>(`/businesses/${businessId}/invoices/${invoice.id}`, { method: 'PUT', json: body })
+        : await api<Invoice>(`/businesses/${businessId}/invoices`, { method: 'POST', json: body });
+      // Dokumenti i ngarkuar nga klienti: shënohet i përpunuar dhe skedari i bashkëngjitet faturës
+      if (documentId && !invoice) {
+        await api(`/businesses/${businessId}/client-documents/${documentId}/process`, { method: 'POST', json: { entity: 'invoice', entityId: saved.id } })
+          .catch((err) => console.warn('Dokumenti i klientit nuk u lidh', err));
+      }
+      if (thenIssue) {
+        try {
+          await api(`/businesses/${businessId}/invoices/${saved.id}/issue`, { method: 'POST' });
+        } catch (err) {
+          // Drafti u ruajt; e hapim që përdoruesi ta shohë gabimin dhe ta rregullojë.
+          router.replace(`/b/${businessId}/invoices/${saved.id}/edit?error=${encodeURIComponent((err as Error).message)}`);
+          return;
+        }
+      }
+      router.push(`/b/${businessId}/invoices/${saved.id}`);
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  }
+
+  const can = (p: string) => business?.access?.permissions.includes(p) ?? false;
+  const showProjects = projects.some((p) => p.status === 'active') || lines.some((l) => l.projectId);
+  const valid = partnerId && issueDate && lines.length > 0 && lines.every((l) => l.description && l.accountId && num(l.quantity) > 0 && l.unitPrice !== '');
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-semibold">{invoice ? `Ndrysho draftin · ${L.title.toLowerCase()}` : L.title}</h1>
+        <Link className="text-sm text-slate-600 hover:underline" href={`/b/${businessId}/${kind === 'sales' ? 'sales' : 'purchases'}`}>← Lista</Link>
+      </div>
+
+      {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+
+      {documentId && !invoice && <ClientDocumentPreview businessId={businessId} id={documentId} />}
+
+      {canRead && (
+        <div className="card space-y-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex-1">
+              <p className="font-medium">Lexo faturën automatikisht</p>
+              <p className="text-sm text-slate-500">PDF, foto ose e-fatura XML (UBL) e furnitorit: plotësohen furnitori, numri, datat dhe shumat sipas TVSH-së. Kontrolloni para ruajtjes.</p>
+            </div>
+            <input ref={fileInput} type="file" accept="application/pdf,image/jpeg,image/png,image/webp,.xml,application/xml,text/xml" className="hidden" aria-label="Skedari i faturës"
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) void readFile(f); }} />
+            <button type="button" className="btn-secondary" disabled={readingBusy} onClick={() => fileInput.current?.click()}>
+              {readingBusy ? 'Duke lexuar…' : documentId ? 'Lexo një skedar tjetër' : 'Lexo faturën (PDF/foto/XML)'}
+            </button>
+          </div>
+          {reading && <ReadingSummary r={reading} businessId={businessId} canAddPartner={can('partners.manage') && !reading.partner}
+            onAddPartner={() => setShowPartner(true)} />}
+        </div>
+      )}
+
+      <div className="card grid gap-4 md:grid-cols-4">
+        <div className="md:col-span-2">
+          <label className="label" htmlFor="partner">{L.partner}</label>
+          <div className="flex gap-2">
+            <select id="partner" className="input" value={partnerId} onChange={(e) => setPartnerId(e.target.value)}>
+              <option value="">Zgjidh…</option>
+              {relevantPartners.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}{p.nui ? ` · NUI ${p.nui}` : ''}</option>
+              ))}
+            </select>
+            {can('partners.manage') && (
+              <button type="button" className="btn-secondary whitespace-nowrap" onClick={() => setShowPartner((s) => !s)}>+ I ri</button>
+            )}
+          </div>
+        </div>
+        <div>
+          <label className="label" htmlFor="issueDate">Data e faturës</label>
+          <input id="issueDate" className="input" type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />
+        </div>
+        <div>
+          <label className="label" htmlFor="dueDate">Afati i pagesës</label>
+          <input id="dueDate" className="input" type="date" value={dueDate} min={issueDate} onChange={(e) => setDueDate(e.target.value)} />
+        </div>
+        {kind === 'purchase' ? (
+          <div>
+            <label className="label" htmlFor="number">Nr. i faturës së furnitorit</label>
+            <input id="number" className="input" value={number} onChange={(e) => setNumber(e.target.value)} />
+          </div>
+        ) : (
+          <p className="text-sm text-slate-500 md:col-span-2 md:self-end">Numri jepet automatikisht kur fatura lëshohet.</p>
+        )}
+        {usesItems && warehouses.length > 1 && (
+          <div>
+            <label className="label" htmlFor="warehouse">Magazina</label>
+            <select id="warehouse" className="input" value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
+              <option value="">{warehouses.find((w) => w.isDefault)?.name ?? 'Kryesore'} (kryesore)</option>
+              {warehouses.filter((w) => !w.isDefault).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+          </div>
+        )}
+        {showPartner && (
+          <div className="rounded-md border border-slate-200 bg-slate-50 p-4 md:col-span-4">
+            <PartnerForm
+              businessId={businessId}
+              defaults={{
+                isCustomer: kind === 'sales', isSupplier: kind === 'purchase',
+                ...(reading && !reading.partner ? { name: reading.supplier.name ?? undefined, nui: reading.supplier.nui, vatNumber: reading.supplier.vatNumber } : {}),
+              }}
+              onSaved={(p) => {
+                setPartners((ps) => [...ps, p].sort((a, b) => a.name.localeCompare(b.name)));
+                setPartnerId(p.id);
+                setShowPartner(false);
+              }}
+            />
+          </div>
+        )}
+      </div>
+
+      <div className="card overflow-x-auto p-0">
+        <table className="table" style={{ minWidth: 960 + (activeItems.length ? 180 : 0) + (showProjects ? 160 : 0) }}>
+          <thead>
+            <tr>
+              {activeItems.length > 0 && <th className="w-44">Artikulli</th>}
+              <th>Përshkrimi</th>
+              <th className="w-48">{L.accountHint}</th>
+              {showProjects && <th className="w-40">Projekti</th>}
+              <th className="w-24 num">Sasia</th>
+              <th className="w-20">Njësia</th>
+              <th className="w-28 num">Çmimi</th>
+              <th className="w-20 num">Zbritja %</th>
+              <th className="w-24">TVSH</th>
+              <th className="w-28 num">Totali</th>
+              <th className="w-8" />
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((l, i) => (
+              <tr key={i}>
+                {activeItems.length > 0 && (
+                  <td>
+                    <select className="input" value={l.itemId} onChange={(e) => pickItem(i, e.target.value)} aria-label={`Artikulli i rreshtit ${i + 1}`}>
+                      <option value="">—</option>
+                      {activeItems.map((it) => <option key={it.id} value={it.id}>{it.code} · {it.name}</option>)}
+                    </select>
+                  </td>
+                )}
+                <td><input className="input" value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} aria-label={`Përshkrimi i rreshtit ${i + 1}`} /></td>
+                <td>
+                  <select className="input" value={l.accountId} disabled={kind === 'purchase' && !!l.itemId}
+                    title={kind === 'purchase' && l.itemId ? 'Blerja e artikullit shkon te llogaria e tij e stokut' : undefined} onChange={(e) => setLine(i, { accountId: e.target.value })} aria-label={`Llogaria e rreshtit ${i + 1}`}>
+                    {lineAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+                  </select>
+                </td>
+                {showProjects && (
+                  <td><ProjectSelect projects={projects} value={l.projectId} onChange={(projectId) => setLine(i, { projectId })} label={`Projekti i rreshtit ${i + 1}`} /></td>
+                )}
+                <td><input className="input num" inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} aria-label={`Sasia e rreshtit ${i + 1}`} /></td>
+                <td><input className="input" value={l.unit} onChange={(e) => setLine(i, { unit: e.target.value })} aria-label={`Njësia e rreshtit ${i + 1}`} /></td>
+                <td><input className="input num" inputMode="decimal" value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} aria-label={`Çmimi i rreshtit ${i + 1}`} /></td>
+                <td><input className="input num" inputMode="decimal" value={l.discountPercent} onChange={(e) => setLine(i, { discountPercent: e.target.value })} aria-label={`Zbritja e rreshtit ${i + 1}`} /></td>
+                <td>
+                  <select className="input" value={vatCode(l)} onChange={(e) => setLine(i, fromVatCode(e.target.value))} aria-label={`TVSH e rreshtit ${i + 1}`}
+                    title="0%: furnizim me normë zero (p.sh. eksport). Liruar: pa TVSH dhe pa të drejtë zbritjeje. Pa zbritje: TVSH e blerjes shkon në kosto.">
+                    {vatAllowed && <option value="18">18%</option>}
+                    {kind === 'purchase' && vatActive && <option value="18nd">18% pa zbritje</option>}
+                    {vatAllowed && <option value="8">8%</option>}
+                    {kind === 'purchase' && vatActive && <option value="8nd">8% pa zbritje</option>}
+                    <option value="0">0%</option>
+                    <option value="exempt">Liruar</option>
+                  </select>
+                </td>
+                <td className="num">{eur(preview(l).total)}</td>
+                <td>
+                  {lines.length > 1 && (
+                    <button className="text-slate-400 hover:text-red-600" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} aria-label="Hiq rreshtin">✕</button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="flex flex-wrap items-start justify-between gap-6 p-4">
+          <button className="btn-secondary" onClick={() => setLines((ls) => [...ls, emptyLine()])}>+ Rresht</button>
+          <dl className="grid min-w-64 grid-cols-2 gap-x-6 gap-y-1 text-sm">
+            <dt className="text-slate-500">Neto</dt><dd className="num">{eur(totals.net)}</dd>
+            <dt className="text-slate-500">TVSH</dt><dd className="num">{eur(totals.vat)}</dd>
+            <dt className="font-semibold">Totali (€)</dt><dd className="num font-semibold">{eur(totals.total)}</dd>
+            {whtAmount > 0 && (
+              <>
+                <dt className="text-slate-500">Tatimi në burim {whtRate}%</dt><dd className="num">−{eur(whtAmount)}</dd>
+                <dt className="font-semibold">Për furnitorin (€)</dt><dd className="num font-semibold">{eur(round2(totals.total - whtAmount))}</dd>
+              </>
+            )}
+          </dl>
+        </div>
+      </div>
+
+      {kind === 'purchase' && whtCats.length > 0 && (
+        <div className="card space-y-3">
+          <div>
+            <h2 className="font-semibold">Tatimi i mbajtur në burim</h2>
+            <p className="text-sm text-slate-500">
+              Kur paguan qira, interes, të drejta pronësore, fermerë ose jorezidentë, tatimin e mban ti dhe ia paguan ATK-së deri më 15 të muajit pasues.
+              Furnitorit i paguhet vetëm pjesa tjetër.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-64">
+              <label className="label" htmlFor="wht-cat">Kategoria</label>
+              <select id="wht-cat" className="input" value={whtCategory} onChange={(e) => {
+                setWhtCategory(e.target.value);
+                setWhtRate(whtCats.find((c) => c.key === e.target.value)?.rate ?? '');
+              }}>
+                <option value="">Pa tatim në burim</option>
+                {whtCats.map((c) => <option key={c.key} value={c.key}>{c.label} ({c.rate}%)</option>)}
+              </select>
+            </div>
+            {whtCategory && (
+              <div className="w-28">
+                <label className="label" htmlFor="wht-rate">Norma %</label>
+                <input id="wht-rate" className="input text-right" inputMode="decimal" value={whtRate} onChange={(e) => setWhtRate(e.target.value.replace(',', '.'))} />
+              </div>
+            )}
+            {whtAmount > 0 && <div className="pb-2 text-sm">Tatimi: <b>{eur(whtAmount)} €</b> mbi bazën neto {eur(totals.net)} €</div>}
+          </div>
+          {whtCat && <p className="text-sm text-slate-500">{whtCat.hint}.</p>}
+          {whtCat && !whtCat.verified && (
+            <p className="text-sm text-amber-700">Norma e propozuar për këtë kategori duhet konfirmuar me ATK ose kontabilistin; ndryshoje nëse ligji parasheh tjetër.</p>
+          )}
+        </div>
+      )}
+
+      <div className="card">
+        <label className="label" htmlFor="notes">Shënime (shfaqen në faturë)</label>
+        <textarea id="notes" className="input min-h-20" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        {!vatAllowed && <p className="mt-2 text-sm text-slate-500">Biznesi nuk është i regjistruar për TVSH, kështu faturat e shitjes kanë TVSH 0%.</p>}
+      </div>
+
+      <div className="flex gap-3">
+        {can('invoices.issue') && (
+          <button className="btn" disabled={busy || !valid} onClick={() => save(true)}>
+            {kind === 'sales' ? 'Ruaj dhe lësho' : 'Ruaj dhe regjistro'}
+          </button>
+        )}
+        <button className="btn-secondary" disabled={busy || !valid} onClick={() => save(false)}>Ruaj si draft</button>
+      </div>
+    </div>
+  );
+}
+
+type ClientDoc = { id: string; fileName: string; mimeType: string; note: string | null; uploadedBy: string; createdAt: string };
+
+const SOURCE: Record<InvoiceReading['source'], string> = { 'pdf-text': 'teksti i PDF-së', 'pdf-ocr': 'PDF e skanuar', 'image-ocr': 'foto', claude: 'Claude', ubl: 'e-fatura XML (e saktë, pa OCR)' };
+const MATCH: Record<NonNullable<InvoiceReading['partner']>['matchedBy'], string> = { nui: 'sipas NUI-së', vat: 'sipas nr. të TVSH-së', name: 'sipas emrit' };
+
+function ReadingSummary({ r, businessId, canAddPartner, onAddPartner }: { r: InvoiceReading; businessId: string; canAddPartner: boolean; onAddPartner: () => void }) {
+  const tone = r.confidence === 'high' ? 'bg-emerald-50 text-emerald-800' : r.confidence === 'medium' ? 'bg-amber-50 text-amber-800' : 'bg-red-50 text-red-700';
+  return (
+    <div className="space-y-2 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={`rounded px-2 py-0.5 text-xs font-medium ${tone}`}>
+          {r.confidence === 'high' ? 'Lexim i sigurt' : r.confidence === 'medium' ? 'Lexim i pjesshëm' : 'Lexim i pasigurt'}
+        </span>
+        <span className="text-slate-500">nga {r.engine === 'claude' ? 'Claude' : SOURCE[r.source]}</span>
+        {r.total && <span className="text-slate-700">· totali në faturë <b>{eur(r.total)}</b></span>}
+        {r.partner
+          ? <span className="text-slate-700">· furnitori <b>{r.partner.name}</b> ({MATCH[r.partner.matchedBy]})</span>
+          : (r.supplier.name || r.supplier.nui) && (
+            <span className="text-slate-700">· furnitori i lexuar: <b>{r.supplier.name ?? '—'}</b>{r.supplier.nui && ` · NUI ${r.supplier.nui}`}
+              {canAddPartner && <button type="button" className="ml-2 text-blue-700 hover:underline" onClick={onAddPartner}>Shtoje te partnerët</button>}
+            </span>
+          )}
+      </div>
+      {r.duplicateOf && (
+        <p className="rounded-md bg-red-50 p-2 text-red-700">
+          Kujdes: kjo faturë duket e regjistruar tashmë —{' '}
+          <Link className="underline" href={`/b/${businessId}/invoices/${r.duplicateOf.id}`}>hape faturën {r.duplicateOf.number}</Link>.
+        </p>
+      )}
+      {r.warnings.filter((w) => !r.duplicateOf || !w.includes('regjistruar tashmë')).length > 0 && (
+        <ul className="list-disc space-y-0.5 pl-5 text-amber-800">
+          {r.warnings.filter((w) => !r.duplicateOf || !w.includes('regjistruar tashmë')).map((w) => <li key={w}>{w}</li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Dokumenti që ngarkoi klienti, pranë formularit: kontabilisti e lexon dhe i shkruan të dhënat pa e hapur veç. */
+function ClientDocumentPreview({ businessId, id }: { businessId: string; id: string }) {
+  const [doc, setDoc] = useState<ClientDoc | null>();
+  const [open, setOpen] = useState(true);
+  useEffect(() => {
+    api<ClientDoc[]>(`/businesses/${businessId}/client-documents?status=new`).then((l) => setDoc(l.find((d) => d.id === id) ?? null), () => setDoc(null));
+  }, [businessId, id]);
+  if (doc === undefined) return null;
+  if (doc === null) return <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-800">Dokumenti i klientit nuk gjendet ose është përpunuar tashmë.</p>;
+  const src = `/api/businesses/${businessId}/client-documents/${id}/file?inline=1`;
+  return (
+    <div className="card space-y-2">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-medium">Dokumenti i klientit:</span>
+        <a className="truncate text-blue-700 hover:underline" href={src} target="_blank" rel="noreferrer">{doc.fileName}</a>
+        <span className="text-xs text-slate-500">ngarkuar nga {doc.uploadedBy}</span>
+        <span className="flex-1" />
+        <button className="text-xs text-slate-600 hover:underline" onClick={() => setOpen((v) => !v)}>{open ? 'Fshih' : 'Shfaq'}</button>
+      </div>
+      {doc.note && <p className="text-sm text-slate-700">“{doc.note}”</p>}
+      {open && (doc.mimeType.startsWith('image/')
+        // eslint-disable-next-line @next/next/no-img-element
+        ? <img src={src} alt={doc.fileName} className="max-h-[55vh] w-full rounded border border-slate-200 object-contain" />
+        : doc.mimeType === 'application/pdf'
+          ? <iframe src={src} title={doc.fileName} className="h-[55vh] w-full resize-y rounded border border-slate-200" />
+          : <p className="text-sm text-slate-500">Ky lloj skedari nuk shfaqet këtu; hapeni me lidhjen më sipër.</p>)}
+      <p className="text-xs text-slate-500">Pas ruajtjes, dokumenti shënohet i përpunuar dhe i bashkëngjitet faturës.</p>
+    </div>
+  );
+}
