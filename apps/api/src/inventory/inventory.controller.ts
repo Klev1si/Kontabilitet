@@ -1,8 +1,11 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
 import { ZodPipe } from '../common/zod.pipe';
 import { ComponentsSchema, DocumentQuery, DocumentSchema, InventoryService, ProductionSchema, ItemSchema, ItemUpdateSchema, WarehouseSchema, type DocumentInput } from './inventory.service';
+import { ItemImportService, MAX_IMPORT_BYTES } from './item-import';
 
 const WarehouseQuery = z.object({ warehouseId: z.uuid().optional() });
 const CardQuery = z.object({ from: z.iso.date(), to: z.iso.date(), warehouseId: z.uuid().optional() });
@@ -12,7 +15,7 @@ const CancelSchema = z.object({ date: z.iso.date().optional() });
 @Controller('businesses/:businessId/inventory')
 @UseGuards(BusinessGuard)
 export class InventoryController {
-  constructor(private readonly inv: InventoryService) {}
+  constructor(private readonly inv: InventoryService, private readonly importer: ItemImportService) {}
 
   @Get('warehouses')
   @RequirePermission('inventory.read')
@@ -36,6 +39,24 @@ export class InventoryController {
   @RequirePermission('inventory.read')
   items(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(WarehouseQuery)) q: z.infer<typeof WarehouseQuery>) {
     return this.inv.listItems(ctx, q.warehouseId);
+  }
+
+  /** Artikujt në Excel (edhe si shabllon për importin). */
+  @Get('items/export.xlsx')
+  @RequirePermission('inventory.read')
+  async exportItems(@Ctx() ctx: BusinessContext, @Res() res: Response) {
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="artikujt.xlsx"');
+    res.send(await this.importer.export(ctx));
+  }
+
+  /** multipart "file" (.xlsx/.csv); ?commit=1 ruan, përndryshe vetëm parashikimi i ndryshimeve. */
+  @Post('items/import')
+  @HttpCode(200)
+  @RequirePermission('inventory.manage')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_IMPORT_BYTES, files: 1 } }))
+  importItems(@Ctx() ctx: BusinessContext, @Query('commit') commit: string | undefined, @UploadedFile() file: { originalname: string; size: number; buffer: Buffer } | undefined) {
+    return this.importer.run(ctx, file, commit === '1');
   }
 
   @Post('items')

@@ -300,8 +300,10 @@ const ITEMS = [
   { code: 'L001', barcode: '3800100000086', name: 'Lëng portokalli 1L', unit: 'copë', vat: 18, cost: 0.85, sale: 1.6, monthly: 300 },
   { code: 'C001', barcode: '3800100000093', name: 'Çokollatë qumështi 100g', unit: 'copë', vat: 18, cost: 0.55, sale: 1.1, monthly: 400 },
   { code: 'D001', barcode: '3800100000109', name: 'Detergjent rrobash 3L', unit: 'copë', vat: 18, cost: 3.1, sale: 5.5, monthly: 60 },
+  // Peshohet: etiketa e peshores 21 00123 PPPPP K (PLU 00123, pesha në gramë) gjen artikullin me barkodin 2100123
+  { code: 'DJ01', barcode: '2100123', name: 'Djathë i bardhë (në peshore)', unit: 'kg', vat: 8, cost: 4.2, sale: 6.9, monthly: 60 },
 ];
-const FOOD = ['K001', 'K002', 'S001', 'M001', 'V001', 'C001'];
+const FOOD = ['K001', 'K002', 'S001', 'M001', 'V001', 'C001', 'DJ01'];
 const DRINKS = ['Q001', 'U001', 'L001'];
 
 async function market(api: Api, firmId: string) {

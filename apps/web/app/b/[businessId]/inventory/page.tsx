@@ -8,6 +8,7 @@ import { useBusiness } from '@/components/business-context';
 import { useQueryParams } from '../reports/shell';
 import { KIND_LABEL, type Item, type StockDocSummary, type StockKind, type Valuation, type Warehouse } from '@/lib/inventory';
 import { ItemForm } from './item-form';
+import { ItemImport } from './item-import';
 import { NewDocument } from './new-document';
 import { ProductionForm } from './production-form';
 import { Warehouses } from './warehouses';
@@ -28,6 +29,8 @@ function Inventory() {
   const [newDoc, setNewDoc] = useState(false);
   const [production, setProduction] = useState(false);
   const [search, setSearch] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
 
   const load = useCallback(async () => {
@@ -52,7 +55,13 @@ function Inventory() {
           <h1 className="text-2xl font-semibold">Inventari</h1>
           <p className="text-sm text-slate-500">Kosto mesatare e ponderuar për çdo artikull; shitjet me faturë ose kupon fiskal nxjerrin mallin dhe regjistrojnë koston (5100).</p>
         </div>
-        {canManage && q.tab === 'items' && !editing && <button className="btn" onClick={() => setEditing('new')}>+ Artikull</button>}
+        {canManage && q.tab === 'items' && !editing && (
+          <div className="flex gap-2">
+            <a className="btn-secondary" href={`/api/businesses/${businessId}/inventory/items/export.xlsx`}>Shkarko listën (Excel)</a>
+            {!importing && <button className="btn-secondary" onClick={() => setImporting(true)}>Importo nga Excel</button>}
+            <button className="btn" onClick={() => setEditing('new')}>+ Artikull</button>
+          </div>
+        )}
         {canManage && q.tab === 'documents' && !newDoc && (
           <div className="flex gap-2">
             {items?.some((i) => i.kind === 'stock' && i.components > 0) && <button className="btn-secondary" onClick={() => setProduction(true)}>+ Prodhim</button>}
@@ -61,6 +70,7 @@ function Inventory() {
         )}
       </div>
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {notice && <p className="rounded-md bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
 
       <div className="flex gap-3 border-b border-slate-200">
         {TABS.map(([k, label]) => (
@@ -73,6 +83,10 @@ function Inventory() {
 
       {q.tab === 'items' && (
         <>
+          {importing && (
+            <ItemImport businessId={businessId} onCancel={() => setImporting(false)}
+              onDone={(msg) => { setImporting(false); setNotice(msg); load(); }} />
+          )}
           {editing && (
             <ItemForm businessId={businessId} accounts={accounts} item={editing === 'new' ? undefined : editing}
               onCancel={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />

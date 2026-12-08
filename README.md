@@ -198,7 +198,7 @@ Dy role për dyqanin, që nuk shohin librat, faturat, kostot apo panelin financi
 - **Derdhja në bankë** (**Arka → Derdhje në bankë**): data, shuma, banka dhe nr. i fletëderdhjes. Postohet Dt 1190 Para në
   tranzit / Kr arka (1190 krijohet vetë herën e parë); arka nuk lejohet në minus. Kur paratë dalin në ekstrakt, kontabilisti
   e përputh lëvizjen e bankës me 1190; saldoja e mbetur te 1190 tregon derdhjet që ende s'kanë arritur.
-- Lejet e reja: `fiscal.return`, `fiscal.backup`, `cash.shift`, `cash.deposit` (kontabilisti dhe kontabilisti kryesor i kanë të gjitha).
+- Lejet e reja: `fiscal.return`, `fiscal.price`, `fiscal.backup`, `cash.shift`, `cash.deposit` (kontabilisti dhe kontabilisti kryesor i kanë të gjitha).
 
 ### Gjendja fillestare
 
@@ -609,6 +609,23 @@ Faqja **Fiskalizimi** lëshon kuponë fiskalë sipas protokollit të ATK-së (UA
 - **Raporti ditor** për çdo pajisje: kuponët nga–deri, shitjet, anulimet, kthimet, grupet e TVSH-së dhe mënyrat e pagesës.
 - Lejet: arkëtari vetëm lëshon kuponë; kthimet dhe anulimet i bën mbikëqyrësi i arkave ose kontabilisti; vetëm kontabilisti ndryshon mjedisin dhe pajisjet.
 
+### Shitja me lexues barkodi (market)
+
+Lexuesi i barkodit (USB ose Bluetooth) punon si tastierë: shkruan shifrat dhe shtyp Enter. Te **Fiskalizimi → Arka fiskale**:
+
+- Kursori qëndron te fusha e kërkimit (edhe pas çdo artikulli dhe çdo kuponi); kur dikush klikon gjetiu, shkronjat e lexuesit
+  kthehen vetë te kërkimi. I njëjti artikull i skanuar sërish rrit sasinë; rreshti i fundit ndriçohet.
+- Barkodi kërkohet saktësisht (pa kërkim sipas emrit); i panjohuri jep sinjal zanor dhe mesazh.
+- `3*3800100000062` shet 3 copë. Kodi i artikullit ose emri shkruhen me dorë si më parë.
+- **Etiketat e peshores** (EAN-13 me prefiks 20–29): `2 1 00123 01250 3` = PLU 00123, 1,250 kg. Artikulli gjendet me barkodin
+  `2100123` (7 shifrat e para) ose me kodin `00123`/`123`; çdo peshim del në rresht të veçantë. Demo: `2100123012503`
+  (Djathë i bardhë, Market Dardania).
+- **F12** (ose Enter te "Para të marra") lëshon kuponin.
+- **Arkëtari shet vetëm nga lista**, me çmimin e listës dhe pa zbritje, kur biznesi ka artikuj (pa listë, si te shërbimet,
+  artikulli shkruhet me dorë). Kontrollohet edhe në server; emri dhe njësia merren nga lista. Çmimin, zbritjet dhe artikujt
+  jashtë listës i bën mbikëqyrësi i arkave ose kontabilisti (leja `fiscal.price`). Shitjet pa lidhje dhe nga blloku mbajnë
+  çmimin e çastit të shitjes.
+
 ### Blloku rezervë i kuponëve
 
 Kur arka fiskale nuk punon (rryma, kompjuteri, printeri), shitja shkruhet me dorë në kupon letre nga blloku i vulosur nga ATK-ja.
@@ -711,6 +728,12 @@ Faqja **Inventari** mban artikujt dhe magazinat, dhe çdo lëvizje malli me sasi
 
 - **Artikujt**: kodi, barkodi, emri, njësia, TVSH, çmimi i shitjes me TVSH, llogaria e stokut (13xx) dhe e të hyrave.
   Magazina kryesore krijohet vetë me artikullin e parë; magazina të tjera shtohen te **Magazinat**.
+- **Lista nga Excel/CSV** (**Importo nga Excel**): shtyllat njihen nga titujt në çfarëdo radhe (Kodi, Barkodi, Emri, Njësia,
+  TVSH, Çmimi, Aktiv; edhe "Emërtimi", "EAN", "Çmimi i shitjes" etj.). Së pari shfaqet parashikimi: të rinjtë, ndryshimet
+  (çmimi i vjetër → i ri) dhe gabimet (barkod i dyfishtë ose i një artikulli tjetër, çmim/TVSH e pavlefshme), pastaj **Ruaj**.
+  Ekzistuesit gjenden sipas kodit (ose barkodit kur s'ka kod) dhe ndryshojnë vetëm në fushat e plotësuara. Barkodet numerike
+  të Excel-it lexohen pa notacion shkencor; CSV me `;`, `,` ose tab, UTF-8 ose Windows-1252; deri në 20.000 rreshta.
+  **Shkarko listën (Excel)** jep të njëjtën tabelë: ndryshohen çmimet në Excel dhe ngarkohet sërish.
 - **Kosto mesatare e ponderuar** për artikull (në të gjitha magazinat), sipas radhës së postimit. Dalja merr
   `vlera × sasia / sasia gjithsej`; kur del e gjithë sasia, del e gjithë vlera, kështu nuk mbeten cent.
 - **Faturat**: në rreshtin e faturës zgjidhet artikulli (plotëson përshkrimin, njësinë, llogarinë dhe te shitja çmimin pa TVSH)

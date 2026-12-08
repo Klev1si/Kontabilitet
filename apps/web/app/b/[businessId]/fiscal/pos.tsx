@@ -1,14 +1,28 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, eur } from '@/lib/api';
 import type { Item } from '@/lib/inventory';
 
 type PosItem = Pick<Item, 'id' | 'code' | 'barcode' | 'name' | 'unit' | 'vatRate' | 'salePrice'>;
 import { TAX_LABEL, type Coupon, type FiscalDevice, type PaymentKind, type TaxCode } from '@/lib/fiscal';
 import { enqueue, isConnectionError, newClientId, type OfflineSale } from '@/lib/offline-pos';
+import { findItem } from '@/lib/barcode';
 
-type Line = { key: number; itemId?: string; code?: string; unit?: string; name: string; quantity: string; unitPrice: string; tax: TaxCode; discount: string };
+/** Sinjal i shkurtër kur barkodi nuk njihet (arkëtari shpesh nuk shikon ekranin gjatë skanimit). */
+function beep() {
+  try {
+    const ctx = new AudioContext();
+    const o = ctx.createOscillator();
+    o.frequency.value = 330;
+    o.connect(ctx.destination);
+    o.start();
+    o.stop(ctx.currentTime + 0.25);
+    o.onended = () => ctx.close();
+  } catch { /* pa zë */ }
+}
+
+type Line = { key: number; weighed?: boolean; itemId?: string; code?: string; unit?: string; name: string; quantity: string; unitPrice: string; tax: TaxCode; discount: string };
 
 /** Numër i shkruar me presje ose pikë → njësi të plota (p.sh. 4 decimale → ×10⁴); null nëse s'është numër i vlefshëm. */
 function units(v: string, decimals: number): bigint | null {
@@ -33,8 +47,10 @@ const lineCents = (l: Line) => amounts(l)?.total ?? null;
 let nextKey = 1;
 const emptyLine = (tax: TaxCode): Line => ({ key: nextKey++, name: '', quantity: '1', unitPrice: '', tax, discount: '' });
 
-export function Pos({ businessId, devices, vatRegistered, onIssued, onQueued }: {
+export function Pos({ businessId, devices, vatRegistered, canPrice, onIssued, onQueued }: {
   businessId: string; devices: FiscalDevice[]; vatRegistered: boolean; onIssued: (c: Coupon) => void;
+  /** Mund të ndryshojë çmimin, të japë zbritje dhe të shesë artikuj jashtë listës (mbikëqyrësi, kontabilisti) */
+  canPrice: boolean;
   /** Serveri nuk u arrit: shitja u ruajt në shfletues dhe pret kuponin fiskal */
   onQueued: (s: OfflineSale) => void;
 }) {
@@ -47,31 +63,61 @@ export function Pos({ businessId, devices, vatRegistered, onIssued, onQueued }: 
   const [error, setError] = useState<string>();
   const [items, setItems] = useState<PosItem[]>([]);
   const [search, setSearch] = useState('');
+  const [last, setLast] = useState<number>();
+  const scanRef = useRef<HTMLInputElement>(null);
+  // Arkëtari: vetëm nga lista, me çmimin e listës (kontrollohet edhe në server)
+  const locked = !canPrice && items.length > 0;
+  const focusScan = useCallback(() => setTimeout(() => scanRef.current?.focus(), 0), []);
 
   useEffect(() => {
     // Vetëm artikujt aktivë me çmimin e shitjes (pa kosto e gjendje), edhe për arkëtarin
     api<PosItem[]>(`/businesses/${businessId}/fiscal/items`).then(setItems, () => {});
   }, [businessId]);
 
-  /** Kodi ose barkodi i saktë (p.sh. nga lexuesi) ose emri; i njëjti artikull rrit sasinë. */
+  /**
+   * Barkodi nga lexuesi (ose i peshores), kodi ose emri; "3*barkodi" shet 3 copë.
+   * I njëjti artikull rrit sasinë; artikujt e peshuar dalin gjithmonë në rresht të veçantë.
+   */
   function addItem(term: string) {
-    const t = term.trim().toLowerCase();
-    if (!t) return;
-    const it = items.find((i) => i.barcode === term.trim() || i.code.toLowerCase() === t)
-      ?? items.find((i) => `${i.code} · ${i.name}`.toLowerCase() === t)
-      ?? items.find((i) => i.name.toLowerCase().includes(t));
-    if (!it) return setError(`Nuk u gjet artikulli "${term.trim()}"`);
-    setError(undefined);
+    const r = findItem(items, term);
+    if (!r) return;
     setSearch('');
+    focusScan();
+    if ('error' in r) {
+      beep();
+      return setError(r.error);
+    }
+    setError(undefined);
+    const it = r.item;
     const tax: TaxCode = vatRegistered ? (String(Number(it.vatRate)) as TaxCode) : 'exempt';
     setLines((ls) => {
-      const same = ls.find((l) => l.itemId === it.id);
-      if (same) return ls.map((l) => (l === same ? { ...l, quantity: String(Number(l.quantity.replace(',', '.') || '0') + 1) } : l));
-      const line: Line = { key: nextKey++, itemId: it.id, code: it.code, unit: it.unit, name: it.name, quantity: '1', unitPrice: String(Number(it.salePrice) || ''), tax, discount: '' };
+      const same = !r.weighed && ls.find((l) => l.itemId === it.id && !l.weighed);
+      if (same) {
+        setLast(same.key);
+        const q = Number(same.quantity.replace(',', '.') || '0') + Number(r.quantity);
+        return ls.map((l) => (l === same ? { ...l, quantity: String(Number(q.toFixed(3))) } : l));
+      }
+      const line: Line = {
+        key: nextKey++, weighed: r.weighed, itemId: it.id, code: it.code, unit: it.unit, name: it.name, quantity: r.quantity,
+        unitPrice: String(Number(it.salePrice) || ''), tax, discount: '',
+      };
+      setLast(line.key);
       const rest = ls.filter((l) => l.name.trim() || l.unitPrice.trim());
       return [...rest, line];
     });
   }
+
+  useEffect(() => { if (items.length) focusScan(); }, [items.length, focusScan]);
+  // Lexuesi "shkruan" barkodin si tastierë: kur kursori s'është në asnjë fushë, shkronjat shkojnë te kërkimi
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const el = document.activeElement;
+      const typing = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
+      if (!typing && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) scanRef.current?.focus();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const set = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const filled = lines.filter((l) => l.name.trim() || l.unitPrice.trim());
@@ -116,6 +162,8 @@ export function Pos({ businessId, devices, vatRegistered, onIssued, onQueued }: 
       setLines([emptyLine(defaultTax)]);
       setCash('');
       setCard('');
+      setLast(undefined);
+      focusScan();
     };
     try {
       if (!navigator.onLine) throw new TypeError('offline');
@@ -142,6 +190,17 @@ export function Pos({ businessId, devices, vatRegistered, onIssued, onQueued }: 
     }
   }
 
+  // F12: lësho kuponin pa prekur miun
+  const issueRef = useRef<() => void>(undefined);
+  issueRef.current = canIssue ? issue : undefined;
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'F12' && issueRef.current) { e.preventDefault(); issueRef.current(); }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   if (devices.length === 0) {
     return <div className="card text-sm text-slate-600">Nuk ka pajisje fiskale aktive në mjedisin aktual. Regjistro një te “Pajisjet”.</div>;
   }
@@ -151,7 +210,7 @@ export function Pos({ businessId, devices, vatRegistered, onIssued, onQueued }: 
       <div className="card space-y-3 p-0">
         {items.length > 0 && (
           <div className="px-4 pt-4">
-            <input aria-label="Kërko artikull" className="input" list="pos-items" placeholder="Skano barkodin ose shkruaj kodin / emrin e artikullit, pastaj Enter"
+            <input ref={scanRef} aria-label="Kërko artikull" className="input text-lg" list="pos-items" autoComplete="off" placeholder="Skano barkodin ose shkruaj kodin / emrin, pastaj Enter (3*barkodi = 3 copë)"
               value={search} onChange={(e) => { const v = e.target.value; if (items.some((i) => `${i.code} · ${i.name}` === v)) addItem(v); else setSearch(v); }}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addItem(search); } }} />
             <datalist id="pos-items">{items.map((i) => <option key={i.id} value={`${i.code} · ${i.name}`}>{eur(i.salePrice)} €</option>)}</datalist>
@@ -162,37 +221,43 @@ export function Pos({ businessId, devices, vatRegistered, onIssued, onQueued }: 
             <tr><th>Artikulli</th><th className="w-24 num">Sasia</th><th className="w-32 num">Çmimi me TVSH</th><th className="w-36">TVSH</th><th className="w-20 num">Zbr. %</th><th className="w-28 num">Vlera</th><th className="w-8" /></tr>
           </thead>
           <tbody>
-            {lines.map((l, idx) => {
+            {lines.filter((l) => !locked || l.itemId).map((l, idx) => {
               const v = lineCents(l);
               return (
-                <tr key={l.key}>
+                <tr key={l.key} className={l.key === last ? 'bg-blue-50' : ''}>
                   <td>
-                    <input aria-label={`Artikulli ${idx + 1}`} className="input py-1" value={l.name} placeholder="p.sh. Kafe makiato" onChange={(e) => set(l.key, { name: e.target.value })} />
-                    {l.code && <div className="text-xs text-slate-500">{l.code} · del nga magazina</div>}
+                    {locked
+                      ? <div className="py-1 font-medium">{l.name}</div>
+                      : <input aria-label={`Artikulli ${idx + 1}`} className="input py-1" value={l.name} placeholder="p.sh. Kafe makiato" onChange={(e) => set(l.key, { name: e.target.value })} />}
+                    {l.code && <div className="text-xs text-slate-500">{l.code}{l.weighed ? ' · i peshuar' : ''} · del nga magazina</div>}
                   </td>
                   <td><input aria-label={`Sasia ${idx + 1}`} className="input py-1 text-right" inputMode="decimal" value={l.quantity} onChange={(e) => set(l.key, { quantity: e.target.value })} /></td>
-                  <td><input aria-label={`Çmimi ${idx + 1}`} className="input py-1 text-right" inputMode="decimal" value={l.unitPrice} placeholder="0,00"
+                  <td>{locked ? <div className="num py-1">{eur(l.unitPrice)}</div> : <input aria-label={`Çmimi ${idx + 1}`} className="input py-1 text-right" inputMode="decimal" value={l.unitPrice} placeholder="0,00"
                     onChange={(e) => set(l.key, { unitPrice: e.target.value })}
-                    onKeyDown={(e) => { if (e.key === 'Enter' && idx === lines.length - 1) setLines((ls) => [...ls, emptyLine(l.tax)]); }} /></td>
+                    onKeyDown={(e) => { if (e.key === 'Enter' && idx === lines.length - 1) setLines((ls) => [...ls, emptyLine(l.tax)]); }} />}</td>
                   <td>
-                    <select aria-label={`TVSH ${idx + 1}`} className="input py-1" value={l.tax} onChange={(e) => set(l.key, { tax: e.target.value as TaxCode })}>
+                    {locked ? <div className="py-1">{TAX_LABEL[l.tax]}</div> : <select aria-label={`TVSH ${idx + 1}`} className="input py-1" value={l.tax} onChange={(e) => set(l.key, { tax: e.target.value as TaxCode })}>
                       {(vatRegistered ? (['18', '8', '0', 'exempt'] as TaxCode[]) : (['exempt'] as TaxCode[])).map((t) => <option key={t} value={t}>{TAX_LABEL[t]}</option>)}
-                    </select>
+                    </select>}
                   </td>
-                  <td><input aria-label={`Zbritja ${idx + 1}`} className="input py-1 text-right" inputMode="decimal" placeholder="0" value={l.discount} onChange={(e) => set(l.key, { discount: e.target.value })} /></td>
+                  <td>{locked ? <div className="num py-1 text-slate-400">—</div> : <input aria-label={`Zbritja ${idx + 1}`} className="input py-1 text-right" inputMode="decimal" placeholder="0" value={l.discount} onChange={(e) => set(l.key, { discount: e.target.value })} />}</td>
                   <td className="num">
                     {v ? eur(fromCents(v)) : ''}
                     {v && amounts(l)!.discount > 0n && <div className="text-xs text-slate-500 line-through">{eur(fromCents(amounts(l)!.gross))}</div>}
                   </td>
-                  <td>{lines.length > 1 && <button aria-label="Hiq rreshtin" className="text-slate-400 hover:text-red-700" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>×</button>}</td>
+                  <td>{(lines.length > 1 || locked) && <button aria-label="Hiq rreshtin" className="text-slate-400 hover:text-red-700" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>×</button>}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
+        {locked && !filled.length && <p className="px-4 text-center text-sm text-slate-500">Skano artikullin e parë.</p>}
         <div className="px-4 pb-4">
-          <button className="btn-secondary py-1" onClick={() => setLines((ls) => [...ls, emptyLine(ls.at(-1)?.tax ?? defaultTax)])}>+ Artikull</button>
-          <span className="ml-3 text-xs text-slate-500">Çmimet përfshijnë TVSH-në; Enter në çmim shton rresht të ri.</span>
+          {!locked && <button className="btn-secondary mr-3 py-1" onClick={() => setLines((ls) => [...ls, emptyLine(ls.at(-1)?.tax ?? defaultTax)])}>+ Artikull</button>}
+          <span className="text-xs text-slate-500">
+            {locked ? 'Çmimet merren nga lista e artikujve; ndryshimin e çmimit dhe zbritjet i bën mbikëqyrësi i arkave.' : 'Çmimet përfshijnë TVSH-në; Enter në çmim shton rresht të ri.'}
+            {' '}F12 lëshon kuponin.
+          </span>
         </div>
       </div>
 
@@ -223,7 +288,7 @@ export function Pos({ businessId, devices, vatRegistered, onIssued, onQueued }: 
           </div>
           <div>
             <label className="label" htmlFor="pos-cash">Para të marra</label>
-            <input id="pos-cash" className="input text-right" inputMode="decimal" placeholder={eur(fromCents(cashDue > 0n ? cashDue : 0n))} value={cash} onChange={(e) => setCash(e.target.value)} />
+            <input id="pos-cash" className="input text-right" onKeyDown={(e) => { if (e.key === 'Enter' && canIssue) issue(); }} inputMode="decimal" placeholder={eur(fromCents(cashDue > 0n ? cashDue : 0n))} value={cash} onChange={(e) => setCash(e.target.value)} />
           </div>
         </div>
         {cardCents > total && <p className="text-sm text-red-700">Pagesa me kartelë kalon totalin.</p>}
@@ -232,7 +297,7 @@ export function Pos({ businessId, devices, vatRegistered, onIssued, onQueued }: 
         )}
         {change !== null && change < 0n && <p className="text-sm text-red-700">Mungojnë {eur(fromCents(-change))} €.</p>}
         {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-        <button className="btn w-full py-3 text-base" disabled={!canIssue} onClick={issue}>{busy ? 'Duke lëshuar…' : 'Lësho kuponin fiskal'}</button>
+        <button className="btn w-full py-3 text-base" disabled={!canIssue} onClick={issue}>{busy ? 'Duke lëshuar…' : 'Lësho kuponin fiskal (F12)'}</button>
       </div>
     </div>
   );

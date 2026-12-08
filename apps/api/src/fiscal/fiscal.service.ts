@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import Decimal from 'decimal.js';
 import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -252,6 +252,7 @@ export class FiscalService {
     if (!vatActiveOn(vs, kosovoDate(issuedAt ?? new Date())) && input.items.some((i) => i.tax === '8' || i.tax === '18')) {
       throw new BadRequestException('Biznesi nuk është në TVSH: artikujt janë të përjashtuar (A)');
     }
+    if (!ctx.permissions.includes('fiscal.price')) input = await this.fromCatalog(tx, input, !issuedAt);
     const items: CouponItemInput[] = input.items.map((i) => {
       const qty = toUnits(i.quantity, 3);
       const price4 = toUnits(i.unitPrice, 4);
@@ -267,6 +268,30 @@ export class FiscalService {
     const paid = payments.reduce((s, p) => s + p.amountCents, 0n);
     if (paid !== total) throw new BadRequestException(`Pagesat (${cents(paid)}) duhet të jenë sa totali i kuponit (${cents(total)}); kusurin e llogarit arka`);
     return this.createCoupon(tx, ctx, device, { type: 'sale', items, payments, reference: null, issuedAt, clientId: input.clientId });
+  }
+
+  /**
+   * Arkëtari pa lejen fiscal.price shet vetëm nga lista e artikujve, me çmimin e listës dhe pa zbritje
+   * (kur biznesi ka artikuj; pa listë, si në shërbime, shkruan artikullin vetë). Emri dhe njësia merren nga lista.
+   * Shitjet pa lidhje dhe nga blloku (`checkPrice` = false) mbajnë çmimin e çastit të shitjes.
+   */
+  private async fromCatalog(tx: Tx, input: CouponInput, checkPrice: boolean): Promise<CouponInput> {
+    const catalog = await tx.select({ id: itemsTable.id, name: itemsTable.name, unit: itemsTable.unit, salePrice: itemsTable.salePrice })
+      .from(itemsTable).where(eq(itemsTable.active, true));
+    if (!catalog.length) return input;
+    const byId = new Map(catalog.map((c) => [c.id, c]));
+    return {
+      ...input,
+      items: input.items.map((i) => {
+        const it = i.itemId ? byId.get(i.itemId) : undefined;
+        if (!it) throw new ForbiddenException(`"${i.name}" nuk është në listën e artikujve: e shet vetëm mbikëqyrësi i arkave`);
+        if (i.discountPercent && Number(i.discountPercent) > 0) throw new ForbiddenException(`Zbritjen në "${it.name}" e jep vetëm mbikëqyrësi i arkave`);
+        if (checkPrice && !new Decimal(i.unitPrice).eq(it.salePrice)) {
+          throw new ForbiddenException(`Çmimi i "${it.name}" është ${new Decimal(it.salePrice).toFixed(2)} €; e ndryshon vetëm mbikëqyrësi i arkave`);
+        }
+        return { ...i, name: it.name.slice(0, 120), unit: it.unit };
+      }),
+    };
   }
 
   /** Anulimi: kupon i ri i llojit Cancel me të njëjtët artikuj dhe storno e regjistrimit të shitjes. */

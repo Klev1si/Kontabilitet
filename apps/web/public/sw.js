@@ -15,6 +15,7 @@ const API_CACHED = [
   /^\/api\/businesses\/[^/]+$/,
   /^\/api\/businesses\/[^/]+\/fiscal\/(settings|devices)$/,
   /^\/api\/businesses\/[^/]+\/inventory\/items$/,
+  /^\/api\/businesses\/[^/]+\/fiscal\/items$/,
 ];
 const PAGE_CACHED = /^\/b\/[^/]+\/fiscal\/?$/;
 
