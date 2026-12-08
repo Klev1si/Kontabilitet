@@ -609,12 +609,10 @@ async function market(api: Api, firmId: string) {
   // Fatura e fundit e lëshuar dërgohet me email (pa SMTP vetëm regjistrohet)
   const lastSale = (await api.get(b.p('/invoices?kind=sales&status=issued')))[0];
   if (lastSale) await api.post(b.p(`/invoices/${lastSale.id}/email`), { to: 'financa@hotel-dukagjini.test', message: 'Ju dërgojmë faturën e muajit. Faleminderit!' }).catch(() => undefined);
-  // Turnet e arkës: një i mbyllur me mungesë 0,40 € dhe turni i hapur i sotëm
+  // Turnet e arkës: një i mbyllur me mungesë 0,40 €; turnin e pasdites e hap arkëtarja (shih shopFloor)
   const reg = (await api.get(b.p('/cash/registers'))).find((r: J) => r.id === b.cashId);
   const s1 = await api.post(b.p(`/cash/registers/${b.cashId}/shifts`), { counted: reg.balance, note: 'Turni i mëngjesit' });
   await api.post(b.p(`/cash/shifts/${s1.id}/close`), { counted: (Number(reg.balance) - 0.4).toFixed(2), note: 'Mungojnë 40 cent: kusur i gabuar' });
-  const bal = (await api.get(b.p('/cash/registers'))).find((r: J) => r.id === b.cashId).balance;
-  await api.post(b.p(`/cash/registers/${b.cashId}/shifts`), { counted: bal, note: 'Turni i pasdites' });
   return { b, coupons, reminders: rem };
 }
 
@@ -946,7 +944,8 @@ async function barber(api: Api, firmId: string) {
 
 const PEOPLE = [
   { biz: 'market', email: 'pronari@market-dardania.test', roleKey: 'client_owner', fullName: 'Besnik Morina', label: 'pronari i Market Dardania (raportet + portali i dokumenteve)' },
-  { biz: 'market', email: 'arka@market-dardania.test', roleKey: 'cashier', fullName: 'Drita Berisha', label: 'arkëtarja e Market Dardania' },
+  { biz: 'market', email: 'arka@market-dardania.test', roleKey: 'cashier', fullName: 'Drita Berisha', label: 'arkëtarja e Market Dardania (vetëm shitja dhe turni i vet)' },
+  { biz: 'market', email: 'mbikeqyresi@market-dardania.test', roleKey: 'cash_supervisor', fullName: 'Fatmir Gashi', label: 'mbikëqyrësi i arkave të Market Dardania (kthimet, barazimet, derdhjet)' },
   { biz: 'studio', email: 'blerta@studio-bardhi.test', roleKey: 'client_owner', fullName: 'Blerta Bardhi', label: 'pronarja e Studio Bardhi (raportet + portali i dokumenteve)' },
   { biz: 'market', email: 'kryesori@zyra-demo.test', roleKey: 'chief_accountant', fullName: 'Liridona Hoxha', label: 'kontabilistja kryesore e Market Dardania (edhe përdoruesit)' },
   { biz: 'market', email: 'kontabilisti@zyra-demo.test', roleKey: 'accountant', fullName: 'Arben Kastrati', label: 'kontabilisti i Market Dardania (puna e përditshme)' },
@@ -974,6 +973,31 @@ async function people(api: Api, base: string, biz: { market: Biz; studio: Biz })
   // Kontabilistja kryesore fton vetë llogaritësin e pagave (pret ende përgjigje)
   await out['kryesori@zyra-demo.test'].post(biz.market.p('/invitations'), { email: 'pagat@market-dardania.test', roleKey: 'payroll' });
   return out;
+}
+
+// ---------- Arka e dyqanit ----------
+
+/** Mbikëqyrësi derdh paratë e turnit të mëngjesit në bankë; arkëtarja hap turnin e pasdites dhe shet. */
+async function shopFloor(sup: Api, cashier: Api, b: Biz) {
+  const regs: J[] = await sup.get(b.p('/cash/registers'));
+  const bal = Number(regs.find((r) => r.id === b.cashId).balance);
+  const banks: J[] = await sup.get(b.p('/cash/deposit-banks'));
+  const amount = Math.max(0, Math.floor((bal - 150) / 10) * 10);
+  if (amount > 0) {
+    await sup.post(b.p(`/cash/registers/${b.cashId}/deposits`), { date: TODAY, amount: String(amount), bankAccountId: banks[0]?.id ?? null, reference: 'FD-1042' });
+  }
+  const left = (await cashier.get(b.p('/cash/registers'))).find((r: J) => r.id === b.cashId).balance;
+  await cashier.post(b.p(`/cash/registers/${b.cashId}/shifts`), { counted: left, note: 'Turni i pasdites' });
+  const device = (await cashier.get(b.p('/fiscal/devices'))).find((d: J) => d.active && d.cashRegisterId === b.cashId);
+  const items: J[] = await cashier.get(b.p('/fiscal/items'));
+  if (device && items.length) {
+    const it = items[0];
+    await cashier.post(b.p('/fiscal/coupons'), {
+      deviceId: device.id, items: [{ itemId: it.id, name: it.name, quantity: '2', unitPrice: it.salePrice, tax: String(Number(it.vatRate)) }],
+      payments: [{ kind: 'cash', amount: (Number(it.salePrice) * 2).toFixed(2) }],
+    }).catch(() => undefined);
+  }
+  return amount;
 }
 
 // ---------- Portali i klientit ----------
@@ -1054,6 +1078,8 @@ async function main() {
     console.log(`  ✓ ${k.b.name}: normat e bukës dhe kroasantëve, ${k.runs} prodhime dhe receta e sanduiçit`);
     const users = await people(api, base, { market: m.b, studio: s.b });
     console.log(`  ✓ ${PEOPLE.length} përdorues të bizneseve dhe 2 ftesa në pritje (njëra nga kontabilistja kryesore)`);
+    const dep = await shopFloor(users['mbikeqyresi@market-dardania.test'], users['arka@market-dardania.test'], m.b);
+    console.log(`  ✓ Arka e dyqanit: derdhje ${dep} € në bankë nga mbikëqyrësi, turni i pasdites i hapur nga arkëtarja`);
     const n = await portal(api, users['pronari@market-dardania.test'], m.b);
     console.log(`  ✓ Portali: ${n} kërkesa për dokumente dhe 4 dokumente të ngarkuara nga pronari i Market Dardania`);
     console.log(`  ✓ Kalendari: ${await calendarDemo(api, m.b)} afate të veta te Market Dardania`);

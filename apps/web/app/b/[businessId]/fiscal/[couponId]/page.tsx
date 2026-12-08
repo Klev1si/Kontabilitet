@@ -41,13 +41,15 @@ function Receipt() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <Link className="text-sm text-slate-600 hover:underline" href={`/b/${businessId}/fiscal?tab=coupons&date=${c.date}`}>← Kuponët</Link>
+        {can('fiscal.read')
+          ? <Link className="text-sm text-slate-600 hover:underline" href={`/b/${businessId}/fiscal?tab=coupons&date=${c.date}`}>← Kuponët</Link>
+          : <Link className="text-sm text-slate-600 hover:underline" href={`/b/${businessId}/fiscal?tab=pos`}>← Arka fiskale</Link>}
         <div className="flex items-center gap-2">
           <span className={`rounded px-2 py-0.5 text-sm ${STATUS_CLASS[c.status]}`}>
             ATK: {STATUS_LABEL[c.status]}{c.transactionNo && ` · #${c.transactionNo}`}
           </span>
           {isNew && <Link className="btn-secondary" href={`/b/${businessId}/fiscal?tab=pos`}>Kupon i ri</Link>}
-          {returnable && can('fiscal.issue') && !returning && <button className="btn-secondary" onClick={() => setReturning(true)}>Kthim artikujsh</button>}
+          {returnable && can('fiscal.return') && !returning && <button className="btn-secondary" onClick={() => setReturning(true)}>Kthim artikujsh</button>}
           <button className="btn" onClick={() => window.print()}>Printo</button>
         </div>
       </div>
@@ -58,7 +60,7 @@ function Receipt() {
         </p>
       )}
 
-      {returnable && returning && can('fiscal.issue') && (
+      {returnable && returning && can('fiscal.return') && (
         <ReturnForm coupon={c} businessId={businessId} onCancel={() => setReturning(false)} />
       )}
 
@@ -85,7 +87,7 @@ function Receipt() {
               {' '}· gjithsej −{eur(c.returnedTotal)} €
             </li>
           )}
-          {c.stockDocument && (
+          {c.stockDocument && can('inventory.read') && (
             <li>
               Magazina:{' '}
               <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/inventory/${c.stockDocument.id}`}>{c.stockDocument.number}</Link>

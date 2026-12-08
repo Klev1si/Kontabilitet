@@ -12,6 +12,8 @@ type Shift = {
   movementNet: string; coupons: { type: string; count: number; total: string; cash: string }[];
   expected: string; counted: string | null; difference: string | null; note: string | null;
 };
+/** Turni i hapur nga një arkëtar tjetër: arkëtari sheh vetëm kush e ka hapur. */
+type ForeignShift = { id: string; status: 'open'; foreign: true; openedBy: string; openedAt: string };
 type ShiftRow = { id: string; status: 'open' | 'closed'; openedAt: string; closedAt: string | null; openingCounted: string; expected: string | null; counted: string | null; difference: string | null; openedBy: string; closedBy: string | null; note: string | null };
 
 const NOTES = ['500', '200', '100', '50', '20', '10', '5'];
@@ -62,7 +64,7 @@ function CountForm({ label, onSubmit, busy }: { label: string; busy: boolean; on
 /** Turnet e arkës: hapja me numërim, raporti X gjatë turnit dhe mbyllja me numërim (raporti Z i arkës). */
 export function CashShifts({ businessId, registerId, onChange }: { businessId: string; registerId: string; onChange: () => void }) {
   const can = useCan();
-  const [current, setCurrent] = useState<Shift | null>();
+  const [current, setCurrent] = useState<Shift | ForeignShift | null>();
   const [list, setList] = useState<ShiftRow[]>([]);
   const [report, setReport] = useState<Shift>();
   const [busy, setBusy] = useState(false);
@@ -71,12 +73,13 @@ export function CashShifts({ businessId, registerId, onChange }: { businessId: s
 
   const load = useCallback(async () => {
     const [c, l] = await Promise.all([
-      api<Shift | null>(`${base}/registers/${registerId}/shifts/current`),
-      api<{ shifts: ShiftRow[] }>(`${base}/registers/${registerId}/shifts`),
+      api<Shift | ForeignShift | null>(`${base}/registers/${registerId}/shifts/current`),
+      // Historiku dhe barazimet e të gjithë arkëtarëve: vetëm mbikëqyrësi dhe kontabilisti
+      can('cash.read') ? api<{ shifts: ShiftRow[] }>(`${base}/registers/${registerId}/shifts`) : Promise.resolve({ shifts: [] }),
     ]);
     setCurrent(c);
     setList(l.shifts);
-  }, [base, registerId]);
+  }, [base, registerId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setReport(undefined); load().catch((e) => setError(e.message)); }, [load]);
 
   const act = async (path: string, body: object) => {
@@ -97,18 +100,21 @@ export function CashShifts({ businessId, registerId, onChange }: { businessId: s
   return (
     <div className="space-y-4">
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-      {current === null && can('cash.manage') && (
+      {current === null && can('cash.shift') && (
         <div className="card space-y-3">
           <h2 className="font-medium">Hap turnin</h2>
           <p className="text-sm text-slate-600">Numëro paratë në sirtar para fillimit. Diferenca me librin shfaqet në raport dhe përfshihet në mbyllje.</p>
           <CountForm label="Hap turnin" busy={busy} onSubmit={(b) => act(`${base}/registers/${registerId}/shifts`, b)} />
         </div>
       )}
-      {current === null && !can('cash.manage') && <p className="text-sm text-slate-500">Nuk ka turn të hapur.</p>}
-      {current && (
+      {current === null && !can('cash.shift') && <p className="text-sm text-slate-500">Nuk ka turn të hapur.</p>}
+      {current && 'foreign' in current && (
+        <p className="card text-sm text-slate-600">Arka ka një turn të hapur nga {current.openedBy} ({when(current.openedAt)}). E mbyll ai ose mbikëqyrësi i arkave.</p>
+      )}
+      {current && !('foreign' in current) && (
         <>
           <ShiftReport shift={current} title={`Turni i hapur · raporti X (${when(new Date().toISOString())})`} />
-          {can('cash.manage') && (
+          {can('cash.shift') && (
             <div className="card space-y-3 border-blue-200">
               <h2 className="font-medium">Mbyll turnin</h2>
               <p className="text-sm text-slate-600">

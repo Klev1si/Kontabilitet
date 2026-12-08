@@ -20,7 +20,9 @@ function Cash() {
 
   const [registers, setRegisters] = useState<CashRegister[]>();
   const [regId, setRegId] = useState<string>();
-  const [tab, setTab] = useState<'docs' | 'book' | 'shifts'>('docs');
+  // Mbikëqyrësi i arkave (pa mandate) hap drejt turnet dhe barazimet
+  const [tab, setTab] = useState<'docs' | 'book' | 'shifts'>(() => (can('cash.manage') ? 'docs' : 'shifts'));
+  const [deposit, setDeposit] = useState(false);
   const [docs, setDocs] = useState<CashDocSummary[]>();
   const [book, setBook] = useState<CashBook>();
   const [from, setFrom] = useState(monthStart());
@@ -45,18 +47,20 @@ function Cash() {
     const [d, bk, o] = await Promise.all([
       api<CashDocSummary[]>(`/businesses/${businessId}/cash/documents?${q}`),
       api<CashBook>(`/businesses/${businessId}/cash/registers/${regId}/book?from=${from}&to=${to}`),
-      api<CashOpenInvoice[]>(`/businesses/${businessId}/cash/open-invoices`),
+      can('cash.manage') ? api<CashOpenInvoice[]>(`/businesses/${businessId}/cash/open-invoices`) : Promise.resolve([]),
     ]);
     setDocs(d);
     setBook(bk);
     setOpen(o);
-  }, [businessId, regId, from, to]);
+  }, [businessId, regId, from, to]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     loadRegisters().catch((e) => setError(e.message));
-    api<Account[]>(`/businesses/${businessId}/accounts`).then(setAccounts, () => undefined);
-    api<Partner[]>(`/businesses/${businessId}/partners`).then(setPartners, () => undefined);
-  }, [businessId, loadRegisters]);
+    if (can('cash.manage')) {
+      api<Account[]>(`/businesses/${businessId}/accounts`).then(setAccounts, () => undefined);
+      api<Partner[]>(`/businesses/${businessId}/partners`).then(setPartners, () => undefined);
+    }
+  }, [businessId, loadRegisters]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     loadData().catch((e) => setError(e.message));
   }, [loadData]);
@@ -101,10 +105,18 @@ function Cash() {
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div>
           <h1 className="text-2xl font-semibold">Arka</h1>
-          <p className="text-sm text-slate-500">Mandatet e arkëtimit dhe të pagesës postohen menjëherë; arka nuk lejohet të dalë në minus.</p>
+          <p className="text-sm text-slate-500">
+            {can('cash.manage')
+              ? 'Mandatet e arkëtimit dhe të pagesës postohen menjëherë; arka nuk lejohet të dalë në minus.'
+              : 'Turnet dhe barazimet e arkëtarëve, libri i arkës dhe derdhjet në bankë.'}
+          </p>
         </div>
+        {can('cash.deposit') && !can('cash.manage') && register && (
+          <button className="btn" onClick={() => setDeposit((d) => !d)}>Derdhje në bankë</button>
+        )}
         {can('cash.manage') && (
           <div className="flex gap-2">
+            {can('cash.deposit') && register && <button className="btn-secondary" onClick={() => setDeposit((d) => !d)}>Derdhje në bankë</button>}
             <button className="btn-secondary" onClick={() => setNewName((n) => (n === null ? '' : null))}>Arkë e re</button>
             {register && <>
               <button className="btn bg-green-700! hover:bg-green-800!" onClick={() => setForm('receipt')}>+ Mandat arkëtimi</button>
@@ -116,6 +128,14 @@ function Cash() {
 
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {notice && <p className="rounded-md bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
+
+      {deposit && register && (
+        <DepositForm businessId={businessId} register={register} onCancel={() => setDeposit(false)} onDone={async (msg) => {
+          setDeposit(false);
+          await Promise.all([loadRegisters(), loadData()]);
+          setNotice(msg);
+        }} />
+      )}
 
       {newName !== null && (
         <div className="card flex flex-wrap items-end gap-3">
@@ -250,5 +270,62 @@ export default function CashPage() {
     <Suspense>
       <Cash />
     </Suspense>
+  );
+}
+
+/** Derdhja e parave nga arka në bankë: paratë kalojnë te 1190 deri sa t'i përputhë kontabilisti me ekstraktin. */
+function DepositForm({ businessId, register, onCancel, onDone }: {
+  businessId: string; register: CashRegister; onCancel: () => void; onDone: (msg: string) => void;
+}) {
+  const [banks, setBanks] = useState<{ id: string; name: string }[]>([]);
+  const [date, setDate] = useState(today());
+  const [amount, setAmount] = useState('');
+  const [bankAccountId, setBank] = useState('');
+  const [reference, setReference] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    api<{ id: string; name: string }[]>(`/businesses/${businessId}/cash/deposit-banks`).then((b) => { setBanks(b); setBank((c) => c || b[0]?.id || ''); }, () => undefined);
+  }, [businessId]);
+
+  async function save() {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api(`/businesses/${businessId}/cash/registers/${register.id}/deposits`, {
+        method: 'POST', json: { date, amount, bankAccountId: bankAccountId || null, reference: reference || null },
+      });
+      onDone(`U regjistrua derdhja e ${eur(amount.replace(',', '.'))} € nga ${register.name}. Kontabilisti e përputh kur të dalë në ekstrakt.`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card space-y-3">
+      <div>
+        <h2 className="font-medium">Derdhje në bankë · {register.name}</h2>
+        <p className="text-sm text-slate-600">Në arkë sipas librit: <span className="font-medium tabular-nums">{eur(register.balance)} €</span>. Paratë dalin nga arka dhe mbahen “në tranzit” (1190) deri sa të dalin në ekstraktin e bankës.</p>
+      </div>
+      {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      <div className="flex flex-wrap items-end gap-3">
+        <div><label className="label" htmlFor="dep-date">Data</label><input id="dep-date" type="date" className="input w-40" value={date} onChange={(e) => setDate(e.target.value)} /></div>
+        <div><label className="label" htmlFor="dep-amount">Shuma (€)</label><input id="dep-amount" className="input w-32 text-right" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
+        {banks.length > 0 && (
+          <div><label className="label" htmlFor="dep-bank">Banka</label>
+            <select id="dep-bank" className="input w-56" value={bankAccountId} onChange={(e) => setBank(e.target.value)}>
+              {banks.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </div>
+        )}
+        <div><label className="label" htmlFor="dep-ref">Nr. i fletëderdhjes</label><input id="dep-ref" className="input w-40" value={reference} onChange={(e) => setReference(e.target.value)} /></div>
+        <div className="flex gap-2">
+          <button className="btn" disabled={busy || !Number(amount.replace(',', '.'))} onClick={save}>Regjistro derdhjen</button>
+          <button className="btn-secondary" onClick={onCancel}>Anulo</button>
+        </div>
+      </div>
+    </div>
   );
 }

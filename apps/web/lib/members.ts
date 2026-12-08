@@ -12,7 +12,8 @@ export type InvitationPreview = {
 /** Radha në të cilën shfaqen rolet dhe çfarë lejon secili, me fjalë të thjeshta. */
 export const ROLE_INFO: { key: string; text: string }[] = [
   { key: 'client_owner', text: 'Pronari i biznesit: sheh panelin, raportet, faturat dhe borxhet, por nuk ndryshon asgjë.' },
-  { key: 'cashier', text: 'Punon me arkën dhe kuponët fiskalë; sheh artikujt dhe faturat, pa kontabilitet.' },
+  { key: 'cashier', text: 'Vetëm shitja me kupon fiskal dhe turni i vet (hap, numëron dhe mbyll arkën). Nuk sheh panelin, faturat, kostot apo kontabilitetin.' },
+  { key: 'cash_supervisor', text: 'Mbikëqyr arkat e dyqanit: shet, bën kthimet dhe anulimet e kuponëve, sheh raportin ditor, turnet dhe barazimet e të gjithë arkëtarëve, regjistron derdhjet në bankë dhe bllokun rezervë.' },
   { key: 'accountant', text: 'Regjistron faturat, bankën, arkën, pagat dhe inventarin; nuk mbyll periudhat.' },
   { key: 'chief_accountant', text: 'Të gjitha modulet, përfshirë mbylljen e periudhave dhe të vitit dhe përdoruesit e biznesit (fton, ndryshon rolet, heq qasjen; jo qasjen e vet).' },
   { key: 'payroll', text: 'Vetëm punonjësit dhe listëpagesat.' },

@@ -14,9 +14,12 @@ import { OfflineQueue, ProvisionalReceipt, useOfflineShell } from './offline';
 import { Pos } from './pos';
 import { isConnectionError, type OfflineSale } from '@/lib/offline-pos';
 import { Setup } from './setup';
+import { CashShifts } from '../cash/shifts';
 
-const TABS = { pos: 'Arka fiskale', coupons: 'Kuponët', daily: 'Raporti ditor', setup: 'Pajisjet dhe cilësimet' } as const;
+const TABS = { pos: 'Arka fiskale', shift: 'Turni im', coupons: 'Kuponët', daily: 'Raporti ditor', setup: 'Pajisjet dhe cilësimet' } as const;
 type Tab = keyof typeof TABS;
+/** Leja që kërkon secila skedë */
+const TAB_PERM: Record<Tab, string> = { pos: 'fiscal.issue', shift: 'cash.shift', coupons: 'fiscal.read', daily: 'fiscal.read', setup: 'fiscal.read' };
 
 function Fiscal() {
   const { businessId } = useParams<{ businessId: string }>();
@@ -38,7 +41,12 @@ function Fiscal() {
   useOfflineShell();
 
   const activeDevices = devices.filter((d) => d.active && d.environment === settings?.environment);
-  const tab: Tab = (q.tab as Tab) in TABS ? (q.tab as Tab) : activeDevices.length && can('fiscal.issue') ? 'pos' : settings ? 'coupons' : 'pos';
+  const tabs = (Object.keys(TABS) as Tab[]).filter((t) => can(TAB_PERM[t]));
+  const tab: Tab = tabs.includes(q.tab as Tab) ? (q.tab as Tab) : activeDevices.length && can('fiscal.issue') ? 'pos' : can('fiscal.read') ? 'coupons' : tabs[0] ?? 'pos';
+  // Arkat e pajisjeve aktive: turni hapet në arkën ku bie paraja e kuponëve
+  const registers = [...new Map(activeDevices.map((d) => [d.cashRegisterId, d.cashRegisterName])).entries()];
+  const [registerId, setRegisterId] = useState<string>();
+  const shiftRegister = registerId ?? registers[0]?.[0];
 
   const loadSetup = useCallback(async () => {
     const [s, d] = await Promise.all([
@@ -50,6 +58,7 @@ function Fiscal() {
   }, [businessId]);
 
   const loadData = useCallback(async () => {
+    if (!can('fiscal.read')) return; // arkëtari: pa listë kuponësh dhe raport ditor
     const qs = new URLSearchParams({ from: date, to: date, ...(q.status ? { status: q.status } : {}) });
     const [c, r, p] = await Promise.all([
       api<CouponSummary[]>(`/businesses/${businessId}/fiscal/coupons?${qs}`),
@@ -59,7 +68,7 @@ function Fiscal() {
     setCoupons(c);
     setDaily(r);
     setPending(p.length);
-  }, [businessId, date, q.status]);
+  }, [businessId, date, q.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Pa lidhje: arka punon me kopjen e ruajtur; lista dhe raporti presin lidhjen pa shfaqur gabim
   const quiet = (e: unknown) => { if (!isConnectionError(e)) setError((e as Error).message); };
@@ -104,7 +113,7 @@ function Fiscal() {
           </p>
         </div>
         <div className="flex items-center gap-3">
-        <Link className="btn-secondary" href={`/b/${businessId}/fiscal/backup`}>Blloku rezervë</Link>
+        {can('fiscal.read') && <Link className="btn-secondary" href={`/b/${businessId}/fiscal/backup`}>Blloku rezervë</Link>}
         {settings && (
           <span className={`rounded-full px-3 py-1 text-sm font-medium ${settings.environment === 'production' ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>
             {ENV_LABEL[settings.environment]}
@@ -129,7 +138,7 @@ function Fiscal() {
       {notice && <p className="rounded-md bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
 
       <div className="flex flex-wrap items-end gap-3 border-b border-slate-200">
-        {(Object.keys(TABS) as Tab[]).filter((t) => t !== 'pos' || can('fiscal.issue')).map((t) => (
+        {tabs.map((t) => (
           <button key={t} onClick={() => setQ({ tab: t })}
             className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === t ? 'border-blue-600 font-medium text-blue-700' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>
             {TABS[t]}
@@ -154,6 +163,19 @@ function Fiscal() {
           ? <ProvisionalReceipt sale={provisional} businessName={business?.name} nui={business?.nui ?? null} onClose={() => setProvisional(undefined)} />
           : <Pos key={settings.environment} businessId={businessId} devices={activeDevices} vatRegistered={business?.vatRegistered ?? true}
               onIssued={(c) => router.push(`/b/${businessId}/fiscal/${c.id}?new=1`)} onQueued={setProvisional} />
+      )}
+
+      {tab === 'shift' && (
+        shiftRegister ? (
+          <div className="space-y-3">
+            {registers.length > 1 && (
+              <select aria-label="Arka" className="input w-64" value={shiftRegister} onChange={(e) => setRegisterId(e.target.value)}>
+                {registers.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            )}
+            <CashShifts businessId={businessId} registerId={shiftRegister} onChange={() => undefined} />
+          </div>
+        ) : <p className="text-sm text-slate-500">Nuk ka pajisje fiskale aktive të lidhur me arkë.</p>
       )}
 
       {tab === 'coupons' && (
@@ -185,7 +207,7 @@ function Fiscal() {
                     {c.status !== 'sent' && c.lastError && <div className="max-w-48 truncate text-xs text-red-700" title={c.lastError}>{c.lastError}</div>}
                   </td>
                   <td className="text-right">
-                    {c.type === 'sale' && !c.cancelledBy && c.status !== 'rejected' && can('fiscal.issue') && Number(c.returnedTotal ?? 0) < Number(c.total) && (
+                    {c.type === 'sale' && !c.cancelledBy && c.status !== 'rejected' && can('fiscal.return') && Number(c.returnedTotal ?? 0) < Number(c.total) && (
                       <span className="inline-flex gap-2">
                         <Link className="text-xs text-slate-500 hover:text-amber-800" href={`/b/${businessId}/fiscal/${c.id}?return=1`}>Kthim</Link>
                         {!c.returnedTotal && <button className="text-xs text-slate-500 hover:text-red-700" disabled={busy} onClick={() => cancel(c)}>Anulo</button>}

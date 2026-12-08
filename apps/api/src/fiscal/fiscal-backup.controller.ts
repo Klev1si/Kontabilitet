@@ -35,15 +35,15 @@ export class FiscalBackupController {
     return this.svc.deleteBook(ctx, id);
   }
 
-  /** Shënimi i ndërprerjes e lejon edhe arkëtari: ai e sheh i pari që arka nuk punon. */
+  /** Ndërprerjet dhe kuponët e bllokut i shënon mbikëqyrësi i arkave (ose kontabilisti). */
   @Post('outages')
-  @RequirePermission('fiscal.issue')
+  @RequirePermission('fiscal.backup')
   startOutage(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(OutageSchema)) body: z.infer<typeof OutageSchema>) {
     return this.svc.startOutage(ctx, body);
   }
 
   @Patch('outages/:id')
-  @RequirePermission('fiscal.issue')
+  @RequirePermission('fiscal.backup')
   updateOutage(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(OutageUpdateSchema)) body: z.infer<typeof OutageUpdateSchema>) {
     return this.svc.updateOutage(ctx, id, body);
   }
@@ -55,13 +55,13 @@ export class FiscalBackupController {
   }
 
   @Post('coupons')
-  @RequirePermission('fiscal.issue')
+  @RequirePermission('fiscal.backup')
   register(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(RegisterSchema)) body: z.infer<typeof RegisterSchema>) {
     return this.svc.register(ctx, body);
   }
 
   @Post('void')
-  @RequirePermission('fiscal.issue')
+  @RequirePermission('fiscal.backup')
   voidNumber(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(VoidSchema)) body: z.infer<typeof VoidSchema>) {
     return this.svc.voidNumber(ctx, body);
   }

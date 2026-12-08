@@ -174,7 +174,7 @@ export default function BackupPage() {
 
   if (!data) return <p className="text-sm text-slate-500">{error ?? 'Duke ngarkuar…'}</p>;
   const devices = data.devices;
-  const canRegister = can('fiscal.issue') && !!book && !busy && Number(number) > 0 && !!issuedAt;
+  const canRegister = can('fiscal.backup') && !!book && !busy && Number(number) > 0 && !!issuedAt;
 
   return (
     <div className="space-y-6">
@@ -206,7 +206,7 @@ export default function BackupPage() {
             Afati për rregullim: {when(o.repairBy)}{o.repairOverdue && <strong> (ka kaluar)</strong>} · regjistrimi i kuponëve të letrës deri më {when(o.registerBy)}.
             Arka nuk lëshon kuponë derisa ndërprerja të mbyllet.
           </div>
-          {can('fiscal.issue') && (
+          {can('fiscal.backup') && (
             <div className="mt-3 flex flex-wrap items-end gap-2">
               <div>
                 <label className="label" htmlFor={`end-${o.id}`}>Arka u rregullua më</label>
@@ -229,7 +229,7 @@ export default function BackupPage() {
       ))}
 
       {/* 1. Regjistrimi i kuponëve të letrës */}
-      {can('fiscal.issue') && (
+      {can('fiscal.backup') && (
         <section className="card space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-semibold">Kuponi i letrës</h2>
@@ -356,7 +356,7 @@ export default function BackupPage() {
             </tbody>
           </table>
         )}
-        {can('fiscal.issue') && devices.length > 0 && (
+        {can('fiscal.backup') && devices.length > 0 && (
           <div className="flex flex-wrap items-end gap-3 border-t border-slate-200 p-4">
             <div>
               <label className="label" htmlFor="o-device">Pajisja</label>

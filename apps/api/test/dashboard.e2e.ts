@@ -107,9 +107,10 @@ describe('Paneli: shifrat, afatet, detyrat, paneli i zyrës, lejet', () => {
     expect(payroll.deadlines.map((d: { key: string }) => d.key)).toEqual(['payroll']);
     const cashierAgent = await member('arka-paneli@test.ks', 'cashier');
     const cashier = (await cashierAgent.get(`/businesses/${b}/dashboard?date=${D}`)).body;
-    // Pa pajisje fiskale nuk ka kartelë të shitjeve me kupon
-    expect(cashier).toMatchObject({ finance: null, fiscalToday: null, liquidity: { total: '0.00' } });
-    expect(cashier.receivables.overdue).toBe('118.00');
+    // Arkëtari vetëm shet: asnjë shifër financiare, borxh apo arkë
+    expect(cashier).toMatchObject({ finance: null, fiscalToday: null, liquidity: null, receivables: null, payables: null });
+    const office0 = (await cashierAgent.get(`/dashboard?date=${D}`)).body.businesses[0];
+    expect(office0).toMatchObject({ overdueReceivables: null, cash: null, result: null });
     const office = (await cashierAgent.get(`/dashboard?date=${D}`)).body;
     expect(office.businesses.map((x: { name: string }) => x.name)).toEqual(['Dyqani Arbëria']);
     const stranger = request.agent(app.getHttpServer());

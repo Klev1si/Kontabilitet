@@ -294,13 +294,35 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     }
   });
 
-  it('lejet: arkëtari lëshon kupona, por nuk ndryshon cilësimet', async () => {
+  it('lejet: arkëtari vetëm shet; mbikëqyrësi kthen, anulon, sheh raportin dhe bllokun', async () => {
     const cashier = request.agent(app.getHttpServer());
     const r = await cashier.post('/auth/register').send({ firmName: 'Firma e arkëtarit', fullName: 'Blerim Arkëtari', email: 'arketari-fiskal@test.ks', password: 'fjalekalim-i-gjate' });
     await http.post(`/businesses/${b}/members`).send({ userId: r.body.userId, roleKey: 'cashier' });
-    const k = await cashier.post(`/businesses/${b}/fiscal/coupons`).send({ deviceId: testDevice, items: [{ name: 'Kafe', quantity: 1, unitPrice: '1', tax: '18' }], payments: [{ kind: 'cash', amount: '1' }] });
+    const sale = { deviceId: testDevice, items: [{ name: 'Kafe', quantity: 1, unitPrice: '1', tax: '18' }], payments: [{ kind: 'cash', amount: '1' }] };
+    const k = await cashier.post(`/businesses/${b}/fiscal/coupons`).send(sale);
     expect(k.body).toMatchObject({ status: 'sent', operator: 'Blerim Arkëtari' });
+    // Arka i duhen cilësimet dhe pajisjet; kuponin e vet e sheh për ta shtypur
+    for (const path of ['settings', 'devices', 'items', `coupons/${k.body.id}`]) expect((await cashier.get(`/businesses/${b}/fiscal/${path}`)).status, path).toBe(200);
+    const other = await http.post(`/businesses/${b}/fiscal/coupons`).send(sale);
+    expect((await cashier.get(`/businesses/${b}/fiscal/coupons/${other.body.id}`)).status).toBe(404);
+    for (const path of ['coupons', `daily?date=${other.body.date}`, 'backup']) expect((await cashier.get(`/businesses/${b}/fiscal/${path}`)).status, path).toBe(403);
+    expect((await cashier.post(`/businesses/${b}/fiscal/coupons/${k.body.id}/cancel`)).status).toBe(403);
+    expect((await cashier.post(`/businesses/${b}/fiscal/coupons/${k.body.id}/return`).send({ items: [] })).status).toBe(403);
+    expect((await cashier.post(`/businesses/${b}/fiscal/backup/outages`).send({})).status).toBe(403);
     expect((await cashier.put(`/businesses/${b}/fiscal/settings`).send({ environment: 'simulation' })).status).toBe(403);
     expect((await cashier.post(`/businesses/${b}/fiscal/devices`).send({})).status).toBe(403);
+
+    const sup = request.agent(app.getHttpServer());
+    const r2 = await sup.post('/auth/register').send({ firmName: 'Firma e mbikëqyrëses', fullName: 'Vjosa Mbikëqyrësja', email: 'mbikeqyrese-fiskal@test.ks', password: 'fjalekalim-i-gjate' });
+    await http.post(`/businesses/${b}/members`).send({ userId: r2.body.userId, roleKey: 'cash_supervisor' });
+    for (const path of ['coupons', `daily?date=${other.body.date}`, 'backup', `coupons/${k.body.id}`]) expect((await sup.get(`/businesses/${b}/fiscal/${path}`)).status, path).toBe(200);
+    const cancel = await sup.post(`/businesses/${b}/fiscal/coupons/${k.body.id}/cancel`);
+    expect(cancel.status).toBe(201);
+    expect(cancel.body).toMatchObject({ type: 'cancel', operator: 'Vjosa Mbikëqyrësja' });
+    // Blloku: lejohet (vetëm të dhënat e pavlefshme refuzohen), por jo regjistrimi i librave të bllokut
+    expect((await sup.post(`/businesses/${b}/fiscal/backup/outages`).send({})).status).toBe(400);
+    expect((await sup.post(`/businesses/${b}/fiscal/backup/books`).send({})).status).toBe(403);
+    expect((await sup.put(`/businesses/${b}/fiscal/settings`).send({ environment: 'simulation' })).status).toBe(403);
+    expect((await sup.get(`/businesses/${b}/invoices?kind=sales`)).status).toBe(403);
   });
 });

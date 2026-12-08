@@ -135,9 +135,9 @@ describe('Përdoruesit e biznesit: ftesat, pranimi, rolet', () => {
     const cashier = agent();
     expect((await cashier.post(`/invitations/${tokenOf(re.body.link)}/register`).send({ fullName: 'Drita Arkëtarja', password: 'fjalekalim-i-gjate' })).status).toBe(201);
     expect((await cashier.get(`/businesses/${b}`)).body.access.role).toBe('cashier');
-    // Paneli i arkëtarit: arka po, banka dhe TVSH jo
+    // Paneli i arkëtarit: asnjë shifër (as arka, banka apo TVSH)
     const d = (await cashier.get(`/businesses/${b}/dashboard`)).body;
-    expect(d.liquidity.accounts.map((x: { kind: string }) => x.kind)).toEqual(['cash']);
+    expect(d.liquidity).toBeNull();
     expect(d.deadlines.find((x: { key: string }) => x.key === 'vat')).toBeUndefined();
     expect(d.finance).toBeNull();
     const full = (await admin.get(`/businesses/${b}/dashboard`)).body;

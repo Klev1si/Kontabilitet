@@ -7,7 +7,7 @@ import type { BusinessContext } from '../businesses/business-access';
 import { loadVatStatus, vatActiveOn } from '../common/vat-status';
 import { DbService, type Tx } from '../db/db.service';
 import {
-  accounts, businesses, cashRegisters, fiscalCouponItems, fiscalCoupons, fiscalDevices, fiscalSettings, stockDocuments, users,
+  accounts, businesses, cashRegisters, fiscalCouponItems, fiscalCoupons, fiscalDevices, fiscalSettings, items as itemsTable, stockDocuments, users,
 } from '../db/schema';
 import { CONTROL_ACCOUNTS } from '../invoices/invoice-math';
 import { InventoryService } from '../inventory/inventory.service';
@@ -633,12 +633,19 @@ export class FiscalService {
     });
   }
 
+  posItems(ctx: BusinessContext) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => tx.select({
+      id: itemsTable.id, code: itemsTable.code, barcode: itemsTable.barcode, name: itemsTable.name, unit: itemsTable.unit,
+      vatRate: itemsTable.vatRate, salePrice: itemsTable.salePrice,
+    }).from(itemsTable).where(eq(itemsTable.active, true)).orderBy(asc(itemsTable.code)));
+  }
+
   get(ctx: BusinessContext, id: string) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const [c] = await tx.select({
         coupon: fiscalCoupons, device: { name: fiscalDevices.name, branchId: fiscalDevices.branchId, posId: fiscalDevices.posId, location: fiscalDevices.location },
       }).from(fiscalCoupons).innerJoin(fiscalDevices, eq(fiscalDevices.id, fiscalCoupons.deviceId)).where(eq(fiscalCoupons.id, id));
-      if (!c) throw new NotFoundException('Kuponi nuk u gjet');
+      if (!c || (!ctx.permissions.includes('fiscal.read') && c.coupon.createdBy !== ctx.userId)) throw new NotFoundException('Kuponi nuk u gjet');
       const items = c.coupon.type === 'sale'
         ? await this.linesWithReturns(tx, id)
         : await tx.select().from(fiscalCouponItems).where(eq(fiscalCouponItems.couponId, id)).orderBy(asc(fiscalCouponItems.lineNo));

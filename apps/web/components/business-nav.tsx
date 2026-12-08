@@ -3,21 +3,22 @@
 import Link from 'next/link';
 import { InstallApp } from '@/components/pwa';
 import { usePathname } from 'next/navigation';
+import { hasAccess } from '@/lib/access';
 import { useEffect, useRef, useState } from 'react';
 
-type Item = { href: string; label: string; also?: string[]; perm?: string };
+type Item = { href: string; label: string; also?: string[]; perm?: string | string[] };
 type Entry = Item | { label: string; items: Item[] };
 
 const NAV: Entry[] = [
-  { href: '', label: 'Paneli' },
+  { href: '', label: 'Paneli', perm: 'office' },
   { href: 'documents', label: 'Dokumentet', perm: 'documents.upload' },
-  { href: 'calendar', label: 'Kalendari' },
+  { href: 'calendar', label: 'Kalendari', perm: 'office' },
   {
     label: 'Shitjet',
     items: [
       { href: 'sales', label: 'Faturat e shitjes', perm: 'invoices.read' },
       { href: 'credit-notes', label: 'Kthimet (nota krediti)', perm: 'invoices.read' },
-      { href: 'fiscal', label: 'Fiskalizimi', perm: 'fiscal.read' },
+      { href: 'fiscal', label: 'Fiskalizimi', perm: ['fiscal.read', 'fiscal.issue'] },
       { href: 'fiscal/backup', label: 'Blloku rezervë', perm: 'fiscal.read' },
       { href: 'reminders', label: 'Kujtesat për pagesë', perm: 'invoices.read' },
     ],
@@ -31,7 +32,7 @@ const NAV: Entry[] = [
     ],
   },
   { href: 'inventory', label: 'Inventari', perm: 'inventory.read' },
-  { href: 'projects', label: 'Projektet' },
+  { href: 'projects', label: 'Projektet', perm: 'projects.manage' },
   {
     label: 'Banka & Arka',
     items: [
@@ -71,7 +72,7 @@ const NAV: Entry[] = [
   {
     label: 'Biznesi',
     items: [
-      { href: 'settings', label: 'Të dhënat e biznesit', perm: 'business.read' },
+      { href: 'settings', label: 'Të dhënat e biznesit', perm: 'office' },
       { href: 'users', label: 'Përdoruesit', perm: 'members.manage' },
     ],
   },
@@ -83,7 +84,7 @@ function isGroup(e: Entry): e is { label: string; items: Item[] } {
 
 /** Menyja sipas lejeve: pa qasje (ende pa u ngarkuar) shfaqet vetëm Paneli. */
 function visibleNav(access?: { role: string; permissions: string[] }): Entry[] {
-  const can = (i: Item) => !i.perm || !!access?.permissions.includes(i.perm);
+  const can = (i: Item) => (access ? hasAccess(access, i.perm ?? null) : !i.perm);
   return NAV.flatMap((e): Entry[] => {
     if (!isGroup(e)) return can(e) ? [e] : [];
     const items = e.items.filter(can);

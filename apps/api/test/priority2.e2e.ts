@@ -273,7 +273,28 @@ describe('Librat e EDI-së, kyçjet, gjurmët, fatura PDF/email, turnet e arkës
     const owner = await member('klienti-p2@test.ks', 'client_owner');
     expect((await owner.post(`/businesses/${b}/cash/shifts/${s.body.id}/close`).send({ counted: '125' })).status).toBe(403);
     expect((await owner.get(`/businesses/${b}/cash/shifts/${s.body.id}`)).status).toBe(200);
-    expect((await cashier.post(`/businesses/${b}/cash/shifts/${s.body.id}/close`).send({ counted: '126' })).body.difference).toBe('1.00');
+    // Arkëtari tjetër: sheh vetëm që arka është e zënë, pa shuma; nuk e mbyll turnin e tjetrit dhe nuk sheh historikun
+    const other = await member('arketari2-p2@test.ks', 'cashier');
+    const cur = (await other.get(`/businesses/${b}/cash/registers/${arka}/shifts/current`)).body;
+    expect(cur).toMatchObject({ id: s.body.id, foreign: true, openedBy: expect.any(String) });
+    expect(cur.expected).toBeUndefined();
+    expect((await other.get(`/businesses/${b}/cash/shifts/${s.body.id}`)).status).toBe(404);
+    expect((await other.get(`/businesses/${b}/cash/registers/${arka}/shifts`)).status).toBe(403);
+    expect((await other.post(`/businesses/${b}/cash/shifts/${s.body.id}/close`).send({ counted: '125' })).status).toBe(403);
+    // Arkëtari i vet e sheh të pritshmen gjatë turnit dhe në mbyllje
+    expect((await cashier.get(`/businesses/${b}/cash/registers/${arka}/shifts/current`)).body.expected).toBe('125.00');
+    expect((await cashier.post(`/businesses/${b}/cash/shifts/${s.body.id}/close`).send({ counted: '126' })).body).toMatchObject({ expected: '125.00', difference: '1.00' });
+  });
+
+  it('mbikëqyrësi i arkave mbyll turnin e arkëtarit dhe sheh barazimet', async () => {
+    const cashier = await member('arketari3-p2@test.ks', 'cashier');
+    const s = await cashier.post(`/businesses/${b}/cash/registers/${arka}/shifts`).send({ counted: '126' });
+    expect(s.status).toBe(201);
+    const sup = await member('mbikeqyresi-p2@test.ks', 'cash_supervisor');
+    expect((await sup.get(`/businesses/${b}/cash/registers/${arka}/shifts`)).body.shifts.length).toBeGreaterThanOrEqual(2);
+    const closed = await sup.post(`/businesses/${b}/cash/shifts/${s.body.id}/close`).send({ counted: '126' });
+    expect(closed.body).toMatchObject({ status: 'closed', difference: '0.00' });
+    expect((await sup.post(`/businesses/${b}/cash/documents`).send({})).status).toBe(403);
   });
 
   // ---------- 12. Rrjedha e parasë dhe ndryshimet në kapital ----------
@@ -329,7 +350,8 @@ describe('Librat e EDI-së, kyçjet, gjurmët, fatura PDF/email, turnet e arkës
     const cashier = request.agent(app.getHttpServer());
     await cashier.post('/auth/login').send({ email: 'arketari-p2@test.ks', password: 'fjalekalim-i-gjate' });
     expect((await cashier.post(`/businesses/${b}/attachments?entity=invoice&entityId=${sale.id}`).attach('file', pdf, 'a.pdf')).status).toBe(403);
-    expect((await cashier.get(`/businesses/${b}/attachments?entity=invoice&entityId=${sale.id}`)).status).toBe(200);
+    // Arkëtari nuk sheh faturat, pra as bashkëngjitjet e tyre
+    expect((await cashier.get(`/businesses/${b}/attachments?entity=invoice&entityId=${sale.id}`)).status).toBe(403);
     expect((await cashier.get(`/businesses/${b}/attachments?entity=journal_entry&entityId=${sale.id}`)).status).toBe(403);
   });
 

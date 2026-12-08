@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, eur } from '@/lib/api';
 import type { Item } from '@/lib/inventory';
+
+type PosItem = Pick<Item, 'id' | 'code' | 'barcode' | 'name' | 'unit' | 'vatRate' | 'salePrice'>;
 import { TAX_LABEL, type Coupon, type FiscalDevice, type PaymentKind, type TaxCode } from '@/lib/fiscal';
 import { enqueue, isConnectionError, newClientId, type OfflineSale } from '@/lib/offline-pos';
 
@@ -43,11 +45,12 @@ export function Pos({ businessId, devices, vatRegistered, onIssued, onQueued }: 
   const [card, setCard] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [items, setItems] = useState<Item[]>([]);
+  const [items, setItems] = useState<PosItem[]>([]);
   const [search, setSearch] = useState('');
 
   useEffect(() => {
-    api<Item[]>(`/businesses/${businessId}/inventory/items`).then((r) => setItems(r.filter((i) => i.active)), () => {});
+    // Vetëm artikujt aktivë me çmimin e shitjes (pa kosto e gjendje), edhe për arkëtarin
+    api<PosItem[]>(`/businesses/${businessId}/fiscal/items`).then(setItems, () => {});
   }, [businessId]);
 
   /** Kodi ose barkodi i saktë (p.sh. nga lexuesi) ose emri; i njëjti artikull rrit sasinë. */

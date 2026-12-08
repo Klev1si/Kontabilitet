@@ -1,10 +1,23 @@
-/** Leja që kërkon secila faqe e biznesit (segmenti pas /b/:id). 'admin' = pronari/administratori i zyrës. */
-const ROUTES: [RegExp, string][] = [
+type Access = { role: string; permissions: string[] };
+/** Leja (ose njëra nga lejet) për faqen. 'admin' = pronari/administratori i zyrës; 'office' = kushdo përveç arkës së dyqanit. */
+type Need = string | string[];
+
+/**
+ * Arkëtari dhe mbikëqyrësi i arkave punojnë vetëm me arkën: pa panel financiar, kalendar afatesh
+ * apo të dhëna të biznesit. Njihen nga mungesa e çdo leje "zyre".
+ */
+const OFFICE = ['invoices.read', 'reports.read', 'journal.read', 'payroll.read', 'bank.read', 'inventory.read', 'documents.upload', 'projects.manage'];
+export function isPosOnly(access: Access) {
+  return !OFFICE.some((p) => access.permissions.includes(p));
+}
+
+const ROUTES: [RegExp, Need][] = [
   [/^invoices\/new$/, 'invoices.create'],
   [/^invoices\/[^/]+\/edit$/, 'invoices.create'],
   [/^credit-notes\/new$/, 'invoices.issue'],
   [/^(sales|purchases|imports|partners|reminders|invoices|credit-notes|purchase-credit-notes)(\/|$)/, 'invoices.read'],
-  [/^fiscal(\/|$)/, 'fiscal.read'],
+  [/^fiscal\/backup(\/|$)/, 'fiscal.read'],
+  [/^fiscal(\/|$)/, ['fiscal.read', 'fiscal.issue']],
   [/^inventory(\/|$)/, 'inventory.read'],
   [/^bank(\/|$)/, 'bank.read'],
   [/^cash(\/|$)/, 'cash.read'],
@@ -15,14 +28,19 @@ const ROUTES: [RegExp, string][] = [
   [/^audit(\/|$)/, 'audit.read'],
   [/^documents(\/|$)/, 'documents.upload'],
   [/^users(\/|$)/, 'members.manage'],
+  [/^projects(\/|$)/, 'projects.manage'],
+  [/^(analytics|withholding|prepayments|annual-return)(\/|$)/, 'reports.read'],
+  [/^(calendar|settings)(\/|$)/, 'office'],
 ];
 
-export function routePermission(rest: string): string | null {
+export function routePermission(rest: string): Need | null {
   return ROUTES.find(([re]) => re.test(rest))?.[1] ?? null;
 }
 
-export function hasAccess(access: { role: string; permissions: string[] }, needed: string | null) {
+export function hasAccess(access: Access, needed: Need | null): boolean {
   if (!needed) return true;
+  if (Array.isArray(needed)) return needed.some((n) => hasAccess(access, n));
   if (needed === 'admin') return access.role.startsWith('firm_');
+  if (needed === 'office') return !isPosOnly(access);
   return access.permissions.includes(needed);
 }

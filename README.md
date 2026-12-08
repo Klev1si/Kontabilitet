@@ -165,7 +165,7 @@ Faqja **Arka** mban arkat dhe mandatet:
 - **Arka nuk del në minus** në asnjë ditë nga data e mandatit e tutje; kontrollohet edhe kur anulohet një arkëtim.
 - Anulimi bën storno dhe i kthen faturat të papaguara. Mandati nuk ndryshon dhe nuk fshihet (`drizzle/0011_cash_rules.sql`).
 - **Libri i arkës** për periudhë: saldo fillestare, çdo lëvizje (edhe ato nga banka ose gjendja fillestare) me saldo, saldo përfundimtare; printohet.
-- Arkëtari (roli `cashier`) bën mandate dhe sheh faturat, por nuk lëshon e nuk anulon fatura.
+- Mandatet i bën kontabilisti; arkëtari dhe mbikëqyrësi i arkave nuk bëjnë mandate dhe nuk shohin faturat (shih **Arka e dyqanit** më poshtë).
 
 #### Turnet e arkës
 
@@ -177,6 +177,28 @@ Skeda **Turnet** te faqja **Arka** hap dhe mbyll turnin e arkëtarit:
   regjistrohet Dt 5900 / Kr arka, teprica Dt arka / Kr 4900 (burimi `cash_shift`); mund të shtohet shënim.
 - Një turn i hapur për arkë; turni i mbyllur nuk ndryshohet (`drizzle/0049_priority2_rules.sql`).
 - Raportet X/Z të pajisjes fiskale mbeten te **Fiskalizimi** (raporti ditor); turni është kontroll i brendshëm i parave.
+
+#### Arka e dyqanit: arkëtari dhe mbikëqyrësi i arkave
+
+Dy role për dyqanin, që nuk shohin librat, faturat, kostot apo panelin financiar. Kur hyjnë në biznes, hapet direkt
+**Fiskalizimi** (pa Panel, Kalendar apo Të dhënat e biznesit në meny).
+
+| | Arkëtari (`cashier`) | Mbikëqyrësi i arkave (`cash_supervisor`) |
+|---|---|---|
+| Shitja me kupon fiskal | po | po |
+| Turni i vet: hap, sheh të pritshmen, numëron dhe mbyll | po (skeda **Turni im**) | po |
+| Turnet dhe barazimet e të gjithë arkëtarëve, mbyllja e turnit të tjetrit | jo (sheh vetëm që arka është e zënë) | po (**Arka → Turnet**) |
+| Kthimet dhe anulimet e kuponëve | jo | po |
+| Lista e kuponëve dhe raporti ditor | jo (vetëm kuponin e vet, për shtypje) | po |
+| Blloku rezervë (ndërprerjet, kuponët e letrës, numrat e prishur) | jo | po (librat e bllokut i regjistron kontabilisti) |
+| Derdhja e parave në bankë | jo | po |
+| Mandatet, faturat, artikujt me kosto, cilësimet fiskale | jo | jo |
+
+- Arka merr artikujt nga `GET /fiscal/items`: vetëm kodi, barkodi, emri, njësia, TVSH dhe çmimi i shitjes.
+- **Derdhja në bankë** (**Arka → Derdhje në bankë**): data, shuma, banka dhe nr. i fletëderdhjes. Postohet Dt 1190 Para në
+  tranzit / Kr arka (1190 krijohet vetë herën e parë); arka nuk lejohet në minus. Kur paratë dalin në ekstrakt, kontabilisti
+  e përputh lëvizjen e bankës me 1190; saldoja e mbetur te 1190 tregon derdhjet që ende s'kanë arritur.
+- Lejet e reja: `fiscal.return`, `fiscal.backup`, `cash.shift`, `cash.deposit` (kontabilisti dhe kontabilisti kryesor i kanë të gjitha).
 
 ### Gjendja fillestare
 
@@ -367,7 +389,7 @@ Biznesi ngarkon faturat, ekstraktet dhe dokumentet e tjera; zyra i regjistron os
 
 ### Përdoruesit e biznesit
 
-Te **Përdoruesit** (menyja e biznesit, për pronarin/administratorin e zyrës dhe kontabilistin kryesor) ftohet dikush me email dhe rol: pronari i biznesit (sheh raportet, faturat dhe borxhet, ngarkon dokumente; nuk sheh regjistrimet kontabël dhe nuk regjistron), arkëtari, kontabilisti, kontabilisti kryesor, llogaritësi i pagave ose auditori.
+Te **Përdoruesit** (menyja e biznesit, për pronarin/administratorin e zyrës dhe kontabilistin kryesor) ftohet dikush me email dhe rol: pronari i biznesit (sheh raportet, faturat dhe borxhet, ngarkon dokumente; nuk sheh regjistrimet kontabël dhe nuk regjistron), arkëtari, mbikëqyrësi i arkave, kontabilisti, kontabilisti kryesor, llogaritësi i pagave ose auditori.
 
 - I ftuari merr një lidhje që vlen 7 ditë dhe përdoret një herë. Pa llogari, krijon fjalëkalimin; me llogari, kyçet. Ftesën e pranon vetëm llogaria me email-in e ftesës.
 - Pa `SMTP_URL` email-i nuk dërgohet, por lidhja shfaqet te zyra për ta dërguar vetë (butoni "Kopjo").
@@ -585,7 +607,7 @@ Faqja **Fiskalizimi** lëshon kuponë fiskalë sipas protokollit të ATK-së (UA
   (libri i shitjeve dhe raporti ditor e tregojnë me minus). Shitja me kthime nuk anulohet më; kuponi i anuluar ose i
   refuzuar nuk ka kthime. Rregullat edhe në bazë (`drizzle/0031_fiscal_returns_rules.sql`).
 - **Raporti ditor** për çdo pajisje: kuponët nga–deri, shitjet, anulimet, kthimet, grupet e TVSH-së dhe mënyrat e pagesës.
-- Lejet: arkëtari lëshon, anulon dhe kthen kuponë; vetëm kontabilisti ndryshon mjedisin dhe pajisjet.
+- Lejet: arkëtari vetëm lëshon kuponë; kthimet dhe anulimet i bën mbikëqyrësi i arkave ose kontabilisti; vetëm kontabilisti ndryshon mjedisin dhe pajisjet.
 
 ### Blloku rezervë i kuponëve
 
@@ -595,7 +617,7 @@ Faqja **Fiskalizimi → Blloku rezervë** e mban këtë punë në rregull:
 - **Blloqet**: seria, numrat nga–deri, pajisja dhe data kur u vulos. Vargjet e së njëjtës seri nuk mbivendosen; blloku me
   kuponë nuk fshihet, vetëm çaktivizohet. Për çdo bllok shihen të regjistruarit, të prishurit, sa mbeten, numri i radhës dhe
   **numrat që mungojnë** (vrimat nën numrin më të madh të shënuar).
-- **Ndërprerja**: "nuk punon që nga" dhe arsyeja; e shënon edhe arkëtari. Derisa është e hapur, arka nuk lëshon kuponë në atë
+- **Ndërprerja**: "nuk punon që nga" dhe arsyeja; e shënon mbikëqyrësi i arkave ose kontabilisti. Derisa është e hapur, arka nuk lëshon kuponë në atë
   pajisje dhe paneli tregon detyrën. Afatet: pajisja rregullohet brenda **48 orëve**, kuponët e letrës regjistrohen brenda
   **5 ditëve** pas këtij afati; tejkalimet shënohen me të kuqe. Me **Mbyll ndërprerjen** shënohet koha e rregullimit dhe
   shënimi i servisit / njoftimit te ATK-ja (nuk mbaron para kuponit të fundit të letrës).
@@ -827,7 +849,7 @@ Kthimi te furnitori në Market është dokument KF me rabat ekstra 3%, i dërgua
 pasdite; te Studio skanimi i faturës së laptopit dhe garancia e asetit si bashkëngjitje, dhe klienti gjerman
 "Architekturbüro Weber GmbH" me faturë shërbimi 0% (kutia [10a] në EDI).
 
-Krijohen edhe përdoruesit e bizneseve (fjalëkalimi `demo-kontabilist`): `pronari@market-dardania.test` (pronari: raportet dhe portali i dokumenteve), `arka@market-dardania.test` (arkëtarja), `blerta@studio-bardhi.test` (pronarja e studios), `kryesori@zyra-demo.test` (kontabilistja kryesore e Market Dardania: menaxhon edhe përdoruesit, jo qasjen e vet) dhe `kontabilisti@zyra-demo.test` (kontabilisti i Market Dardania) dhe `kryesori.studio@zyra-demo.test` (kontabilistja kryesore e Studio Bardhi), plus dy ftesa në pritje (njëra e dërguar nga kontabilistja kryesore). Te Market Dardania zyra ka kërkuar dokumentet e muajit të kaluar: pronari ka ngarkuar ekstraktin (i përpunuar), një faturë të regjistruar si blerje HP-77, një foto të refuzuar dhe një faturë të re që pret.
+Krijohen edhe përdoruesit e bizneseve (fjalëkalimi `demo-kontabilist`): `pronari@market-dardania.test` (pronari: raportet dhe portali i dokumenteve), `arka@market-dardania.test` (arkëtarja: vetëm shitja dhe turni i pasdites), `mbikeqyresi@market-dardania.test` (mbikëqyrësi i arkave: kthimet, barazimet, derdhja në bankë), `blerta@studio-bardhi.test` (pronarja e studios), `kryesori@zyra-demo.test` (kontabilistja kryesore e Market Dardania: menaxhon edhe përdoruesit, jo qasjen e vet) dhe `kontabilisti@zyra-demo.test` (kontabilisti i Market Dardania) dhe `kryesori.studio@zyra-demo.test` (kontabilistja kryesore e Studio Bardhi), plus dy ftesa në pritje (njëra e dërguar nga kontabilistja kryesore). Te Market Dardania zyra ka kërkuar dokumentet e muajit të kaluar: pronari ka ngarkuar ekstraktin (i përpunuar), një faturë të regjistruar si blerje HP-77, një foto të refuzuar dhe një faturë të re që pret.
 
 Disa klientë paguajnë me vonesë, ndaj ka borxhe të vonuara dhe kujtesa (vetëm të regjistruara, pa u dërguar). Muajt deri dy muaj më parë mbyllen. Gjithçka kalon përmes API-së, me të njëjtat rregulla si në përdorim. Nëse përdoruesi demo ekziston, skripti ndalon; për një kopje tjetër: `DEMO_EMAIL=demo2@kontabilist.test pnpm db:seed`.
 

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
-import { accounts, cashDocuments, cashRegisters, invoicePayments, invoices, partners } from '../db/schema';
+import { accounts, bankAccounts, cashDocuments, cashRegisters, invoicePayments, invoices, partners } from '../db/schema';
 import { cashLimitOn, fmtEur } from '../common/cash-limit';
 import { CONTROL_ACCOUNTS } from '../invoices/invoice-math';
 import { LedgerService } from '../ledger/ledger.service';
@@ -38,6 +38,18 @@ export const ListDocsSchema = z.object({
   to: z.iso.date().optional(),
 });
 export const BookSchema = z.object({ from: z.iso.date(), to: z.iso.date() });
+
+export const DepositSchema = z.object({
+  date: z.iso.date(),
+  amount: money,
+  /** Banka ku derdhen paratë (vetëm për përshkrimin; përputhja bëhet nga ekstrakti) */
+  bankAccountId: z.uuid().nullish().transform((v) => v ?? null),
+  reference: z.string().trim().max(80).nullish().transform((v) => v || null),
+});
+export type DepositInput = z.infer<typeof DepositSchema>;
+
+/** Paratë e derdhura nga arka që ende nuk kanë dalë në ekstraktin e bankës. */
+export const TRANSIT_ACCOUNT = '1190';
 
 /** Llogaritë që nuk prekën me mandat: arka/banka (transferet bëhen nga Banka), klientët/furnitorët pa faturë dhe TVSH. */
 const BLOCKED = new Set<string>([CONTROL_ACCOUNTS.receivables, CONTROL_ACCOUNTS.payables, CONTROL_ACCOUNTS.vatDeductible, CONTROL_ACCOUNTS.vatPayable]);
@@ -188,6 +200,52 @@ export class CashService {
       // Numri jepet nga baza; e lexojmë për regjistrimin dhe auditimin.
       const [doc] = await tx.select({ number: cashDocuments.number }).from(cashDocuments).where(eq(cashDocuments.id, id));
       await this.ledger.audit(tx, ctx, 'create', 'cash_document', id, { ...input, number: doc.number, journalEntryId: entryId });
+      return this.load(tx, id);
+    });
+  }
+
+  /**
+   * Derdhja në bankë: Dt 1190 Para në tranzit / Kr arka. Kur paratë dalin në ekstrakt, lëvizja e bankës
+   * përputhet me 1190 dhe llogaria mbyllet; saldoja e mbetur te 1190 tregon derdhjet që ende s'kanë arritur.
+   */
+  depositBanks(ctx: BusinessContext) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) =>
+      tx.select({ id: bankAccounts.id, name: bankAccounts.name }).from(bankAccounts).orderBy(asc(bankAccounts.name)));
+  }
+
+  deposit(ctx: BusinessContext, registerId: string, input: DepositInput) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const [reg] = await tx.select().from(cashRegisters).where(eq(cashRegisters.id, registerId));
+      if (!reg) throw new NotFoundException('Arka nuk u gjet');
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`cash:${reg.id}`}))`);
+      let bankName: string | null = null;
+      if (input.bankAccountId) {
+        const [b] = await tx.select({ name: bankAccounts.name }).from(bankAccounts).where(eq(bankAccounts.id, input.bankAccountId));
+        if (!b) throw new NotFoundException('Llogaria bankare nuk u gjet');
+        bankName = b.name;
+      }
+      let [transit] = await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.code, TRANSIT_ACCOUNT));
+      if (!transit) {
+        [transit] = await tx.insert(accounts).values({
+          businessId: ctx.businessId, code: TRANSIT_ACCOUNT, name: 'Para në tranzit (derdhje nga arka në bankë)', type: 'asset', parentCode: '1',
+        }).returning({ id: accounts.id });
+      }
+      const amount = D(input.amount).toFixed(2);
+      const description = `Derdhje në bankë${bankName ? ` (${bankName})` : ''}${input.reference ? ` · fletëderdhja ${input.reference}` : ''}`;
+      const entryId = await this.ledger.insertEntry(tx, ctx, {
+        date: input.date, description: `${description} nga arka ${reg.name}`.slice(0, 300), source: 'cash', post: true,
+        lines: [
+          { accountId: transit.id, debit: amount, credit: '0', memo: description },
+          { accountId: reg.ledgerAccountId, debit: '0', credit: amount },
+        ],
+      });
+      const id = randomUUID();
+      await tx.insert(cashDocuments).values({
+        id, businessId: ctx.businessId, cashRegisterId: reg.id, kind: 'payment', date: input.date, partnerId: null, person: null,
+        description, amount, journalEntryId: entryId, createdBy: ctx.userId,
+      });
+      await this.assertNotNegative(tx, reg.ledgerAccountId, input.date);
+      await this.ledger.audit(tx, ctx, 'deposit', 'cash_document', id, { ...input, journalEntryId: entryId });
       return this.load(tx, id);
     });
   }

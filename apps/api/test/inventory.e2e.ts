@@ -216,11 +216,15 @@ describe('Inventari: artikujt, magazinat, kosto mesatare, faturat dhe kuponët',
     }
   });
 
-  it('lejet: arkëtari sheh artikujt, por nuk bën dokumente', async () => {
+  it('lejet: arkëtari sheh vetëm çmimet e shitjes për arkën, jo kostot e magazinës', async () => {
     const cashier = request.agent(app.getHttpServer());
     const r = await cashier.post('/auth/register').send({ firmName: 'Firma e arkëtarit', fullName: 'Arkëtari Stoku', email: 'arketari-stoku@test.ks', password: 'fjalekalim-i-gjate' });
     await http.post(`/businesses/${b}/members`).send({ userId: r.body.userId, roleKey: 'cashier' });
-    expect((await cashier.get(`/businesses/${b}/inventory/items`)).status).toBe(200);
+    expect((await cashier.get(`/businesses/${b}/inventory/items`)).status).toBe(403);
+    const pos = await cashier.get(`/businesses/${b}/fiscal/items`);
+    expect(pos.status).toBe(200);
+    expect(pos.body.length).toBeGreaterThan(0);
+    expect(Object.keys(pos.body[0]).sort()).toEqual(['barcode', 'code', 'id', 'name', 'salePrice', 'unit', 'vatRate']);
     expect((await cashier.post(`/businesses/${b}/inventory/documents`).send({})).status).toBe(403);
   });
 });

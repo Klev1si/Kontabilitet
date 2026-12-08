@@ -153,16 +153,40 @@ describe('Arka: mandatet, pagesat e faturave dhe libri i arkës', () => {
     }
   });
 
-  it('arkëtari bën mandate, por nuk lëshon fatura; klienti vetëm sheh', async () => {
+  it('arkëtari nuk bën mandate as sheh faturat; mbikëqyrësi derdh paratë në bankë; klienti vetëm sheh', async () => {
     const cashier = request.agent(app.getHttpServer());
     const r1 = await cashier.post('/auth/register').send({ firmName: 'Firma e arkëtarit', fullName: 'Arkëtari', email: 'arketari@test.ks', password: 'fjalekalim-i-gjate' });
     await http.post(`/businesses/${b}/members`).send({ userId: r1.body.userId, roleKey: 'cashier' });
-    const ok = await cashier.post(`/businesses/${b}/cash/documents`).send({
-      cashRegisterId: arka, kind: 'receipt', date: '2026-11-12', description: 'Arkëtim', allocations: [{ invoiceId: sale, amount: '18' }],
-    });
-    expect(ok.status).toBe(201);
-    expect((await cashier.get(`/businesses/${b}/invoices?kind=sales`)).status).toBe(200);
-    expect((await cashier.post(`/businesses/${b}/invoices/${sale}/cancel`).send({})).status).toBe(403);
+    const doc = { cashRegisterId: arka, kind: 'receipt', date: '2026-11-12', description: 'Arkëtim', allocations: [{ invoiceId: sale, amount: '18' }] };
+    expect((await cashier.post(`/businesses/${b}/cash/documents`).send(doc)).status).toBe(403);
+    for (const path of ['invoices?kind=sales', 'cash/documents', `cash/registers/${arka}/book?from=2026-01-01&to=2026-12-31`, `cash/registers/${arka}/shifts`, 'cash/open-invoices', 'accounts']) {
+      expect((await cashier.get(`/businesses/${b}/${path}`)).status, path).toBe(403);
+    }
+    expect((await cashier.post(`/businesses/${b}/cash/registers/${arka}/deposits`).send({ date: '2026-11-12', amount: '5' })).status).toBe(403);
+    expect((await http.post(`/businesses/${b}/cash/documents`).send(doc)).status).toBe(201);
+
+    // Mbikëqyrësi: sheh arkën dhe derdh paratë në bankë (1190 në tranzit), por nuk bën mandate
+    const sup = request.agent(app.getHttpServer());
+    const r3 = await sup.post('/auth/register').send({ firmName: 'Firma e mbikëqyrësit', fullName: 'Mbikëqyrësi', email: 'mbikeqyresi-arka@test.ks', password: 'fjalekalim-i-gjate' });
+    await http.post(`/businesses/${b}/members`).send({ userId: r3.body.userId, roleKey: 'cash_supervisor' });
+    expect((await sup.post(`/businesses/${b}/cash/documents`).send(doc)).status).toBe(403);
+    expect((await sup.get(`/businesses/${b}/cash/open-invoices`)).status).toBe(403);
+    expect((await sup.get(`/businesses/${b}/invoices?kind=sales`)).status).toBe(403);
+    const reg = (await sup.get(`/businesses/${b}/cash/registers`)).body.find((r: { id: string }) => r.id === arka);
+    const tooMuch = await sup.post(`/businesses/${b}/cash/registers/${arka}/deposits`).send({ date: '2026-11-12', amount: (Number(reg.balance) + 1).toFixed(2) });
+    expect(tooMuch.status).toBe(400);
+    expect(tooMuch.body.message).toMatch(/minus/);
+    const banks = (await sup.get(`/businesses/${b}/cash/deposit-banks`)).body as { id: string; name: string }[];
+    const dep = await sup.post(`/businesses/${b}/cash/registers/${arka}/deposits`).send({ date: '2026-11-12', amount: '10', bankAccountId: banks[0]?.id ?? null, reference: 'FD-77' });
+    expect(dep.status).toBe(201);
+    expect(dep.body).toMatchObject({ kind: 'payment', amount: '10.00' });
+    expect(dep.body.description).toMatch(/Derdhje në bankë.*FD-77/);
+    const after = (await sup.get(`/businesses/${b}/cash/registers`)).body.find((r: { id: string }) => r.id === arka);
+    expect(Number(after.balance)).toBeCloseTo(Number(reg.balance) - 10, 2);
+    const transit = (await http.get(`/businesses/${b}/accounts`)).body.find((a: { code: string }) => a.code === '1190');
+    expect(transit).toBeTruthy();
+    const tb = (await http.get(`/businesses/${b}/reports/trial-balance?from=2026-01-01&to=2026-12-31`)).body;
+    expect(JSON.stringify(tb)).toContain('1190');
 
     const owner = request.agent(app.getHttpServer());
     const r2 = await owner.post('/auth/register').send({ firmName: 'Firma e pronarit', fullName: 'Pronari Klient', email: 'pronari-arka@test.ks', password: 'fjalekalim-i-gjate' });

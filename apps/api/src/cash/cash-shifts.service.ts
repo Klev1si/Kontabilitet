@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import Decimal from 'decimal.js';
 import { desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -50,6 +50,11 @@ export class CashShiftsService {
     private readonly ledger: LedgerService,
   ) {}
 
+  /** Arkëtari (pa cash.read) punon vetëm me turnet e veta; mbikëqyrësi dhe kontabilisti me të gjitha. */
+  private seesAll(ctx: BusinessContext) {
+    return ctx.permissions.includes('cash.read');
+  }
+
   private async register(tx: Tx, id: string) {
     const [r] = await tx.select({ id: cashRegisters.id, name: cashRegisters.name, ledgerAccountId: cashRegisters.ledgerAccountId, code: accounts.code })
       .from(cashRegisters).innerJoin(accounts, eq(accounts.id, cashRegisters.ledgerAccountId)).where(eq(cashRegisters.id, id));
@@ -100,6 +105,7 @@ export class CashShiftsService {
       const [s] = await tx.select().from(cashShifts).where(eq(cashShifts.id, id)).for('update');
       if (!s) throw new NotFoundException('Turni nuk u gjet');
       if (s.status !== 'open') throw new ConflictException('Turni është mbyllur tashmë');
+      if (!this.seesAll(ctx) && s.openedBy !== ctx.userId) throw new ForbiddenException('Turnin e mbyll kush e ka hapur ose mbikëqyrësi i arkave');
       const reg = await this.register(tx, s.cashRegisterId);
       const counted = total(input);
       const expected = await this.balance(tx, reg.ledgerAccountId);
@@ -129,7 +135,13 @@ export class CashShiftsService {
   }
 
   report(ctx: BusinessContext, id: string) {
-    return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => this.reportTx(tx, id));
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      if (!this.seesAll(ctx)) {
+        const [s] = await tx.select({ openedBy: cashShifts.openedBy }).from(cashShifts).where(eq(cashShifts.id, id));
+        if (s?.openedBy !== ctx.userId) throw new NotFoundException('Turni nuk u gjet');
+      }
+      return this.reportTx(tx, id);
+    });
   }
 
   /** Raporti i turnit: lëvizjet e arkës sipas burimit (të postuara gjatë turnit) dhe kuponët e pajisjeve të kësaj arke. */
@@ -176,9 +188,13 @@ export class CashShiftsService {
   /** Turni i hapur i arkës (nëse ka). */
   async current(ctx: BusinessContext, registerId: string) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
-      const [s] = await tx.select({ id: cashShifts.id }).from(cashShifts)
+      const [s] = await tx.select({ id: cashShifts.id, openedBy: cashShifts.openedBy, openedAt: cashShifts.openedAt, name: users.fullName }).from(cashShifts)
+        .innerJoin(users, eq(users.id, cashShifts.openedBy))
         .where(sql`${cashShifts.cashRegisterId} = ${registerId} and ${cashShifts.status} = 'open'`).orderBy(desc(cashShifts.openedAt));
-      return s ? this.reportTx(tx, s.id) : null;
+      if (!s) return null;
+      // Turni i një arkëtari tjetër: vetëm kush e ka hapur, pa shuma
+      if (!this.seesAll(ctx) && s.openedBy !== ctx.userId) return { id: s.id, status: 'open' as const, foreign: true, openedBy: s.name, openedAt: s.openedAt };
+      return this.reportTx(tx, s.id);
     });
   }
 }

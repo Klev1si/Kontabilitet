@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
 import { ZodPipe } from '../common/zod.pipe';
 import { CashShiftsService, CountSchema, type CountInput } from './cash-shifts.service';
-import { BookSchema, CashDocSchema, CashService, ListDocsSchema, RegisterSchema, type CashDocInput } from './cash.service';
+import { BookSchema, CashDocSchema, CashService, DepositSchema, ListDocsSchema, RegisterSchema, type CashDocInput, type DepositInput } from './cash.service';
 
 const OpenQuery = z.object({ kind: z.enum(['sales', 'purchase']).optional() });
 const CancelSchema = z.object({ date: z.iso.date().optional() });
@@ -22,32 +22,33 @@ export class CashController {
   }
 
   @Get('registers/:id/shifts/current')
-  @RequirePermission('cash.read')
+  @RequirePermission('cash.read', 'cash.shift')
   currentShift(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.shifts.current(ctx, id);
   }
 
   @Post('registers/:id/shifts')
-  @RequirePermission('cash.manage')
+  @RequirePermission('cash.shift')
   openShift(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(CountSchema)) body: CountInput) {
     return this.shifts.open(ctx, id, body);
   }
 
+  /** Pa cash.read: vetëm turnet e veta. */
   @Get('shifts/:id')
-  @RequirePermission('cash.read')
+  @RequirePermission('cash.read', 'cash.shift')
   shift(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.shifts.report(ctx, id);
   }
 
   @Post('shifts/:id/close')
   @HttpCode(200)
-  @RequirePermission('cash.manage')
+  @RequirePermission('cash.shift')
   closeShift(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(CountSchema)) body: CountInput) {
     return this.shifts.close(ctx, id, body);
   }
 
   @Get('registers')
-  @RequirePermission('cash.read')
+  @RequirePermission('cash.read', 'cash.shift')
   registers(@Ctx() ctx: BusinessContext) {
     return this.cash.listRegisters(ctx);
   }
@@ -65,9 +66,23 @@ export class CashController {
   }
 
   @Get('open-invoices')
-  @RequirePermission('cash.read')
+  @RequirePermission('cash.manage')
   openInvoices(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(OpenQuery)) q: z.infer<typeof OpenQuery>) {
     return this.cash.listOpenInvoices(ctx, q.kind);
+  }
+
+  /** Bankat ku derdhen paratë: vetëm emri (pa saldo). */
+  @Get('deposit-banks')
+  @RequirePermission('cash.deposit')
+  depositBanks(@Ctx() ctx: BusinessContext) {
+    return this.cash.depositBanks(ctx);
+  }
+
+  /** Derdhja e parave të arkës në bankë: paratë kalojnë te 1190 (në tranzit) deri sa të dalin në ekstrakt. */
+  @Post('registers/:id/deposits')
+  @RequirePermission('cash.deposit')
+  deposit(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(DepositSchema)) body: DepositInput) {
+    return this.cash.deposit(ctx, id, body);
   }
 
   @Get('documents')

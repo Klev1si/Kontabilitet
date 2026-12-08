@@ -10,10 +10,13 @@ export const ROLE_DEFINITIONS: { key: string; name: string; permissions: Permiss
   {
     key: 'accountant',
     name: 'Kontabilisti',
-    permissions: [...read, 'journal.create', 'journal.post', 'partners.manage', 'invoices.create', 'invoices.issue', 'bank.manage', 'cash.manage', 'fiscal.issue', 'fiscal.manage', 'payroll.manage', 'inventory.manage', 'assets.manage', 'documents.upload', 'documents.manage', 'calendar.manage', 'projects.manage'],
+    permissions: [...read, 'journal.create', 'journal.post', 'partners.manage', 'invoices.create', 'invoices.issue', 'bank.manage', 'cash.manage', 'cash.shift', 'cash.deposit', 'fiscal.issue', 'fiscal.return', 'fiscal.backup', 'fiscal.manage', 'payroll.manage', 'inventory.manage', 'assets.manage', 'documents.upload', 'documents.manage', 'calendar.manage', 'projects.manage'],
   },
   { key: 'payroll', name: 'Llogaritësi i pagave', permissions: ['business.read', 'payroll.read', 'payroll.manage'] },
-  { key: 'cashier', name: 'Arkëtari / shitësi', permissions: ['business.read', 'accounts.read', 'invoices.read', 'cash.read', 'cash.manage', 'fiscal.read', 'fiscal.issue', 'inventory.read'] },
+  // Arka e dyqanit: arkëtari vetëm shet dhe hap/mbyll turnin e vet; mbikëqyrësi bën kthimet, barazimet,
+  // raportin ditor, derdhjet në bankë dhe bllokun rezervë. Asnjëri nuk sheh librat, faturat apo kostot.
+  { key: 'cash_supervisor', name: 'Mbikëqyrësi i arkave', permissions: ['business.read', 'cash.read', 'cash.shift', 'cash.deposit', 'fiscal.read', 'fiscal.issue', 'fiscal.return', 'fiscal.backup'] },
+  { key: 'cashier', name: 'Arkëtari / shitësi', permissions: ['business.read', 'cash.shift', 'fiscal.issue'] },
   // Portali i klientit: sheh raportet, faturat dhe borxhet, ngarkon dokumente; jo regjistrimet kontabël.
   { key: 'client_owner', name: 'Pronari i biznesit (klient)', permissions: [...read.filter((p) => p !== 'journal.read'), 'documents.upload', 'calendar.manage'] },
   { key: 'auditor', name: 'Auditori', permissions: [...read, 'audit.read'] },

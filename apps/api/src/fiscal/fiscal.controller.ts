@@ -10,7 +10,7 @@ export class FiscalController {
   constructor(private readonly fiscal: FiscalService) {}
 
   @Get('settings')
-  @RequirePermission('fiscal.read')
+  @RequirePermission('fiscal.read', 'fiscal.issue')
   settings(@Ctx() ctx: BusinessContext) {
     return this.fiscal.getSettings(ctx);
   }
@@ -22,7 +22,7 @@ export class FiscalController {
   }
 
   @Get('devices')
-  @RequirePermission('fiscal.read')
+  @RequirePermission('fiscal.read', 'fiscal.issue')
   devices(@Ctx() ctx: BusinessContext) {
     return this.fiscal.listDevices(ctx);
   }
@@ -51,20 +51,28 @@ export class FiscalController {
     return this.fiscal.issue(ctx, body);
   }
 
+  /** Artikujt për arkën: vetëm emri, kodi dhe çmimi i shitjes (pa kosto e gjendje). */
+  @Get('items')
+  @RequirePermission('fiscal.issue')
+  items(@Ctx() ctx: BusinessContext) {
+    return this.fiscal.posItems(ctx);
+  }
+
+  /** Arkëtari pa fiscal.read sheh vetëm kuponët e vet (për shtypjen pas shitjes). */
   @Get('coupons/:id')
-  @RequirePermission('fiscal.read')
+  @RequirePermission('fiscal.read', 'fiscal.issue')
   get(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.fiscal.get(ctx, id);
   }
 
   @Post('coupons/:id/cancel')
-  @RequirePermission('fiscal.issue')
+  @RequirePermission('fiscal.return')
   cancel(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.fiscal.cancel(ctx, id);
   }
 
   @Post('coupons/:id/return')
-  @RequirePermission('fiscal.issue')
+  @RequirePermission('fiscal.return')
   returnItems(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(ReturnSchema)) body: ReturnInput) {
     return this.fiscal.returnItems(ctx, id, body);
   }
