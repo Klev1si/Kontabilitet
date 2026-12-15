@@ -7,11 +7,13 @@ import { api, type Business } from '@/lib/api';
 import { TopBar } from '@/components/top-bar';
 import { BusinessCtx } from '@/components/business-context';
 
-
 const NAV = [
+  { href: 'invoices', label: 'Faturat' },
+  { href: 'partners', label: 'Partnerët' },
   { href: 'journal', label: 'Regjistrimet' },
   { href: 'accounts', label: 'Plani kontabël' },
   { href: 'trial-balance', label: 'Bilanci provues' },
+  { href: 'vat', label: 'TVSH' },
 ];
 
 export default function BusinessLayout({ children }: { children: React.ReactNode }) {
@@ -26,19 +28,21 @@ export default function BusinessLayout({ children }: { children: React.ReactNode
 
   return (
     <BusinessCtx.Provider value={business}>
-      <TopBar>
-        <span className="font-medium text-slate-800">{business?.name ?? '…'}</span>
-        {NAV.map((n) => {
-          const href = `/b/${businessId}/${n.href}`;
-          const active = pathname.startsWith(href);
-          return (
-            <Link key={n.href} href={href} className={active ? 'font-medium text-blue-700' : 'text-slate-600 hover:text-slate-900'}>
-              {n.label}
-            </Link>
-          );
-        })}
-      </TopBar>
-      <main className="mx-auto max-w-6xl p-6">
+      <div className="print:hidden">
+        <TopBar>
+          <span className="font-medium text-slate-800">{business?.name ?? '…'}</span>
+          {NAV.map((n) => {
+            const href = `/b/${businessId}/${n.href}`;
+            const active = pathname.startsWith(href);
+            return (
+              <Link key={n.href} href={href} className={active ? 'font-medium text-blue-700' : 'text-slate-600 hover:text-slate-900'}>
+                {n.label}
+              </Link>
+            );
+          })}
+        </TopBar>
+      </div>
+      <main className="mx-auto max-w-6xl p-6 print:max-w-none print:p-0">
         {error ? <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p> : children}
       </main>
     </BusinessCtx.Provider>

@@ -30,14 +30,25 @@ export async function api<T = unknown>(path: string, init?: RequestInit & { json
   return body as T;
 }
 
-export const eur = (v: string | number) =>
-  new Intl.NumberFormat('sq-XK', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v));
+/**
+ * Formatim i qëndrueshëm i shumave (1,234.56). Nuk përdor Intl me 'sq-XK', sepse Node dhe shfletuesit
+ * kanë të dhëna të ndryshme lokale për të dhe faqja jepte numra të ndryshëm në server e në klient.
+ */
+export const eur = (v: string | number) => {
+  const n = Number(v);
+  const [int, frac] = Math.abs(n).toFixed(2).split('.');
+  return `${n < 0 ? '-' : ''}${int.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${frac}`;
+};
 
 export type Account = { id: string; code: string; name: string; type: string; isPostable: boolean; isActive: boolean };
 export type Business = {
   id: string;
   name: string;
   nui: string | null;
+  fiscalNumber?: string | null;
+  vatNumber?: string | null;
+  address?: string | null;
+  municipality?: string | null;
   categoryKey: string;
   vatRegistered: boolean;
   access?: { role: string; permissions: string[] };
@@ -54,3 +65,83 @@ export type EntrySummary = {
   total: string;
 };
 export type Me = { id: string; email: string; fullName: string; firms: { id: string; name: string; role: string }[] };
+
+export type Partner = {
+  id: string;
+  kind: 'customer' | 'supplier' | 'both';
+  name: string;
+  nui: string | null;
+  vatNumber: string | null;
+  address: string | null;
+  municipality: string | null;
+  email: string | null;
+  phone: string | null;
+  isActive: boolean;
+};
+
+export type InvoiceKind = 'sale' | 'purchase';
+export type FiscalStatus = 'not_required' | 'pending' | 'fiscalized' | 'failed';
+
+export type InvoiceSummary = {
+  id: string;
+  kind: InvoiceKind;
+  status: 'draft' | 'issued' | 'cancelled';
+  number: string | null;
+  issueDate: string;
+  dueDate: string | null;
+  partnerId: string;
+  partnerName: string;
+  netTotal: string;
+  vatTotal: string;
+  grossTotal: string;
+  fiscalStatus: FiscalStatus;
+};
+
+export type InvoiceLine = {
+  id: string;
+  lineNo: number;
+  description: string;
+  unit: string;
+  quantity: string;
+  unitPrice: string;
+  discountPct: string;
+  vatRate: string;
+  vatExemptionReason: string | null;
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  net: string;
+  vat: string;
+  gross: string;
+};
+
+export type Invoice = InvoiceSummary & {
+  notes: string | null;
+  partner: Partner;
+  lines: InvoiceLine[];
+  journalEntryId: string | null;
+  cancelEntryId: string | null;
+  cancelReason: string | null;
+  fiscalProvider: string | null;
+  fiscalReference: string | null;
+  fiscalQrUrl: string | null;
+  fiscalError: string | null;
+  fiscalizedAt: string | null;
+  issuedAt: string | null;
+  cancelledAt: string | null;
+};
+
+export const INVOICE_STATUS: Record<InvoiceSummary['status'], { label: string; cls: string }> = {
+  draft: { label: 'Draft', cls: 'bg-amber-100 text-amber-800' },
+  issued: { label: 'Lëshuar', cls: 'bg-green-100 text-green-800' },
+  cancelled: { label: 'Anuluar', cls: 'bg-slate-200 text-slate-600 line-through' },
+};
+
+export const FISCAL_STATUS: Record<FiscalStatus, { label: string; cls: string }> = {
+  not_required: { label: '—', cls: 'text-slate-400' },
+  pending: { label: 'Në pritje', cls: 'bg-amber-100 text-amber-800' },
+  fiscalized: { label: 'Fiskalizuar', cls: 'bg-green-100 text-green-800' },
+  failed: { label: 'Dështoi', cls: 'bg-red-100 text-red-700' },
+};
+
+export const qty = (v: string | number) => String(Number(v));

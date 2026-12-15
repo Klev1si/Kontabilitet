@@ -206,7 +206,10 @@ function EntryRow({
       <tr className="cursor-pointer hover:bg-slate-50" onClick={onToggle}>
         <td className="tabular-nums">{e.number ?? '—'}</td>
         <td className="tabular-nums">{e.date}</td>
-        <td>{e.description}</td>
+        <td>
+          {e.description}
+          {e.source === 'invoice' && <span className="ml-2 rounded bg-blue-50 px-1.5 py-0.5 text-xs text-blue-700">Faturë</span>}
+        </td>
         <td>
           <span className={`rounded px-2 py-0.5 text-xs ${e.status === 'posted' ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`}>
             {e.status === 'posted' ? 'Postuar' : 'Draft'}
@@ -229,10 +232,11 @@ function EntryRow({
                 ))}
               </tbody>
             </table>
+            {e.source === 'invoice' && <p className="mt-2 text-xs text-slate-500">Ky regjistrim vjen nga një faturë; ndryshohet vetëm duke anuluar faturën.</p>}
             <div className="mt-3 flex gap-2">
               {e.status === 'draft' && can('journal.post') && <button className="btn" onClick={() => onAction(e.id, 'post')}>Posto</button>}
               {e.status === 'draft' && can('journal.create') && <button className="btn-secondary" onClick={() => onAction(e.id, 'delete')}>Fshi draftin</button>}
-              {e.status === 'posted' && !e.reversalOf && can('journal.reverse') && (
+              {e.status === 'posted' && !e.reversalOf && e.source !== 'invoice' && can('journal.reverse') && (
                 <button className="btn-secondary" onClick={() => onAction(e.id, 'reverse')}>Storno</button>
               )}
             </div>
