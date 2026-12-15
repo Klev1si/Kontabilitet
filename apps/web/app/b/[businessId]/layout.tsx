@@ -7,14 +7,15 @@ import { api, type Business } from '@/lib/api';
 import { TopBar } from '@/components/top-bar';
 import { BusinessCtx } from '@/components/business-context';
 
-const NAV = [
+const NAV: { href: string; label: string; match?: string[] }[] = [
   { href: 'invoices', label: 'Faturat' },
   { href: 'payments', label: 'Pagesat' },
   { href: 'partners', label: 'Partnerët' },
   { href: 'journal', label: 'Regjistrimet' },
   { href: 'accounts', label: 'Plani kontabël' },
-  { href: 'trial-balance', label: 'Bilanci provues' },
+  { href: 'reports/income-statement', label: 'Raportet', match: ['reports', 'trial-balance'] },
   { href: 'vat', label: 'TVSH' },
+  { href: 'periods', label: 'Mbyllja e muajit' },
 ];
 
 export default function BusinessLayout({ children }: { children: React.ReactNode }) {
@@ -34,7 +35,7 @@ export default function BusinessLayout({ children }: { children: React.ReactNode
           <span className="font-medium text-slate-800">{business?.name ?? '…'}</span>
           {NAV.map((n) => {
             const href = `/b/${businessId}/${n.href}`;
-            const active = pathname.startsWith(href);
+            const active = (n.match ?? [n.href]).some((m) => pathname.startsWith(`/b/${businessId}/${m}`));
             return (
               <Link key={n.href} href={href} className={active ? 'font-medium text-blue-700' : 'text-slate-600 hover:text-slate-900'}>
                 {n.label}
