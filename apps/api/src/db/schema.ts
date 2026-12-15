@@ -163,3 +163,105 @@ export const auditLog = pgTable('audit_log', {
   data: jsonb('data'),
   at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('audit_log_business_idx').on(t.businessId, t.at)]);
+
+// ---------- Faturat dhe partnerët (RLS) ----------
+
+export const partnerKind = pgEnum('partner_kind', ['customer', 'supplier', 'both']);
+export const invoiceKind = pgEnum('invoice_kind', ['sale', 'purchase']);
+export const invoiceStatus = pgEnum('invoice_status', ['draft', 'issued', 'cancelled']);
+/**
+ * Gjendja e fiskalizimit të faturës së shitjes. Fiskalizimi bëhet përmes një SEF-i
+ * të certifikuar nga ATK (shih src/fiscal/). `not_required` për blerjet dhe bizneset pa detyrim.
+ */
+export const fiscalStatus = pgEnum('fiscal_status', ['not_required', 'pending', 'fiscalized', 'failed']);
+
+/** Klientët dhe furnitorët e një biznesi. */
+export const partners = pgTable('partners', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  kind: partnerKind('kind').notNull().default('both'),
+  name: text('name').notNull(),
+  nui: text('nui'),
+  vatNumber: text('vat_number'),
+  address: text('address'),
+  municipality: text('municipality'),
+  email: text('email'),
+  phone: text('phone'),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: createdAt(),
+}, (t) => [
+  index('partners_business_idx').on(t.businessId, t.name),
+  uniqueIndex('partners_business_nui_uq').on(t.businessId, t.nui).where(sql`${t.nui} is not null`),
+]);
+
+export const invoices = pgTable('invoices', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  kind: invoiceKind('kind').notNull(),
+  status: invoiceStatus('status').notNull().default('draft'),
+  /** Shitje: jepet nga baza kur fatura lëshohet (p.sh. 2026-00001). Blerje: numri në faturën e furnitorit. */
+  number: text('number'),
+  seqYear: integer('seq_year'),
+  seq: integer('seq'),
+  partnerId: uuid('partner_id').notNull().references(() => partners.id),
+  issueDate: date('issue_date').notNull(),
+  dueDate: date('due_date'),
+  currency: text('currency').notNull().default('EUR'),
+  notes: text('notes'),
+  netTotal: numeric('net_total', { precision: 18, scale: 2 }).notNull().default('0'),
+  vatTotal: numeric('vat_total', { precision: 18, scale: 2 }).notNull().default('0'),
+  grossTotal: numeric('gross_total', { precision: 18, scale: 2 }).notNull().default('0'),
+  /** Regjistrimi kontabël që krijohet kur fatura lëshohet/regjistrohet */
+  journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
+  /** Storno e regjistrimit kur fatura anulohet */
+  cancelEntryId: uuid('cancel_entry_id').references(() => journalEntries.id),
+  cancelReason: text('cancel_reason'),
+  fiscalStatus: fiscalStatus('fiscal_status').notNull().default('not_required'),
+  fiscalProvider: text('fiscal_provider'),
+  /** Identifikuesi që kthen SEF-i/ATK (p.sh. NIVF) */
+  fiscalReference: text('fiscal_reference'),
+  fiscalQrUrl: text('fiscal_qr_url'),
+  fiscalError: text('fiscal_error'),
+  fiscalizedAt: timestamp('fiscalized_at', { withTimezone: true }),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  issuedAt: timestamp('issued_at', { withTimezone: true }),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [
+  index('invoices_business_date_idx').on(t.businessId, t.kind, t.issueDate),
+  uniqueIndex('invoices_sale_seq_uq').on(t.businessId, t.seqYear, t.seq).where(sql`${t.kind} = 'sale'`),
+  uniqueIndex('invoices_purchase_number_uq')
+    .on(t.businessId, t.partnerId, t.number)
+    .where(sql`${t.kind} = 'purchase' and ${t.status} <> 'cancelled'`),
+  check('invoices_due_ck', sql`${t.dueDate} is null or ${t.dueDate} >= ${t.issueDate}`),
+  check('invoices_totals_ck', sql`${t.grossTotal} = ${t.netTotal} + ${t.vatTotal}`),
+]);
+
+export const invoiceLines = pgTable('invoice_lines', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  invoiceId: uuid('invoice_id').notNull().references(() => invoices.id, { onDelete: 'cascade' }),
+  lineNo: integer('line_no').notNull(),
+  description: text('description').notNull(),
+  unit: text('unit').notNull().default('copë'),
+  quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+  unitPrice: numeric('unit_price', { precision: 18, scale: 4 }).notNull(),
+  discountPct: numeric('discount_pct', { precision: 5, scale: 2 }).notNull().default('0'),
+  /** Norma e TVSH-së në Kosovë: 18 (standarde), 8 (e reduktuar), 0 (zero/e liruar) */
+  vatRate: numeric('vat_rate', { precision: 5, scale: 2 }).notNull(),
+  /** Arsyeja kur norma është 0 (eksport, i liruar, jashtë fushëveprimit) */
+  vatExemptionReason: text('vat_exemption_reason'),
+  /** Llogaria e të hyrave (shitje) ose e shpenzimit/asetit (blerje) */
+  accountId: uuid('account_id').notNull().references(() => accounts.id),
+  net: numeric('net', { precision: 18, scale: 2 }).notNull(),
+  vat: numeric('vat', { precision: 18, scale: 2 }).notNull(),
+  gross: numeric('gross', { precision: 18, scale: 2 }).notNull(),
+}, (t) => [
+  index('invoice_lines_invoice_idx').on(t.invoiceId),
+  check('invoice_lines_qty_ck', sql`${t.quantity} > 0 and ${t.unitPrice} >= 0`),
+  check('invoice_lines_discount_ck', sql`${t.discountPct} between 0 and 100`),
+  check('invoice_lines_rate_ck', sql`${t.vatRate} in (0, 8, 18)`),
+  check('invoice_lines_net_ck', sql`${t.net} = round(${t.quantity} * ${t.unitPrice} * (100 - ${t.discountPct}) / 100, 2)`),
+  check('invoice_lines_vat_ck', sql`${t.vat} = round(${t.net} * ${t.vatRate} / 100, 2)`),
+  check('invoice_lines_gross_ck', sql`${t.gross} = ${t.net} + ${t.vat}`),
+]);

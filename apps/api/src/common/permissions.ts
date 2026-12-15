@@ -11,6 +11,11 @@ export const PERMISSIONS = [
   'journal.reverse',
   'period.close',
   'reports.read',
+  'partners.manage',
+  'invoices.read',
+  'invoices.create',
+  'invoices.issue',
+  'invoices.cancel',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

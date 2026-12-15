@@ -132,23 +132,60 @@ export class LedgerService {
   reverseEntry(ctx: BusinessContext, id: string, date?: string) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const entry = await this.loadEntry(tx, id);
-      if (entry.status !== 'posted') throw new BadRequestException('Vetëm regjistrimet e postuara stornohen; draftin fshije');
-      const [already] = await tx.select({ id: journalEntries.id }).from(journalEntries).where(eq(journalEntries.reversalOf, id));
-      if (already) throw new BadRequestException('Ky regjistrim është stornuar tashmë');
-      const newId = randomUUID();
-      await tx.insert(journalEntries).values({
-        id: newId, businessId: ctx.businessId, date: date ?? entry.date, description: `Storno e regjistrimit nr. ${entry.number}: ${entry.description}`,
-        source: 'reversal', reversalOf: id, createdBy: ctx.userId,
-      });
-      await tx.insert(journalLines).values(
-        entry.lines.map((l, i) => ({
-          businessId: ctx.businessId, entryId: newId, accountId: l.accountId, debit: l.credit, credit: l.debit, memo: l.memo, lineNo: i + 1,
-        })),
-      );
-      await tx.update(journalEntries).set({ status: 'posted' }).where(eq(journalEntries.id, newId));
-      await this.audit(tx, ctx, 'reverse', 'journal_entry', id, { reversalId: newId });
+      if (entry.source === 'invoice') {
+        throw new BadRequestException('Ky regjistrim vjen nga një faturë; anulo faturën te Faturat');
+      }
+      const newId = await this.insertReversal(tx, ctx, id, date);
       return this.loadEntry(tx, newId);
     });
+  }
+
+  /**
+   * Krijon një regjistrim draft brenda një transaksioni ekzistues (p.sh. nga faturat).
+   * Postimi bëhet nga thirrësi me `postInTx`, kështu baza kontrollon periudhën dhe balancin.
+   */
+  async insertDraftInTx(
+    tx: Tx,
+    ctx: BusinessContext,
+    input: { date: string; description: string; source: string; lines: { accountId: string; debit: string; credit: string; memo?: string }[] },
+  ) {
+    assertBalanced(input.lines);
+    const id = randomUUID();
+    await tx.insert(journalEntries).values({
+      id, businessId: ctx.businessId, date: input.date, description: input.description, source: input.source, createdBy: ctx.userId,
+    });
+    await tx.insert(journalLines).values(
+      input.lines.map((l, i) => ({
+        businessId: ctx.businessId, entryId: id, accountId: l.accountId, debit: l.debit, credit: l.credit, memo: l.memo, lineNo: i + 1,
+      })),
+    );
+    return id;
+  }
+
+  async postInTx(tx: Tx, ctx: BusinessContext, id: string, description?: string) {
+    await tx.update(journalEntries).set({ status: 'posted', ...(description ? { description } : {}) }).where(eq(journalEntries.id, id));
+    await this.audit(tx, ctx, 'post', 'journal_entry', id);
+  }
+
+  /** Storno brenda një transaksioni ekzistues. Kthen id-në e regjistrimit storno. */
+  async insertReversal(tx: Tx, ctx: BusinessContext, id: string, date?: string, source = 'reversal') {
+    const entry = await this.loadEntry(tx, id);
+    if (entry.status !== 'posted') throw new BadRequestException('Vetëm regjistrimet e postuara stornohen; draftin fshije');
+    const [already] = await tx.select({ id: journalEntries.id }).from(journalEntries).where(eq(journalEntries.reversalOf, id));
+    if (already) throw new BadRequestException('Ky regjistrim është stornuar tashmë');
+    const newId = randomUUID();
+    await tx.insert(journalEntries).values({
+      id: newId, businessId: ctx.businessId, date: date ?? entry.date, description: `Storno e regjistrimit nr. ${entry.number}: ${entry.description}`,
+      source, reversalOf: id, createdBy: ctx.userId,
+    });
+    await tx.insert(journalLines).values(
+      entry.lines.map((l, i) => ({
+        businessId: ctx.businessId, entryId: newId, accountId: l.accountId, debit: l.credit, credit: l.debit, memo: l.memo, lineNo: i + 1,
+      })),
+    );
+    await tx.update(journalEntries).set({ status: 'posted' }).where(eq(journalEntries.id, newId));
+    await this.audit(tx, ctx, 'reverse', 'journal_entry', id, { reversalId: newId });
+    return newId;
   }
 
   deleteDraft(ctx: BusinessContext, id: string) {
@@ -234,7 +271,7 @@ export class LedgerService {
     return { ...e, lines };
   }
 
-  private async audit(tx: Tx, ctx: BusinessContext, action: string, entity: string, entityId?: string, data?: unknown) {
+  async audit(tx: Tx, ctx: BusinessContext, action: string, entity: string, entityId?: string, data?: unknown) {
     await tx.insert(auditLog).values({ businessId: ctx.businessId, userId: ctx.userId, action, entity, entityId, data: data ?? null });
   }
 }

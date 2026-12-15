@@ -15,10 +15,32 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Libri kryesor: regjistrime draft dhe të postuara, numërim rendor, storno, mbyllja e periudhës
 - Bilanci provues
 - Regjistri i auditimit për çdo veprim
+- Partnerët (klientët dhe furnitorët)
+- Faturat e shitjes dhe të blerjes me TVSH (18%, 8%, 0%): draft, lëshim me numër rendor pa boshllëqe,
+  postim automatik në libër, anulim me storno, printim
+- Raporti i TVSH-së: libri i shitjeve dhe i blerjeve sipas normës, TVSH për pagesë ose për t'u kthyer
+- Fiskalizimi përmes një SEF-i të certifikuar (adapter `FiscalProvider`; asnjë SEF i lidhur ende)
 
 Rregullat kryesore zbatohen edhe nga baza, jo vetëm nga kodi:
 debi = kredi, regjistrimi i postuar nuk ndryshohet, periudha e mbyllur nuk pranon postime,
 dhe një biznes nuk sheh asnjëherë të dhënat e një tjetri.
+Për faturat: fatura e lëshuar nuk ndryshohet, numri i shitjes jepet nga baza, totalet duhet të përputhen me rreshtat
+dhe TVSH-në, dhe fatura e fiskalizuar nuk anulohet.
+
+### Si postohen faturat
+
+| Fatura | Debi | Kredi |
+| --- | --- | --- |
+| Shitje | 1200 Klientët (bruto) | 4xxx Të hyrat (neto), 2200 TVSH e pagueshme |
+| Blerje | 5xxx/1xxx (neto), 1400 TVSH e zbritshme | 2100 Furnitorët (bruto) |
+
+Biznesi pa TVSH shet vetëm me 0% dhe TVSH-në e blerjeve e shton te kostoja.
+
+### Fiskalizimi
+
+`FISCAL_PROVIDER` zgjedh adapterin: `none` (parazgjedhje, faturat që kërkojnë fiskalizim mbeten "Në pritje")
+ose `mock` (vetëm zhvillim dhe teste). Fiskalizimi provohet pas lëshimit, jashtë transaksionit; nëse SEF-i dështon,
+fatura mbetet e lëshuar dhe provohet sërish me "Fiskalizo". Adapteri për SEF-in e zgjedhur shtohet në `apps/api/src/fiscal/`.
 
 ## Struktura
 
@@ -26,7 +48,7 @@ dhe një biznes nuk sheh asnjëherë të dhënat e një tjetri.
 apps/
   api/   NestJS + Drizzle ORM + PostgreSQL (port 4000)
     drizzle/   migrimet SQL (0001 = RLS dhe rregullat e librit kryesor)
-    src/       auth, businesses, ledger, db
+    src/       auth, businesses, ledger, invoices, fiscal, db
     test/      teste end-to-end kundër PostgreSQL
   web/   Next.js + Tailwind (port 3000); /api/* përcillet te API
 ```
