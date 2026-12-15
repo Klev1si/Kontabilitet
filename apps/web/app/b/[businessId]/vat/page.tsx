@@ -3,6 +3,7 @@
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api, eur } from '@/lib/api';
+import { VAT_TABS, ReportTabs } from '@/components/report-tabs';
 
 type Book = { byRate: { rate: string; net: string; vat: string }[]; net: string; vat: string };
 type VatReport = {
@@ -55,6 +56,7 @@ export default function VatPage() {
 
   return (
     <div className="space-y-6">
+      <ReportTabs tabs={VAT_TABS} />
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">TVSH</h1>

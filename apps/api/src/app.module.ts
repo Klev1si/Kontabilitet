@@ -10,14 +10,17 @@ import { LedgerController } from './ledger/ledger.controller';
 import { LedgerService } from './ledger/ledger.service';
 import { PaymentsController } from './payments/payments.controller';
 import { PaymentsService } from './payments/payments.service';
+import { ReportsController } from './reports/reports.controller';
+import { ReportsService } from './reports/reports.service';
 
 @Module({
   imports: [DbModule, AuthModule],
-  controllers: [BusinessesController, LedgerController, InvoicesController, PaymentsController],
+  controllers: [BusinessesController, LedgerController, InvoicesController, PaymentsController, ReportsController],
   providers: [
     LedgerService,
     InvoicesService,
     PaymentsService,
+    ReportsService,
     BusinessGuard,
     { provide: FISCAL_PROVIDER, useFactory: () => fiscalProviderFromEnv() },
   ],

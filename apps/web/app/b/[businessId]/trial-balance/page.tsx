@@ -3,6 +3,7 @@
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api, eur } from '@/lib/api';
+import { FINANCIAL_TABS, ReportTabs } from '@/components/report-tabs';
 
 type TB = {
   lines: { id: string; code: string; name: string; debit: string; credit: string; balanceDebit: string; balanceCredit: string }[];
@@ -24,6 +25,7 @@ export default function TrialBalancePage() {
 
   return (
     <div className="space-y-6">
+      <ReportTabs tabs={FINANCIAL_TABS} />
       <div className="flex flex-wrap items-end justify-between gap-4">
         <h1 className="text-2xl font-semibold">Bilanci provues</h1>
         <div className="flex gap-3">

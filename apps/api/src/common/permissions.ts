@@ -10,6 +10,7 @@ export const PERMISSIONS = [
   'journal.post',
   'journal.reverse',
   'period.close',
+  'period.reopen',
   'reports.read',
   'partners.manage',
   'invoices.read',

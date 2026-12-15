@@ -5,6 +5,7 @@ import { ZodPipe } from '../common/zod.pipe';
 import { CreateAccountSchema, CreateEntrySchema, LedgerService, type CreateEntryInput } from './ledger.service';
 
 const DateRange = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() });
+const YearQuery = z.object({ year: z.coerce.number().int().min(2000).max(2100) });
 const ReverseSchema = z.object({ date: z.iso.date().optional() });
 
 @Controller('businesses/:businessId')
@@ -73,6 +74,19 @@ export class LedgerController {
   @RequirePermission('journal.read')
   periods(@Ctx() ctx: BusinessContext) {
     return this.ledger.listPeriods(ctx);
+  }
+
+  @Get('periods/overview')
+  @RequirePermission('journal.read')
+  overview(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(YearQuery)) q: z.infer<typeof YearQuery>) {
+    return this.ledger.periodOverview(ctx, q.year);
+  }
+
+  @Post('periods/:year/:month/reopen')
+  @HttpCode(200)
+  @RequirePermission('period.reopen')
+  reopen(@Ctx() ctx: BusinessContext, @Param('year', ParseIntPipe) year: number, @Param('month', ParseIntPipe) month: number) {
+    return this.ledger.reopenPeriod(ctx, year, month);
   }
 
   @Post('periods/:year/:month/close')

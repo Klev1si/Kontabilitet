@@ -252,6 +252,59 @@ export class LedgerService {
     });
   }
 
+  /** Rihap një muaj të mbyllur, p.sh. për një korrigjim. Mbetet në regjistrin e auditimit. */
+  reopenPeriod(ctx: BusinessContext, year: number, month: number) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const [p] = await tx.select().from(fiscalPeriods)
+        .where(and(eq(fiscalPeriods.year, year), eq(fiscalPeriods.month, month)));
+      if (!p || p.status !== 'closed') throw new BadRequestException('Ky muaj nuk është i mbyllur');
+      await tx.update(fiscalPeriods).set({ status: 'open', closedAt: null, closedBy: null }).where(eq(fiscalPeriods.id, p.id));
+      await this.audit(tx, ctx, 'reopen', 'fiscal_period', p.id, { year, month });
+      return { year, month, status: 'open' };
+    });
+  }
+
+  /**
+   * Gjendja e 12 muajve të një viti për faqen e mbylljes: statusi dhe çfarë mbetet pa u kryer.
+   * Draftet e regjistrimeve e bllokojnë mbylljen; draftet e faturave dhe fiskalizimet në pritje janë paralajmërime.
+   */
+  periodOverview(ctx: BusinessContext, year: number) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const r = await tx.execute<{
+        month: number; status: string; closed_at: string | null; closed_by_name: string | null;
+        posted: string; drafts: string; draft_invoices: string; fiscal_pending: string;
+      }>(sql`
+        with m as (select generate_series(1, 12) as month),
+        e as (
+          select extract(month from date)::int as month,
+                 count(*) filter (where status = 'posted') as posted,
+                 count(*) filter (where status = 'draft') as drafts
+            from journal_entries where extract(year from date) = ${year} group by 1),
+        i as (
+          select extract(month from issue_date)::int as month,
+                 count(*) filter (where status = 'draft') as draft_invoices,
+                 count(*) filter (where status = 'issued' and fiscal_status in ('pending', 'failed')) as fiscal_pending
+            from invoices where extract(year from issue_date) = ${year} group by 1)
+        select m.month, coalesce(p.status::text, 'open') as status, p.closed_at::text, u.full_name as closed_by_name,
+               coalesce(e.posted, 0)::text as posted, coalesce(e.drafts, 0)::text as drafts,
+               coalesce(i.draft_invoices, 0)::text as draft_invoices, coalesce(i.fiscal_pending, 0)::text as fiscal_pending
+          from m
+          left join fiscal_periods p on p.year = ${year} and p.month = m.month
+          left join users u on u.id = p.closed_by
+          left join e on e.month = m.month
+          left join i on i.month = m.month
+         order by m.month`);
+      return {
+        year,
+        months: r.rows.map((x) => ({
+          month: Number(x.month), status: x.status as 'open' | 'closed', closedAt: x.closed_at, closedByName: x.closed_by_name,
+          postedEntries: Number(x.posted), draftEntries: Number(x.drafts),
+          draftInvoices: Number(x.draft_invoices), fiscalPending: Number(x.fiscal_pending),
+        })),
+      };
+    });
+  }
+
   listPeriods(ctx: BusinessContext) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) =>
       tx.select().from(fiscalPeriods).orderBy(desc(fiscalPeriods.year), desc(fiscalPeriods.month)),

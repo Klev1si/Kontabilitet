@@ -21,6 +21,9 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Faturat kreditore (korrigjuese): seri e veçantë `KR-2026-00001`, ulin mbetjen e faturës dhe TVSH-në e periudhës
 - Pagesat: arkëtimet nga klientët dhe pagesat te furnitorët, të lidhura me fatura; pjesa e pashpërndarë mbetet avans
 - Raporti i TVSH-së: libri i shitjeve dhe i blerjeve sipas normës, TVSH për pagesë ose për t'u kthyer
+- Librat e shitjes dhe të blerjes: një rresht për çdo faturë (baza dhe TVSH 18%/8%/0%), kreditoret me minus, eksport CSV dhe printim
+- Pasqyra e të ardhurave (fitimi/humbja) dhe bilanci (asetet = detyrimet + kapitali, me fitimin e vitit të ndarë)
+- Mbyllja e muajit në web: gjendja e 12 muajve, draftet që bllokojnë, paralajmërime për faturat draft dhe pa fiskalizuar, rihapja (leja `period.reopen`)
 - Fiskalizimi përmes një SEF-i të certifikuar (adapter `FiscalProvider`; asnjë SEF i lidhur ende)
 
 Rregullat kryesore zbatohen edhe nga baza, jo vetëm nga kodi:
