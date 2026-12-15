@@ -16,6 +16,9 @@ export const PERMISSIONS = [
   'invoices.create',
   'invoices.issue',
   'invoices.cancel',
+  'payments.read',
+  'payments.create',
+  'payments.cancel',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

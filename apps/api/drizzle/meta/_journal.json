@@ -29,6 +29,20 @@
       "when": 1797374634241,
       "tag": "0003_invoice_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797376505871,
+      "tag": "0004_payments_credit_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797376506398,
+      "tag": "0005_payment_rules",
+      "breakpoints": true
     }
   ]
 }

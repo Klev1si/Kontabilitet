@@ -135,6 +135,9 @@ export class LedgerService {
       if (entry.source === 'invoice') {
         throw new BadRequestException('Ky regjistrim vjen nga një faturë; anulo faturën te Faturat');
       }
+      if (entry.source === 'payment') {
+        throw new BadRequestException('Ky regjistrim vjen nga një pagesë; anulo pagesën te Pagesat');
+      }
       const newId = await this.insertReversal(tx, ctx, id, date);
       return this.loadEntry(tx, newId);
     });

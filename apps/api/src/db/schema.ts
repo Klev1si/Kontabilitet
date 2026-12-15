@@ -199,6 +199,9 @@ export const invoices = pgTable('invoices', {
   businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
   kind: invoiceKind('kind').notNull(),
   status: invoiceStatus('status').notNull().default('draft'),
+  /** Faturë kreditore (korrigjuese): ul faturën origjinale; shumat ruhen pozitive, postimi bëhet në drejtim të kundërt */
+  isCreditNote: boolean('is_credit_note').notNull().default(false),
+  creditNoteOf: uuid('credit_note_of'),
   /** Shitje: jepet nga baza kur fatura lëshohet (p.sh. 2026-00001). Blerje: numri në faturën e furnitorit. */
   number: text('number'),
   seqYear: integer('seq_year'),
@@ -229,7 +232,9 @@ export const invoices = pgTable('invoices', {
   createdAt: createdAt(),
 }, (t) => [
   index('invoices_business_date_idx').on(t.businessId, t.kind, t.issueDate),
-  uniqueIndex('invoices_sale_seq_uq').on(t.businessId, t.seqYear, t.seq).where(sql`${t.kind} = 'sale'`),
+  uniqueIndex('invoices_sale_seq_uq').on(t.businessId, t.isCreditNote, t.seqYear, t.seq).where(sql`${t.kind} = 'sale'`),
+  index('invoices_credit_note_of_idx').on(t.creditNoteOf),
+  check('invoices_credit_note_ck', sql`${t.isCreditNote} = (${t.creditNoteOf} is not null)`),
   uniqueIndex('invoices_purchase_number_uq')
     .on(t.businessId, t.partnerId, t.number)
     .where(sql`${t.kind} = 'purchase' and ${t.status} <> 'cancelled'`),
@@ -264,4 +269,46 @@ export const invoiceLines = pgTable('invoice_lines', {
   check('invoice_lines_net_ck', sql`${t.net} = round(${t.quantity} * ${t.unitPrice} * (100 - ${t.discountPct}) / 100, 2)`),
   check('invoice_lines_vat_ck', sql`${t.vat} = round(${t.net} * ${t.vatRate} / 100, 2)`),
   check('invoice_lines_gross_ck', sql`${t.gross} = ${t.net} + ${t.vat}`),
+]);
+
+// ---------- Pagesat (RLS) ----------
+
+/** receipt = arkëtim nga klienti; disbursement = pagesë te furnitori */
+export const paymentKind = pgEnum('payment_kind', ['receipt', 'disbursement']);
+export const paymentStatus = pgEnum('payment_status', ['posted', 'cancelled']);
+
+export const payments = pgTable('payments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  kind: paymentKind('kind').notNull(),
+  status: paymentStatus('status').notNull().default('posted'),
+  partnerId: uuid('partner_id').notNull().references(() => partners.id),
+  date: date('date').notNull(),
+  amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
+  /** Llogaria e parasë: 1100 Arka, 1110 Banka ose tjetër llogari aseti */
+  moneyAccountId: uuid('money_account_id').notNull().references(() => accounts.id),
+  reference: text('reference'),
+  notes: text('notes'),
+  journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
+  cancelEntryId: uuid('cancel_entry_id').references(() => journalEntries.id),
+  cancelReason: text('cancel_reason'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+}, (t) => [
+  index('payments_business_date_idx').on(t.businessId, t.kind, t.date),
+  check('payments_amount_ck', sql`${t.amount} > 0`),
+]);
+
+/** Sa nga një pagesë mbyll secilën faturë. Pjesa e pashpërndarë mbetet si avans. */
+export const paymentAllocations = pgTable('payment_allocations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  paymentId: uuid('payment_id').notNull().references(() => payments.id, { onDelete: 'cascade' }),
+  invoiceId: uuid('invoice_id').notNull().references(() => invoices.id),
+  amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
+}, (t) => [
+  index('payment_allocations_invoice_idx').on(t.invoiceId),
+  index('payment_allocations_payment_idx').on(t.paymentId),
+  check('payment_allocations_amount_ck', sql`${t.amount} > 0`),
 ]);

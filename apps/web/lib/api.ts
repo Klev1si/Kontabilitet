@@ -95,6 +95,12 @@ export type InvoiceSummary = {
   vatTotal: string;
   grossTotal: string;
   fiscalStatus: FiscalStatus;
+  isCreditNote: boolean;
+  creditNoteOf: string | null;
+  /** Sa është paguar, sa është kredituar dhe sa mbetet (vetëm faturat e lëshuara, jo kreditoret) */
+  paid: string;
+  credited: string;
+  balance: string;
 };
 
 export type InvoiceLine = {
@@ -129,6 +135,31 @@ export type Invoice = InvoiceSummary & {
   fiscalizedAt: string | null;
   issuedAt: string | null;
   cancelledAt: string | null;
+  creditNotes: { id: string; number: string | null; status: InvoiceSummary['status']; issueDate: string; grossTotal: string }[];
+  original?: { id: string; number: string | null; grossTotal: string; credited: string };
+  payments: { id: string; date: string; amount: string; status: 'posted' | 'cancelled'; reference: string | null }[];
+};
+
+export type PaymentKind = 'receipt' | 'disbursement';
+export type PaymentSummary = {
+  id: string;
+  kind: PaymentKind;
+  status: 'posted' | 'cancelled';
+  date: string;
+  amount: string;
+  partnerId: string;
+  partnerName: string;
+  reference: string | null;
+  moneyAccountCode: string;
+  moneyAccountName: string;
+  allocated: string;
+  unallocated: string;
+};
+export type Payment = PaymentSummary & {
+  notes: string | null;
+  journalEntryId: string | null;
+  cancelReason: string | null;
+  allocations: { id: string; invoiceId: string; amount: string; number: string | null; issueDate: string; grossTotal: string }[];
 };
 
 export const INVOICE_STATUS: Record<InvoiceSummary['status'], { label: string; cls: string }> = {

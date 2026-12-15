@@ -52,6 +52,8 @@ export const InvoiceLineSchema = z.object({
 
 export const InvoiceSchema = z.object({
   kind: z.enum(['sale', 'purchase']),
+  /** Faturë kreditore për këtë faturë të lëshuar (lloji dhe partneri merren nga origjinalja) */
+  creditNoteOf: z.uuid().optional(),
   partnerId: z.uuid(),
   issueDate: z.iso.date(),
   dueDate: z.iso.date().optional(),
@@ -62,7 +64,7 @@ export const InvoiceSchema = z.object({
   issue: z.boolean().default(false),
 });
 export type InvoiceInput = z.infer<typeof InvoiceSchema>;
-export const UpdateInvoiceSchema = InvoiceSchema.omit({ kind: true });
+export const UpdateInvoiceSchema = InvoiceSchema.omit({ kind: true, creditNoteOf: true });
 export type UpdateInvoiceInput = z.infer<typeof UpdateInvoiceSchema>;
 
 export const CancelSchema = z.object({
@@ -73,12 +75,22 @@ export const CancelSchema = z.object({
 
 export const InvoiceListQuery = z.object({
   kind: z.enum(['sale', 'purchase']).optional(),
+  partnerId: z.uuid().optional(),
+  /** Vetëm faturat e lëshuara me mbetje për pagesë */
+  open: z.enum(['true', 'false']).optional(),
   status: z.enum(['draft', 'issued', 'cancelled']).optional(),
   from: z.iso.date().optional(),
   to: z.iso.date().optional(),
 });
 
 type LineInput = z.infer<typeof InvoiceLineSchema>;
+
+/** Sa është paguar dhe sa është kredituar një faturë; mbetja = bruto − kreditore − pagesa. */
+const PAID = sql`(select coalesce(sum(a.amount), 0) from payment_allocations a join payments p on p.id = a.payment_id
+  where a.invoice_id = "invoices"."id" and p.status = 'posted')`;
+const CREDITED = sql`(select coalesce(sum(c.gross_total), 0) from invoices c where c.credit_note_of = "invoices"."id" and c.status = 'issued')`;
+const BALANCE = sql`(case when "invoices"."status" = 'issued' and not "invoices"."is_credit_note"
+  then "invoices"."gross_total" - ${CREDITED} - ${PAID} else 0 end)`;
 
 /** Llogaritja e një rreshti; e njëjta formulë kontrollohet edhe nga baza (CHECK). */
 export function computeLine(l: Pick<LineInput, 'quantity' | 'unitPrice' | 'discountPct' | 'vatRate'>) {
@@ -135,9 +147,13 @@ export class InvoicesService {
       if (q.status) conds.push(eq(invoices.status, q.status));
       if (q.from) conds.push(gte(invoices.issueDate, q.from));
       if (q.to) conds.push(lte(invoices.issueDate, q.to));
+      if (q.partnerId) conds.push(eq(invoices.partnerId, q.partnerId));
+      if (q.open === 'true') conds.push(eq(invoices.status, 'issued'), eq(invoices.isCreditNote, false), sql`${BALANCE} > 0`);
       return tx
         .select({
           id: invoices.id, kind: invoices.kind, status: invoices.status, number: invoices.number,
+          isCreditNote: invoices.isCreditNote, creditNoteOf: invoices.creditNoteOf,
+          paid: sql<string>`${PAID}::text`, credited: sql<string>`${CREDITED}::text`, balance: sql<string>`${BALANCE}::text`,
           issueDate: invoices.issueDate, dueDate: invoices.dueDate, partnerId: invoices.partnerId, partnerName: partners.name,
           netTotal: invoices.netTotal, vatTotal: invoices.vatTotal, grossTotal: invoices.grossTotal,
           fiscalStatus: invoices.fiscalStatus,
@@ -157,10 +173,19 @@ export class InvoicesService {
     return this.withFiscalization(ctx, () =>
       this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
         const id = randomUUID();
-        const prepared = await this.prepare(tx, ctx, input.kind, input);
+        let kind = input.kind;
+        if (input.creditNoteOf) {
+          const orig = await this.load(tx, input.creditNoteOf);
+          if (orig.isCreditNote) throw new BadRequestException('Nuk bëhet faturë kreditore për një faturë kreditore');
+          if (orig.status !== 'issued') throw new BadRequestException('Fatura kreditore bëhet vetëm për një faturë të lëshuar');
+          if (orig.partnerId !== input.partnerId) throw new BadRequestException('Fatura kreditore duhet të jetë për të njëjtin partner');
+          kind = orig.kind;
+        }
+        const prepared = await this.prepare(tx, ctx, kind, input);
         await tx.insert(invoices).values({
-          id, businessId: ctx.businessId, kind: input.kind, partnerId: input.partnerId, issueDate: input.issueDate,
-          dueDate: input.dueDate, number: input.kind === 'purchase' ? input.number : null, notes: input.notes,
+          id, businessId: ctx.businessId, kind, partnerId: input.partnerId, issueDate: input.issueDate,
+          dueDate: input.dueDate, number: kind === 'purchase' ? input.number : null, notes: input.notes,
+          isCreditNote: !!input.creditNoteOf, creditNoteOf: input.creditNoteOf ?? null,
           createdBy: ctx.userId, ...prepared.totals,
         });
         await tx.insert(invoiceLines).values(prepared.lines.map((l) => ({ ...l, businessId: ctx.businessId, invoiceId: id })));
@@ -217,8 +242,10 @@ export class InvoicesService {
       const inv = await this.load(tx, id);
       if (inv.status !== 'issued') throw new BadRequestException('Vetëm faturat e lëshuara anulohen; drafti fshihet');
       if (inv.fiscalStatus === 'fiscalized') {
-        throw new BadRequestException('Fatura e fiskalizuar nuk anulohet; lësho faturë korrigjuese (kreditore)');
+        throw new BadRequestException('Fatura e fiskalizuar nuk anulohet; lësho faturë kreditore');
       }
+      if (inv.creditNotes.some((c) => c.status !== 'cancelled')) throw new BadRequestException('Fatura ka fatura kreditore; anuloji ato së pari');
+      if (Number(inv.paid) > 0) throw new BadRequestException('Fatura ka pagesa; anulo pagesat së pari');
       const reversalId = await this.ledger.insertReversal(tx, ctx, inv.journalEntryId!, input.date ?? inv.issueDate, 'invoice');
       await tx
         .update(invoices)
@@ -243,13 +270,15 @@ export class InvoicesService {
 
   // ---------- Raporti i TVSH-së ----------
 
-  /** Libri i shitjeve dhe i blerjeve për periudhën, me TVSH sipas normës (faturat e anuluara nuk llogariten). */
+  /** Libri i shitjeve dhe i blerjeve për periudhën, me TVSH sipas normës. Faturat kreditore zbriten; të anuluarat nuk llogariten. */
   vatReport(ctx: BusinessContext, from?: string, to?: string) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const [b] = await tx.select({ vatRegistered: businesses.vatRegistered }).from(businesses).where(eq(businesses.id, ctx.businessId));
       const rows = await tx.execute<{ kind: 'sale' | 'purchase'; vat_rate: string; net: string; vat: string; count: string }>(sql`
         select i.kind, l.vat_rate::int::text as vat_rate,
-               sum(l.net)::text as net, sum(l.vat)::text as vat, count(distinct i.id)::text as count
+               sum(case when i.is_credit_note then -l.net else l.net end)::text as net,
+               sum(case when i.is_credit_note then -l.vat else l.vat end)::text as vat,
+               count(distinct i.id)::text as count
           from invoices i
           join invoice_lines l on l.invoice_id = i.id
          where i.status = 'issued'
@@ -344,26 +373,36 @@ export class InvoicesService {
     for (const l of inv.lines) add(l.accountId, deductVat ? new Decimal(l.net) : new Decimal(l.gross));
 
     const isSale = inv.kind === 'sale';
-    const label = isSale ? 'Fatura e shitjes' : 'Fatura e blerjes';
+    const cn = inv.isCreditNote;
+    // Partneri debitohet te shitja dhe te kreditorja e blerjes; kreditohet në rastet e tjera.
+    const partnerDebit = isSale !== cn;
+    const label = cn ? (isSale ? 'Faturë kreditore e shitjes' : 'Faturë kreditore e blerjes') : isSale ? 'Fatura e shitjes' : 'Fatura e blerjes';
     const lines: { accountId: string; debit: string; credit: string; memo?: string }[] = [];
     const side = (v: Decimal, debit: boolean) => (debit ? { debit: v.toFixed(2), credit: '0' } : { debit: '0', credit: v.toFixed(2) });
     const gross = new Decimal(inv.grossTotal);
     const vat = new Decimal(inv.vatTotal);
 
-    lines.push({ accountId: isSale ? sys.receivable : sys.payable, ...side(gross, isSale), memo: inv.partnerName });
-    for (const [accountId, v] of amounts) if (!v.isZero()) lines.push({ accountId, ...side(v, !isSale) });
-    if (deductVat && !vat.isZero()) lines.push({ accountId: isSale ? sys.vatOutput : sys.vatInput, ...side(vat, !isSale), memo: 'TVSH' });
+    lines.push({ accountId: isSale ? sys.receivable : sys.payable, ...side(gross, partnerDebit), memo: inv.partnerName });
+    for (const [accountId, v] of amounts) if (!v.isZero()) lines.push({ accountId, ...side(v, !partnerDebit) });
+    if (deductVat && !vat.isZero()) lines.push({ accountId: isSale ? sys.vatOutput : sys.vatInput, ...side(vat, !partnerDebit), memo: 'TVSH' });
+    if (cn && inv.original) {
+      const credited = new Decimal(inv.original.credited).plus(gross);
+      if (credited.gt(inv.original.grossTotal)) {
+        throw new BadRequestException(`Faturat kreditore (${credited.toFixed(2)}) e kalojnë faturën origjinale (${inv.original.grossTotal})`);
+      }
+    }
 
     const entryId = await this.ledger.insertDraftInTx(tx, ctx, {
       date: inv.issueDate, description: `${label} · ${inv.partnerName}`, source: 'invoice', lines,
     });
     const fiscalStatus = isSale && b.requiresFiscalization ? 'pending' : 'not_required';
+    const ref = cn && inv.original?.number ? ` (për faturën ${inv.original.number})` : '';
     const [issued] = await tx
       .update(invoices)
       .set({ status: 'issued', journalEntryId: entryId, fiscalStatus, fiscalProvider: fiscalStatus === 'pending' ? this.fiscal.name : null })
       .where(eq(invoices.id, id))
       .returning({ number: invoices.number });
-    await this.ledger.postInTx(tx, ctx, entryId, `${label} nr. ${issued.number} · ${inv.partnerName}`);
+    await this.ledger.postInTx(tx, ctx, entryId, `${label} nr. ${issued.number}${ref} · ${inv.partnerName}`);
     await this.ledger.audit(tx, ctx, 'issue', 'invoice', id, { journalEntryId: entryId, number: issued.number });
   }
 
@@ -424,7 +463,8 @@ export class InvoicesService {
       vatBreakdown[k] = { net: new Decimal(cur.net).plus(l.net).toFixed(2), vat: new Decimal(cur.vat).plus(l.vat).toFixed(2) };
     }
     return {
-      invoiceId: inv.id, number: inv.number!, issueDate: inv.issueDate, issuedAt: inv.issuedAt!.toISOString(), currency: inv.currency,
+      invoiceId: inv.id, number: inv.number!, type: inv.isCreditNote ? 'credit_note' : 'invoice',
+      correctsNumber: inv.original?.number ?? undefined, issueDate: inv.issueDate, issuedAt: inv.issuedAt!.toISOString(), currency: inv.currency,
       seller: { name: b.name, nui: b.nui, fiscalNumber: b.fiscalNumber, vatNumber: b.vatNumber, address: b.address },
       buyer: { name: inv.partner.name, nui: inv.partner.nui, vatNumber: inv.partner.vatNumber, address: inv.partner.address },
       lines: inv.lines.map((l) => ({
@@ -436,8 +476,28 @@ export class InvoicesService {
   }
 
   private async load(tx: Tx, id: string) {
-    const [inv] = await tx.select().from(invoices).where(eq(invoices.id, id));
+    const [inv] = await tx
+      .select({ inv: invoices, paid: sql<string>`${PAID}::text`, credited: sql<string>`${CREDITED}::text`, balance: sql<string>`${BALANCE}::text` })
+      .from(invoices)
+      .where(eq(invoices.id, id))
+      .then((r) => r.map((x) => ({ ...x.inv, paid: x.paid, credited: x.credited, balance: x.balance })));
     if (!inv) throw new NotFoundException('Fatura nuk u gjet');
+    const creditNotes = await tx
+      .select({ id: invoices.id, number: invoices.number, status: invoices.status, issueDate: invoices.issueDate, grossTotal: invoices.grossTotal })
+      .from(invoices)
+      .where(eq(invoices.creditNoteOf, id))
+      .orderBy(asc(invoices.createdAt));
+    const original = inv.creditNoteOf
+      ? await tx
+          .select({ id: invoices.id, number: invoices.number, grossTotal: invoices.grossTotal, credited: sql<string>`${CREDITED}::text` })
+          .from(invoices)
+          .where(eq(invoices.id, inv.creditNoteOf))
+          .then((r) => r[0])
+      : undefined;
+    const payments = await tx.execute<{ id: string; date: string; amount: string; status: string; reference: string | null }>(sql`
+      select p.id, p.date::text as date, a.amount::text as amount, p.status, p.reference
+        from payment_allocations a join payments p on p.id = a.payment_id
+       where a.invoice_id = ${id} order by p.date, p.created_at`);
     const [partner] = await tx.select().from(partners).where(eq(partners.id, inv.partnerId));
     const lines = await tx
       .select({
@@ -451,6 +511,6 @@ export class InvoicesService {
       .innerJoin(accounts, eq(accounts.id, invoiceLines.accountId))
       .where(eq(invoiceLines.invoiceId, id))
       .orderBy(asc(invoiceLines.lineNo));
-    return { ...inv, partner, partnerName: partner.name, lines };
+    return { ...inv, partner, partnerName: partner.name, lines, creditNotes, original, payments: payments.rows };
   }
 }
