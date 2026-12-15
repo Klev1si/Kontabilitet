@@ -1,0 +1,126 @@
+import 'dotenv/config';
+import 'reflect-metadata';
+import request from 'supertest';
+import { createApp } from '../app.factory';
+
+/**
+ * Të dhëna demo: një përdorues, një biznes me partnerë, fatura, pagesa, një faturë kreditore
+ * dhe disa regjistrime manuale. Gjithçka kalon përmes API-së, kështu zbatohen të njëjtat rregulla
+ * si në përdorim normal. Ekzekutohet pas `pnpm db:migrate`: `pnpm db:seed`.
+ */
+export const DEMO_EMAIL = 'demo@kontabilist.ks';
+export const DEMO_PASSWORD = 'demo-kontabilist';
+
+const pad = (n: number) => String(n).padStart(2, '0');
+/** Data `n` ditë më parë, në formatin YYYY-MM-DD */
+function daysAgo(n: number) {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+async function main() {
+  const app = await createApp();
+  await app.init();
+  const http = request.agent(app.getHttpServer());
+  const ok = async (p: PromiseLike<request.Response>, what: string) => {
+    const r = await p;
+    if (r.status >= 300) throw new Error(`${what}: ${r.status} ${JSON.stringify(r.body)}`);
+    return r.body;
+  };
+
+  try {
+    const login = await http.post('/auth/login').send({ email: DEMO_EMAIL, password: DEMO_PASSWORD });
+    if (login.status === 200) {
+      console.log(`Të dhënat demo ekzistojnë tashmë. Kyçu me ${DEMO_EMAIL} / ${DEMO_PASSWORD}`);
+      return;
+    }
+
+    const reg = await ok(http.post('/auth/register').send({
+      firmName: 'Biznesi im', fullName: 'Përdoruesi Demo', email: DEMO_EMAIL, password: DEMO_PASSWORD,
+    }), 'regjistrimi');
+    const biz = await ok(http.post('/businesses').send({
+      firmId: reg.firmId, name: 'Market Demo', categoryKey: 'retail', nui: '811000001', fiscalNumber: '600000001',
+      vatRegistered: true, address: 'Rr. Nëna Terezë 1', municipality: 'Prishtinë',
+    }), 'biznesi');
+    const base = `/businesses/${biz.id}`;
+    const accs: { code: string; id: string }[] = await ok(http.get(`${base}/accounts`), 'llogaritë');
+    const acc = Object.fromEntries(accs.map((a) => [a.code, a.id]));
+
+    // Gjendja fillestare
+    await ok(http.post(`${base}/journal`).send({
+      date: daysAgo(40), description: 'Kapitali fillestar i pronarit', post: true,
+      lines: [{ accountId: acc['1110'], debit: '5000' }, { accountId: acc['1100'], debit: '500' }, { accountId: acc['3100'], credit: '5500' }],
+    }), 'kapitali');
+
+    const partner = (body: object) => ok(http.post(`${base}/partners`).send(body), 'partneri');
+    const hotel = await partner({ kind: 'customer', name: 'Hotel Prishtina SH.P.K.', nui: '810000011', address: 'Rr. Agim Ramadani 5', municipality: 'Prishtinë' });
+    const kafe = await partner({ kind: 'customer', name: 'Kafe Dardania', nui: '810000012', municipality: 'Prizren' });
+    const dist = await partner({ kind: 'supplier', name: 'Distributori Kosova L.L.C.', nui: '810000021', municipality: 'Ferizaj' });
+    const qira = await partner({ kind: 'supplier', name: 'Pronari i lokalit', municipality: 'Prishtinë' });
+    const kesco = await partner({ kind: 'supplier', name: 'KESCO', nui: '810000023' });
+
+    const invoice = (body: object) => ok(http.post(`${base}/invoices`).send({ issue: true, ...body }), 'fatura');
+    const line = (description: string, quantity: string, unitPrice: string, vatRate: string, code: string, discountPct = '0') =>
+      ({ description, quantity, unitPrice, vatRate, accountId: acc[code], discountPct });
+
+    // Blerjet
+    const b1 = await invoice({ kind: 'purchase', partnerId: dist.id, number: 'DK-2041', issueDate: daysAgo(30), dueDate: daysAgo(0), lines: [
+      line('Ujë mineral 0.5L (pako 12)', '100', '2.40', '18', '1300'),
+      line('Kafe e bluar 1kg', '40', '9.50', '8', '1300'),
+    ] });
+    await invoice({ kind: 'purchase', partnerId: qira.id, number: 'Q-11', issueDate: daysAgo(25), lines: [line('Qiraja e lokalit', '1', '400', '0', '5300')] });
+    await invoice({ kind: 'purchase', partnerId: kesco.id, number: 'K-778812', issueDate: daysAgo(12), lines: [line('Energjia elektrike', '1', '85.40', '8', '5400')] });
+
+    // Shitjet
+    const s1 = await invoice({ kind: 'sale', partnerId: hotel.id, issueDate: daysAgo(20), dueDate: daysAgo(5), lines: [
+      line('Ujë mineral 0.5L (pako 12)', '40', '3.50', '18', '4100'),
+      line('Kafe e bluar 1kg', '10', '14.90', '8', '4100', '5'),
+    ] });
+    const s2 = await invoice({ kind: 'sale', partnerId: kafe.id, issueDate: daysAgo(10), dueDate: daysAgo(-20), lines: [
+      line('Kafe e bluar 1kg', '15', '14.90', '8', '4100'),
+    ] });
+    await invoice({ kind: 'sale', partnerId: hotel.id, issueDate: daysAgo(3), dueDate: daysAgo(-27), lines: [
+      line('Ujë mineral 0.5L (pako 12)', '30', '3.50', '18', '4100'),
+    ] });
+    // Një draft që pret të lëshohet
+    await ok(http.post(`${base}/invoices`).send({ kind: 'sale', partnerId: kafe.id, issueDate: daysAgo(0), lines: [
+      line('Ujë mineral 0.5L (pako 12)', '5', '3.50', '18', '4100'),
+    ] }), 'drafti');
+
+    // Faturë kreditore: Kafe Dardania ktheu 2 kg kafe
+    await invoice({ kind: 'sale', creditNoteOf: s2.id, partnerId: kafe.id, issueDate: daysAgo(8), lines: [
+      line('Kthim: Kafe e bluar 1kg', '2', '14.90', '8', '4100'),
+    ] });
+
+    // Pagesat
+    await ok(http.post(`${base}/payments`).send({
+      kind: 'receipt', partnerId: hotel.id, date: daysAgo(6), amount: String(s1.grossTotal), moneyAccountId: acc['1110'],
+      reference: 'TRF-55012', allocations: [{ invoiceId: s1.id, amount: s1.grossTotal }],
+    }), 'arkëtimi');
+    await ok(http.post(`${base}/payments`).send({
+      kind: 'receipt', partnerId: kafe.id, date: daysAgo(4), amount: '100', moneyAccountId: acc['1100'],
+      reference: 'Kupon 118', allocations: [{ invoiceId: s2.id, amount: '100' }],
+    }), 'arkëtimi në arkë');
+    await ok(http.post(`${base}/payments`).send({
+      kind: 'disbursement', partnerId: dist.id, date: daysAgo(5), amount: '300', moneyAccountId: acc['1110'],
+      reference: 'TRF-55020', allocations: [{ invoiceId: b1.id, amount: '300' }],
+    }), 'pagesa');
+
+    // Regjistrime manuale
+    await ok(http.post(`${base}/journal`).send({
+      date: daysAgo(2), description: 'Komisioni mujor i bankës', post: true,
+      lines: [{ accountId: acc['5600'], debit: '4.50' }, { accountId: acc['1110'], credit: '4.50' }],
+    }), 'komisioni');
+
+    console.log('Të dhënat demo u krijuan.');
+    console.log(`Kyçu në http://localhost:3000/login me ${DEMO_EMAIL} / ${DEMO_PASSWORD}`);
+  } finally {
+    await app.close();
+  }
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

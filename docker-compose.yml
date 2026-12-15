@@ -6,7 +6,9 @@ services:
       POSTGRES_PASSWORD: kontabilist
       POSTGRES_DB: kontabilist
     ports:
-      - "5432:5432"
+      # Nëse porti 5432 është i zënë (p.sh. nga një PostgreSQL tjetër), vendos DB_PORT=5433 në skedarin .env
+      # në rrënjë të projektit dhe të njëjtin port te apps/api/.env.
+      - "${DB_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
   redis:

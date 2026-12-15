@@ -67,10 +67,15 @@ pnpm install
 pnpm db:up                      # PostgreSQL dhe Redis në Docker
 cp apps/api/.env.example apps/api/.env
 pnpm db:migrate                 # krijon tabelat, RLS, rolet dhe kategoritë
+pnpm db:seed                    # (opsionale) të dhëna demo
 pnpm dev                        # API në :4000, web në :3000
 ```
 
-Hap http://localhost:3000/register, krijo zyrën, pastaj shto biznesin e parë.
+Me të dhënat demo: hap http://localhost:3000/login dhe kyçu me `demo@kontabilist.ks` / `demo-kontabilist`.
+Pa to: hap http://localhost:3000/register, krijo zyrën, pastaj shto biznesin e parë.
+
+Nëse porti 5432 është i zënë, vendos `DB_PORT=5433` në një skedar `.env` në rrënjë të projektit dhe ndrysho
+`5432` në `5433` te të dyja adresat në `apps/api/.env`.
 
 ## Testet
 
