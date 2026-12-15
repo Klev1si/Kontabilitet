@@ -20,11 +20,13 @@ type Line = {
 const today = () => new Date().toISOString().slice(0, 10);
 
 export function InvoiceForm({
-  businessId, kind, invoice, onSaved,
+  businessId, kind, invoice, creditFor, onSaved,
 }: {
   businessId: string;
   kind: InvoiceKind;
   invoice?: Invoice;
+  /** Faturë kreditore e re për këtë faturë: partneri fiksohet dhe rreshtat kopjohen */
+  creditFor?: Invoice;
   onSaved: (inv: Invoice) => void;
 }) {
   const business = useBusiness();
@@ -34,13 +36,15 @@ export function InvoiceForm({
 
   const [partners, setPartners] = useState<Partner[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [partnerId, setPartnerId] = useState(invoice?.partnerId ?? '');
+  const isCredit = !!creditFor || !!invoice?.isCreditNote;
+  const source = invoice ?? creditFor;
+  const [partnerId, setPartnerId] = useState(invoice?.partnerId ?? creditFor?.partnerId ?? '');
   const [issueDate, setIssueDate] = useState(invoice?.issueDate ?? today());
   const [dueDate, setDueDate] = useState(invoice?.dueDate ?? '');
   const [number, setNumber] = useState(invoice?.kind === 'purchase' ? (invoice.number ?? '') : '');
   const [notes, setNotes] = useState(invoice?.notes ?? '');
   const [lines, setLines] = useState<Line[]>(
-    invoice?.lines.map((l) => ({
+    source?.lines.map((l) => ({
       description: l.description, unit: l.unit, quantity: String(Number(l.quantity)), unitPrice: String(Number(l.unitPrice)),
       discountPct: Number(l.discountPct) ? String(Number(l.discountPct)) : '', vatRate: String(Number(l.vatRate)),
       vatExemptionReason: l.vatExemptionReason ?? '', accountId: l.accountId,
@@ -67,14 +71,14 @@ export function InvoiceForm({
       api<Partner[]>(`/businesses/${businessId}/partners?kind=${isSale ? 'customer' : 'supplier'}`),
       api<Account[]>(`/businesses/${businessId}/accounts`),
     ]).then(([p, a]) => {
-      setPartners(p.filter((x) => x.isActive || x.id === invoice?.partnerId));
+      setPartners(p.filter((x) => x.isActive || x.id === invoice?.partnerId || x.id === creditFor?.partnerId));
       setAccounts(a);
     }, (e) => setError(e.message));
-  }, [businessId, isSale, invoice?.partnerId]);
+  }, [businessId, isSale, invoice?.partnerId, creditFor?.partnerId]);
 
   // Rreshti i parë shtohet kur dihen llogaritë dhe statusi i TVSH-së.
   useEffect(() => {
-    if (!invoice && lines.length === 0 && defaultAccount && business) setLines([emptyLine()]);
+    if (!source && lines.length === 0 && defaultAccount && business) setLines([emptyLine()]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultAccount, business]);
 
@@ -111,7 +115,7 @@ export function InvoiceForm({
       };
       const saved = invoice
         ? await api<Invoice>(`/businesses/${businessId}/invoices/${invoice.id}`, { method: 'PUT', json: body })
-        : await api<Invoice>(`/businesses/${businessId}/invoices`, { method: 'POST', json: { kind, ...body } });
+        : await api<Invoice>(`/businesses/${businessId}/invoices`, { method: 'POST', json: { kind, creditNoteOf: creditFor?.id, ...body } });
       onSaved(saved);
     } catch (err) {
       setError((err as Error).message);
@@ -123,17 +127,23 @@ export function InvoiceForm({
   return (
     <div className="space-y-6">
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {creditFor && (
+        <p className="rounded-md bg-blue-50 p-3 text-sm text-blue-800">
+          Faturë kreditore për faturën nr. {creditFor.number}. Rreshtat u kopjuan nga origjinalja: ul sasitë ose çmimet sa duhet të korrigjohet
+          (mbetet për t’u kredituar: {eur(Number(creditFor.grossTotal) - Number(creditFor.credited))} €).
+        </p>
+      )}
       {isSale && !vatRegistered && business && (
         <p className="rounded-md bg-blue-50 p-3 text-sm text-blue-800">Biznesi nuk është i regjistruar për TVSH, prandaj faturat e shitjes lëshohen me TVSH 0%.</p>
       )}
       <div className="card grid gap-4 sm:grid-cols-4">
         <div className="sm:col-span-2">
           <label className="label" htmlFor="partner">{isSale ? 'Klienti' : 'Furnitori'}</label>
-          <select className="input" id="partner" value={partnerId} onChange={(e) => setPartnerId(e.target.value)}>
+          <select className="input" id="partner" value={partnerId} disabled={isCredit} onChange={(e) => setPartnerId(e.target.value)}>
             <option value="">Zgjidh…</option>
             {partners.map((p) => <option key={p.id} value={p.id}>{p.name}{p.nui ? ` · ${p.nui}` : ''}</option>)}
           </select>
-          {can('partners.manage') && (
+          {can('partners.manage') && !isCredit && (
             <Link href={`/b/${businessId}/partners`} className="mt-1 inline-block text-xs text-blue-700 hover:underline">+ Shto partner të ri</Link>
           )}
         </div>
@@ -147,7 +157,7 @@ export function InvoiceForm({
         </div>
         {!isSale && (
           <div className="sm:col-span-2">
-            <label className="label" htmlFor="number">Numri i faturës së furnitorit</label>
+            <label className="label" htmlFor="number">{isCredit ? 'Numri i faturës kreditore të furnitorit' : 'Numri i faturës së furnitorit'}</label>
             <input className="input" id="number" value={number} onChange={(e) => setNumber(e.target.value)} />
           </div>
         )}
@@ -220,16 +230,18 @@ export function InvoiceForm({
       <div className="flex gap-3">
         {can('invoices.issue') && (
           <button className="btn" disabled={busy || !ready || (!isSale && !number)} onClick={() => save(true)}>
-            {isSale ? 'Lësho faturën' : 'Regjistro faturën'}
+            {isCredit ? (isSale ? 'Lësho faturën kreditore' : 'Regjistro faturën kreditore') : isSale ? 'Lësho faturën' : 'Regjistro faturën'}
           </button>
         )}
         <button className="btn-secondary" disabled={busy || !ready} onClick={() => save(false)}>Ruaj si draft</button>
       </div>
       {can('invoices.issue') && (
         <p className="text-xs text-slate-500">
-          {isSale
-            ? 'Kur lëshohet, fatura merr numrin rendor dhe postohet në libër: Db 1200 Klientët, Kr të hyrat dhe Kr 2200 TVSH e pagueshme.'
-            : 'Kur regjistrohet, fatura postohet në libër: Db shpenzimi/aseti, Db 1400 TVSH e zbritshme dhe Kr 2100 Furnitorët.'}
+          {isCredit
+            ? 'Fatura kreditore postohet në drejtim të kundërt me faturën origjinale dhe ul mbetjen e saj dhe TVSH-në e periudhës.'
+            : isSale
+              ? 'Kur lëshohet, fatura merr numrin rendor dhe postohet në libër: Db 1200 Klientët, Kr të hyrat dhe Kr 2200 TVSH e pagueshme.'
+              : 'Kur regjistrohet, fatura postohet në libër: Db shpenzimi/aseti, Db 1400 TVSH e zbritshme dhe Kr 2100 Furnitorët.'}
           {' '}Pas kësaj nuk ndryshohet, vetëm anulohet.
         </p>
       )}

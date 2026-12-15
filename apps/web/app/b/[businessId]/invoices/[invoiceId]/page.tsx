@@ -92,8 +92,16 @@ export default function InvoicePage() {
           {inv.status === 'issued' && isSale && (inv.fiscalStatus === 'pending' || inv.fiscalStatus === 'failed') && can('invoices.issue') && (
             <button className="btn-secondary" disabled={busy} onClick={() => run(async () => setInv(await api<Invoice>(`${url}/fiscalize`, { method: 'POST' })))}>Fiskalizo</button>
           )}
-          {inv.status === 'issued' && inv.fiscalStatus !== 'fiscalized' && can('invoices.cancel') && (
+          {inv.status === 'issued' && inv.fiscalStatus !== 'fiscalized' && Number(inv.paid) === 0 && !inv.creditNotes.some((c) => c.status !== 'cancelled') && can('invoices.cancel') && (
             <button className="btn-secondary" disabled={busy} onClick={() => setCancelling((c) => !c)}>Anulo faturën</button>
+          )}
+          {inv.status === 'issued' && !inv.isCreditNote && Number(inv.balance) > 0 && can('payments.create') && (
+            <Link className="btn" href={`/b/${businessId}/payments/new?kind=${isSale ? 'receipt' : 'disbursement'}&partnerId=${inv.partnerId}&invoiceId=${inv.id}`}>
+              {isSale ? 'Regjistro arkëtimin' : 'Regjistro pagesën'}
+            </Link>
+          )}
+          {inv.status === 'issued' && !inv.isCreditNote && Number(inv.grossTotal) > Number(inv.credited) && can('invoices.create') && (
+            <Link className="btn-secondary" href={`/b/${businessId}/invoices/new?creditFor=${inv.id}`}>Faturë kreditore</Link>
           )}
           {inv.status !== 'draft' && <button className="btn-secondary" onClick={() => window.print()}>Printo</button>}
         </div>
@@ -137,8 +145,14 @@ export default function InvoicePage() {
         <header className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h1 className="text-2xl font-semibold">
-              {isSale ? 'Faturë' : 'Faturë blerjeje'} {inv.number ? `nr. ${inv.number}` : '(draft)'}
+              {inv.isCreditNote ? 'Faturë kreditore' : isSale ? 'Faturë' : 'Faturë blerjeje'} {inv.number ? `nr. ${inv.number}` : '(draft)'}
             </h1>
+            {inv.original && (
+              <p className="text-sm text-slate-600">
+                Korrigjon faturën{' '}
+                <Link className="text-blue-700 hover:underline print:text-slate-900" href={`/b/${businessId}/invoices/${inv.original.id}`}>nr. {inv.original.number}</Link>
+              </p>
+            )}
             <p className="text-sm text-slate-600">Data: {inv.issueDate}{inv.dueDate ? ` · Afati i pagesës: ${inv.dueDate}` : ''}</p>
           </div>
           <div className="flex gap-2 print:hidden">
@@ -197,10 +211,43 @@ export default function InvoicePage() {
             ))}
             <dt className="border-t border-slate-200 pt-1">Neto</dt><dd className="num border-t border-slate-200 pt-1">{eur(inv.netTotal)}</dd>
             <dt>TVSH</dt><dd className="num">{eur(inv.vatTotal)}</dd>
-            <dt className="text-base font-semibold">Totali për pagesë</dt><dd className="num text-base font-semibold">{eur(inv.grossTotal)} €</dd>
+            <dt className="text-base font-semibold">{inv.isCreditNote ? 'Totali i kredituar' : 'Totali për pagesë'}</dt><dd className="num text-base font-semibold">{eur(inv.grossTotal)} €</dd>
           </dl>
         </div>
       </article>
+
+      {inv.status === 'issued' && !inv.isCreditNote && (
+        <div className="card space-y-3 print:hidden">
+          <div className="flex flex-wrap gap-6 text-sm">
+            <span>Totali: <b className="tabular-nums">{eur(inv.grossTotal)}</b></span>
+            {Number(inv.credited) > 0 && <span>Kredituar: <b className="tabular-nums">− {eur(inv.credited)}</b></span>}
+            <span>Paguar: <b className="tabular-nums">− {eur(inv.paid)}</b></span>
+            <span className={Number(inv.balance) > 0 ? 'text-amber-700' : 'text-green-700'}>
+              Mbetja: <b className="tabular-nums">{eur(inv.balance)} €</b>{Number(inv.balance) <= 0 && ' · e paguar'}
+            </span>
+          </div>
+          {(inv.payments.length > 0 || inv.creditNotes.length > 0) && (
+            <table className="table">
+              <tbody>
+                {inv.creditNotes.map((c) => (
+                  <tr key={c.id} className={c.status === 'cancelled' ? 'text-slate-400 line-through' : ''}>
+                    <td className="w-28 tabular-nums">{c.issueDate}</td>
+                    <td><Link className="text-blue-700 hover:underline" href={`/b/${businessId}/invoices/${c.id}`}>Faturë kreditore {c.number ?? '(draft)'}</Link></td>
+                    <td className="num w-32">− {eur(c.grossTotal)}</td>
+                  </tr>
+                ))}
+                {inv.payments.map((p) => (
+                  <tr key={p.id + p.amount} className={p.status === 'cancelled' ? 'text-slate-400 line-through' : ''}>
+                    <td className="w-28 tabular-nums">{p.date}</td>
+                    <td><Link className="text-blue-700 hover:underline" href={`/b/${businessId}/payments/${p.id}`}>{isSale ? 'Arkëtim' : 'Pagesë'}{p.reference ? ` · ${p.reference}` : ''}</Link></td>
+                    <td className="num w-32">− {eur(p.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -17,7 +17,11 @@ export type FiscalParty = { name: string; nui: string | null; fiscalNumber?: str
 
 export type FiscalInvoiceDocument = {
   invoiceId: string;
+  /** Faturë ose faturë kreditore (korrigjuese) */
+  type: 'invoice' | 'credit_note';
   number: string;
+  /** Për faturën kreditore: numri i faturës që korrigjohet */
+  correctsNumber?: string;
   issueDate: string;
   issuedAt: string;
   currency: string;

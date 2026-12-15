@@ -18,6 +18,8 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Partnerët (klientët dhe furnitorët)
 - Faturat e shitjes dhe të blerjes me TVSH (18%, 8%, 0%): draft, lëshim me numër rendor pa boshllëqe,
   postim automatik në libër, anulim me storno, printim
+- Faturat kreditore (korrigjuese): seri e veçantë `KR-2026-00001`, ulin mbetjen e faturës dhe TVSH-në e periudhës
+- Pagesat: arkëtimet nga klientët dhe pagesat te furnitorët, të lidhura me fatura; pjesa e pashpërndarë mbetet avans
 - Raporti i TVSH-së: libri i shitjeve dhe i blerjeve sipas normës, TVSH për pagesë ose për t'u kthyer
 - Fiskalizimi përmes një SEF-i të certifikuar (adapter `FiscalProvider`; asnjë SEF i lidhur ende)
 
@@ -33,6 +35,9 @@ dhe TVSH-në, dhe fatura e fiskalizuar nuk anulohet.
 | --- | --- | --- |
 | Shitje | 1200 Klientët (bruto) | 4xxx Të hyrat (neto), 2200 TVSH e pagueshme |
 | Blerje | 5xxx/1xxx (neto), 1400 TVSH e zbritshme | 2100 Furnitorët (bruto) |
+| Faturë kreditore | në drejtim të kundërt me faturën origjinale | |
+| Arkëtim | 1100 Arka / 1110 Banka | 1200 Klientët |
+| Pagesë te furnitori | 2100 Furnitorët | 1100 Arka / 1110 Banka |
 
 Biznesi pa TVSH shet vetëm me 0% dhe TVSH-në e blerjeve e shton te kostoja.
 
@@ -48,7 +53,7 @@ fatura mbetet e lëshuar dhe provohet sërish me "Fiskalizo". Adapteri për SEF-
 apps/
   api/   NestJS + Drizzle ORM + PostgreSQL (port 4000)
     drizzle/   migrimet SQL (0001 = RLS dhe rregullat e librit kryesor)
-    src/       auth, businesses, ledger, invoices, fiscal, db
+    src/       auth, businesses, ledger, invoices, payments, fiscal, db
     test/      teste end-to-end kundër PostgreSQL
   web/   Next.js + Tailwind (port 3000); /api/* përcillet te API
 ```
