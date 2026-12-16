@@ -31,7 +31,7 @@ const COUPON_TYPE: Record<CouponKind, CouponType> = { sale: CouponType.Sale, can
 export const OFFLINE_DEADLINE_HOURS = 48;
 
 /**
- * SEF i Kontabilist-it: pajisja fiskale, krijimi dhe nënshkrimi i kuponëve, dërgimi te ATK-ja
+ * SEF i KM Kontabiliteti: pajisja fiskale, krijimi dhe nënshkrimi i kuponëve, dërgimi te ATK-ja
  * dhe ridërgimi automatik kur lidhja kthehet.
  */
 @Injectable()

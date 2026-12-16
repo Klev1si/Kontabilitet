@@ -70,7 +70,7 @@ export default function FiscalPage() {
           <Link href={`/b/${businessId}/fiscal/report`} className="btn-secondary">Raporti i kontrollit</Link>
         </div>
         <p className="text-sm text-slate-600">
-          Kontabilist lëshon kuponë fiskalë për shitjet te konsumatori final dhe ia dërgon ATK-së. Shitjet te bizneset (blerës me NUI) bëhen me faturë tatimore, pa kupon.
+          KM Kontabiliteti lëshon kuponë fiskalë për shitjet te konsumatori final dhe ia dërgon ATK-së. Shitjet te bizneset (blerës me NUI) bëhen me faturë tatimore, pa kupon.
         </p>
       </div>
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
