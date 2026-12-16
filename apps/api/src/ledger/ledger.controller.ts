@@ -95,4 +95,24 @@ export class LedgerController {
   close(@Ctx() ctx: BusinessContext, @Param('year', ParseIntPipe) year: number, @Param('month', ParseIntPipe) month: number) {
     return this.ledger.closePeriod(ctx, year, month);
   }
+
+  @Get('year-closings/:year')
+  @RequirePermission('journal.read')
+  yearClose(@Ctx() ctx: BusinessContext, @Param('year', ParseIntPipe) year: number) {
+    return this.ledger.yearCloseOverview(ctx, year);
+  }
+
+  @Post('year-closings/:year/close')
+  @HttpCode(200)
+  @RequirePermission('period.close')
+  closeYear(@Ctx() ctx: BusinessContext, @Param('year', ParseIntPipe) year: number) {
+    return this.ledger.closeYear(ctx, year);
+  }
+
+  @Post('year-closings/:year/reopen')
+  @HttpCode(200)
+  @RequirePermission('period.reopen')
+  reopenYear(@Ctx() ctx: BusinessContext, @Param('year', ParseIntPipe) year: number) {
+    return this.ledger.reopenYear(ctx, year);
+  }
 }
