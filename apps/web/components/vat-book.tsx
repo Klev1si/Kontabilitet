@@ -95,7 +95,7 @@ export function VatBook({ kind }: { kind: 'sale' | 'purchase' }) {
         <table className="table">
           <thead>
             <tr>
-              <th>Nr.</th><th>Data</th><th>Nr. i faturës</th><th>{partnerLabel}</th><th>NUI / NF<br /><span className="font-normal">Nr. TVSH</span></th>
+              <th>Nr.</th><th>Data</th><th>Nr. i faturës</th><th>{partnerLabel}</th><th>Numri fiskal / NUI<br /><span className="font-normal">Nr. TVSH</span></th>
               {cols.map((c) => (
                 <th key={c.key} className={`num ${c.computed ? 'bg-slate-50' : ''}`} title={c.label}>
                   [{c.key}]<div className="max-w-28 whitespace-normal text-[10px] font-normal leading-tight text-slate-500">{c.label}</div>
@@ -147,7 +147,7 @@ export function VatBook({ kind }: { kind: 'sale' | 'purchase' }) {
             ? 'Faturat kreditore që lëshon ti nuk dalin këtu, por te libri i blerjeve (kolona 53/55). Kreditoret që merr nga furnitorët dalin këtu te 16/18.'
             : 'Këtu dalin edhe faturat kreditore që lëshon ti (53/55). Blerjet e aseteve afatgjata (llogaritë 16xx–19xx) dalin te 47/49.'}
         </p>
-        <p>Në EDI: Shërbimet → {kind === 'sale' ? 'Libri i Shitjes' : 'Libri i Blerjes'} → Ngarko Librin, zgjidh periudhën dhe ngarko skedarin Excel.</p>
+        <p>Excel-i ndërtohet mbi shabllonin zyrtar të ATK-së (FINAL MOSTRA). Në EDI: Shërbimet → {kind === 'sale' ? 'Libri i Shitjes' : 'Libri i Blerjes'} → Ngarko Librin, zgjidh periudhën dhe ngarko skedarin.</p>
       </div>
     </div>
   );

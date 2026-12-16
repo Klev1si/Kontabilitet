@@ -156,16 +156,22 @@ describe('Raportet dhe mbyllja e muajit', () => {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(x.body);
     const ws = wb.worksheets[0];
-    expect(ws.getRow(1).getCell(7).value).toBe('[31]');
-    expect(ws.getRow(2).getCell(3).value).toBe('F-90');
-    expect(ws.getRow(2).getCell(5).value).toBe('810000022');
-    expect(ws.getRow(2).getCell(7 + 10).value).toBe(1000); // [47]
+    // Titujt e shabllonit zyrtar mbeten në rreshtat 1–3; të dhënat nisin te rreshti 4
+    expect(ws.getRow(2).getCell(5).value).toBe('Numri Fiskal i shitësit');
+    expect(ws.getRow(3).getCell(7).value).toBe('[31]');
+    expect(ws.getRow(3).getCell(14).value).toBe('[47]');
+    expect(ws.getRow(4).getCell(3).value).toBe('F-90');
+    expect(ws.getRow(4).getCell(5).value).toBe('810000022');
+    expect(ws.getRow(4).getCell(14).value).toBe(1000); // [47]
+    expect(ws.getRow(4).getCell(19).value).toMatchObject({ formula: '(K4+L4+M4+N4+O4+P4+Q4+R4)*18%', result: 180 }); // [K1]
+    expect(ws.getRow(5).getCell(3).value).toBeNull();
 
     const empty = await http.get(`${base()}/reports/vat-book/edi.xlsx?kind=sale&from=2027-02-01&to=2027-02-28`).buffer(true)
       .parse((res, cb) => { const c: Buffer[] = []; res.on('data', (d: Buffer) => c.push(d)); res.on('end', () => cb(null, Buffer.concat(c))); });
     const wb2 = new ExcelJS.Workbook();
     await wb2.xlsx.load(empty.body);
-    expect(wb2.worksheets[0].getRow(2).getCell(5).value).toBe('0');
+    expect(wb2.worksheets[0].getRow(4).getCell(5).value).toBe('0');
+    expect(wb2.worksheets[0].getRow(3).getCell(24).value).toBe('[30]');
   });
 
   it('mbyllja e vitit: fitimi kalon te 3200, pasqyra e të ardhurave mbetet, rihapja e kthen', async () => {
