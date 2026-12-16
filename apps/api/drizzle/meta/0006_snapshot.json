@@ -1,5 +1,5 @@
 {
-  "id": "d5954f06-2c34-47ec-ae32-4111c623f549",
+  "id": "f4ed009e-01a8-43a7-bf91-83ff0165fe83",
   "prevId": "d261ce6c-a16a-4bf0-bbf4-ee0831b12418",
   "version": "7",
   "dialect": "postgresql",
@@ -605,573 +605,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.fiscal_coupons": {
-      "name": "fiscal_coupons",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "business_id": {
-          "name": "business_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "device_id": {
-          "name": "device_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "invoice_id": {
-          "name": "invoice_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "coupon_no": {
-          "name": "coupon_no",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "type": {
-          "name": "type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reference_coupon_no": {
-          "name": "reference_coupon_no",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "verification_no": {
-          "name": "verification_no",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "env": {
-          "name": "env",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "issued_at": {
-          "name": "issued_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "details": {
-          "name": "details",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "signature": {
-          "name": "signature",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "qr_code": {
-          "name": "qr_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "transaction_no": {
-          "name": "transaction_no",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "next_attempt_at": {
-          "name": "next_attempt_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sent_at": {
-          "name": "sent_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "fiscal_coupons_no_uq": {
-          "name": "fiscal_coupons_no_uq",
-          "columns": [
-            {
-              "expression": "business_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "coupon_no",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "fiscal_coupons_verification_uq": {
-          "name": "fiscal_coupons_verification_uq",
-          "columns": [
-            {
-              "expression": "verification_no",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "fiscal_coupons_invoice_type_uq": {
-          "name": "fiscal_coupons_invoice_type_uq",
-          "columns": [
-            {
-              "expression": "invoice_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "type",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "fiscal_coupons_due_idx": {
-          "name": "fiscal_coupons_due_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "next_attempt_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "fiscal_coupons_business_id_businesses_id_fk": {
-          "name": "fiscal_coupons_business_id_businesses_id_fk",
-          "tableFrom": "fiscal_coupons",
-          "tableTo": "businesses",
-          "columnsFrom": [
-            "business_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "fiscal_coupons_device_id_fiscal_devices_id_fk": {
-          "name": "fiscal_coupons_device_id_fiscal_devices_id_fk",
-          "tableFrom": "fiscal_coupons",
-          "tableTo": "fiscal_devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "fiscal_coupons_invoice_id_invoices_id_fk": {
-          "name": "fiscal_coupons_invoice_id_invoices_id_fk",
-          "tableFrom": "fiscal_coupons",
-          "tableTo": "invoices",
-          "columnsFrom": [
-            "invoice_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "fiscal_coupons_created_by_users_id_fk": {
-          "name": "fiscal_coupons_created_by_users_id_fk",
-          "tableFrom": "fiscal_coupons",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "fiscal_coupons_type_ck": {
-          "name": "fiscal_coupons_type_ck",
-          "value": "\"fiscal_coupons\".\"type\" in ('sale', 'cancel', 'return')"
-        },
-        "fiscal_coupons_status_ck": {
-          "name": "fiscal_coupons_status_ck",
-          "value": "\"fiscal_coupons\".\"status\" in ('pending', 'sent', 'rejected')"
-        },
-        "fiscal_coupons_ref_ck": {
-          "name": "fiscal_coupons_ref_ck",
-          "value": "(\"fiscal_coupons\".\"type\" = 'sale') = (\"fiscal_coupons\".\"reference_coupon_no\" is null)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.fiscal_devices": {
-      "name": "fiscal_devices",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "business_id": {
-          "name": "business_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "env": {
-          "name": "env",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'test'"
-        },
-        "fiscalization_no": {
-          "name": "fiscalization_no",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "branch_id": {
-          "name": "branch_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "pos_id": {
-          "name": "pos_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "application_id": {
-          "name": "application_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "location": {
-          "name": "location",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "item_type": {
-          "name": "item_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'TT'"
-        },
-        "atk_business_name": {
-          "name": "atk_business_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "public_key_pem": {
-          "name": "public_key_pem",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "private_key_enc": {
-          "name": "private_key_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "certificate_pem": {
-          "name": "certificate_pem",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "onboarded_at": {
-          "name": "onboarded_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "fiscal_devices_business_uq": {
-          "name": "fiscal_devices_business_uq",
-          "columns": [
-            {
-              "expression": "business_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "fiscal_devices_business_id_businesses_id_fk": {
-          "name": "fiscal_devices_business_id_businesses_id_fk",
-          "tableFrom": "fiscal_devices",
-          "tableTo": "businesses",
-          "columnsFrom": [
-            "business_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "fiscal_devices_env_ck": {
-          "name": "fiscal_devices_env_ck",
-          "value": "\"fiscal_devices\".\"env\" in ('test', 'prod')"
-        },
-        "fiscal_devices_ids_ck": {
-          "name": "fiscal_devices_ids_ck",
-          "value": "\"fiscal_devices\".\"branch_id\" ~ '^[0-9]{1,18}$' and \"fiscal_devices\".\"pos_id\" ~ '^[0-9]{1,18}$' and \"fiscal_devices\".\"application_id\" ~ '^[0-9]{1,18}$'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.fiscal_events": {
-      "name": "fiscal_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "business_id": {
-          "name": "business_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "device_id": {
-          "name": "device_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "coupon_id": {
-          "name": "coupon_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "detail": {
-          "name": "detail",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "at": {
-          "name": "at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "fiscal_events_business_idx": {
-          "name": "fiscal_events_business_idx",
-          "columns": [
-            {
-              "expression": "business_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "fiscal_events_business_id_businesses_id_fk": {
-          "name": "fiscal_events_business_id_businesses_id_fk",
-          "tableFrom": "fiscal_events",
-          "tableTo": "businesses",
-          "columnsFrom": [
-            "business_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "fiscal_events_device_id_fiscal_devices_id_fk": {
-          "name": "fiscal_events_device_id_fiscal_devices_id_fk",
-          "tableFrom": "fiscal_events",
-          "tableTo": "fiscal_devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "fiscal_events_coupon_id_fiscal_coupons_id_fk": {
-          "name": "fiscal_events_coupon_id_fiscal_coupons_id_fk",
-          "tableFrom": "fiscal_events",
-          "tableTo": "fiscal_coupons",
-          "columnsFrom": [
-            "coupon_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.fiscal_periods": {
       "name": "fiscal_periods",
       "schema": "",
@@ -1363,6 +796,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "edi_zero_code": {
+          "name": "edi_zero_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "account_id": {
           "name": "account_id",
           "type": "uuid",
@@ -1457,6 +896,10 @@
         "invoice_lines_discount_ck": {
           "name": "invoice_lines_discount_ck",
           "value": "\"invoice_lines\".\"discount_pct\" between 0 and 100"
+        },
+        "invoice_lines_edi_zero_ck": {
+          "name": "invoice_lines_edi_zero_ck",
+          "value": "\"invoice_lines\".\"edi_zero_code\" is null or (\"invoice_lines\".\"vat_rate\" = 0 and \"invoice_lines\".\"edi_zero_code\" in ('9', '10a', '10b', '10c', '11'))"
         },
         "invoice_lines_rate_ck": {
           "name": "invoice_lines_rate_ck",
@@ -1647,13 +1090,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "payment_method": {
-          "name": "payment_method",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'other'"
         },
         "created_by": {
           "name": "created_by",
@@ -1869,10 +1305,6 @@
         "invoices_totals_ck": {
           "name": "invoices_totals_ck",
           "value": "\"invoices\".\"gross_total\" = \"invoices\".\"net_total\" + \"invoices\".\"vat_total\""
-        },
-        "invoices_payment_method_ck": {
-          "name": "invoices_payment_method_ck",
-          "value": "\"invoices\".\"payment_method\" in ('cash', 'card', 'voucher', 'cheque', 'other')"
         }
       },
       "isRLSEnabled": false
@@ -2758,6 +2190,104 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.year_closings": {
+      "name": "year_closings",
+      "schema": "",
+      "columns": {
+        "business_id": {
+          "name": "business_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "year": {
+          "name": "year",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entry_id": {
+          "name": "entry_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "net_result": {
+          "name": "net_result",
+          "type": "numeric(18, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "closed_by": {
+          "name": "closed_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "closed_at": {
+          "name": "closed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "year_closings_business_id_businesses_id_fk": {
+          "name": "year_closings_business_id_businesses_id_fk",
+          "tableFrom": "year_closings",
+          "tableTo": "businesses",
+          "columnsFrom": [
+            "business_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "year_closings_entry_id_journal_entries_id_fk": {
+          "name": "year_closings_entry_id_journal_entries_id_fk",
+          "tableFrom": "year_closings",
+          "tableTo": "journal_entries",
+          "columnsFrom": [
+            "entry_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "year_closings_closed_by_users_id_fk": {
+          "name": "year_closings_closed_by_users_id_fk",
+          "tableFrom": "year_closings",
+          "tableTo": "users",
+          "columnsFrom": [
+            "closed_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "year_closings_business_id_year_pk": {
+          "name": "year_closings_business_id_year_pk",
+          "columns": [
+            "business_id",
+            "year"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

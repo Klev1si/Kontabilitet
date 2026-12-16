@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
-import { accounts, auditLog, fiscalPeriods, journalEntries, journalLines } from '../db/schema';
+import { accounts, auditLog, fiscalPeriods, journalEntries, journalLines, users, yearClosings } from '../db/schema';
 
 const money = z
   .union([z.string(), z.number()])
@@ -137,6 +137,9 @@ export class LedgerService {
       }
       if (entry.source === 'payment') {
         throw new BadRequestException('Ky regjistrim vjen nga një pagesë; anulo pagesën te Pagesat');
+      }
+      if (entry.source === 'year_close' || entry.source === 'year_close_reversal') {
+        throw new BadRequestException('Ky regjistrim vjen nga mbyllja e vitit; rihape vitin te Mbyllja');
       }
       const newId = await this.insertReversal(tx, ctx, id, date);
       return this.loadEntry(tx, newId);
@@ -302,6 +305,123 @@ export class LedgerService {
           draftInvoices: Number(x.draft_invoices), fiscalPending: Number(x.fiscal_pending),
         })),
       };
+    });
+  }
+
+  /** Llogaria ku kalon rezultati i vitit gjatë mbylljes. */
+  static readonly RETAINED_EARNINGS = '3200';
+
+  /** Saldot e të hyrave dhe shpenzimeve të vitit, para mbylljes. */
+  private async yearResult(tx: Tx, year: number) {
+    const r = await tx.execute<{ id: string; code: string; name: string; type: 'revenue' | 'expense'; debit: string; credit: string }>(sql`
+      select a.id, a.code, a.name, a.type,
+             coalesce(sum(l.debit), 0)::text as debit, coalesce(sum(l.credit), 0)::text as credit
+        from accounts a
+        join journal_lines l on l.account_id = a.id
+        join journal_entries e on e.id = l.entry_id and e.status = 'posted'
+       where a.type in ('revenue', 'expense')
+         and e.date between make_date(${year}, 1, 1) and make_date(${year}, 12, 31)
+         and e.source not in ('year_close', 'year_close_reversal')
+       group by a.id
+       order by a.code`);
+    const lines = r.rows
+      .map((x) => {
+        const bal = new Decimal(x.credit).minus(x.debit); // pozitive = kredi
+        return { id: x.id, code: x.code, name: x.name, type: x.type, balance: bal, amount: (x.type === 'revenue' ? bal : bal.neg()).toFixed(2) };
+      })
+      .filter((x) => !x.balance.isZero());
+    const net = lines.reduce((s, x) => s.plus(x.balance), new Decimal(0));
+    return { lines, net };
+  }
+
+  /** Gjendja e mbylljes së një viti: a është mbyllur dhe çfarë do të kalojë te 3200. */
+  yearCloseOverview(ctx: BusinessContext, year: number) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const [closing] = await tx
+        .select({ entryId: yearClosings.entryId, netResult: yearClosings.netResult, closedAt: yearClosings.closedAt, closedByName: users.fullName, entryNumber: journalEntries.number })
+        .from(yearClosings)
+        .innerJoin(users, eq(users.id, yearClosings.closedBy))
+        .innerJoin(journalEntries, eq(journalEntries.id, yearClosings.entryId))
+        .where(eq(yearClosings.year, year));
+      const { lines, net } = await this.yearResult(tx, year);
+      const [retained] = await tx.select({ id: accounts.id, name: accounts.name }).from(accounts)
+        .where(and(eq(accounts.code, LedgerService.RETAINED_EARNINGS), eq(accounts.isPostable, true), eq(accounts.isActive, true)));
+      const st = await tx.execute<{ drafts: string; open_months: string; december: string | null }>(sql`
+        select (select count(*) from journal_entries where status = 'draft' and extract(year from date) = ${year})::text as drafts,
+               (11 - (select count(*) from fiscal_periods where year = ${year} and month < 12 and status = 'closed'))::text as open_months,
+               (select status::text from fiscal_periods where year = ${year} and month = 12) as december`);
+      const s = st.rows[0];
+      return {
+        year,
+        closed: closing ? { ...closing, netResult: new Decimal(closing.netResult).toFixed(2) } : null,
+        retainedAccount: retained ? { code: LedgerService.RETAINED_EARNINGS, name: retained.name } : null,
+        revenue: lines.filter((l) => l.type === 'revenue').map(({ balance: _b, ...l }) => l),
+        expenses: lines.filter((l) => l.type === 'expense').map(({ balance: _b, ...l }) => l),
+        netResult: net.toFixed(2),
+        draftEntries: Number(s.drafts),
+        openMonthsBeforeDecember: Number(s.open_months),
+        decemberClosed: s.december === 'closed',
+      };
+    });
+  }
+
+  /**
+   * Mbyllja e vitit: një regjistrim më 31 dhjetor që i çon në zero llogaritë e të hyrave dhe shpenzimeve
+   * dhe e kalon fitimin (ose humbjen) te 3200 Fitimi i mbajtur. Dhjetori duhet të jetë i hapur.
+   */
+  closeYear(ctx: BusinessContext, year: number) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'year_close:' + ctx.businessId}))`);
+      const [existing] = await tx.select().from(yearClosings).where(eq(yearClosings.year, year));
+      if (existing) throw new BadRequestException(`Viti ${year} është mbyllur tashmë`);
+      const [retained] = await tx.select({ id: accounts.id }).from(accounts)
+        .where(and(eq(accounts.code, LedgerService.RETAINED_EARNINGS), eq(accounts.isPostable, true), eq(accounts.isActive, true)));
+      if (!retained) throw new BadRequestException(`Mungon llogaria ${LedgerService.RETAINED_EARNINGS} Fitimi i mbajtur te plani kontabël`);
+      const drafts = await tx.execute<{ n: string }>(sql`
+        select count(*)::text as n from journal_entries where status = 'draft' and extract(year from date) = ${year}`);
+      if (Number(drafts.rows[0]?.n) > 0) throw new BadRequestException(`Viti ${year} ka regjistrime draft; postoji ose fshiji para mbylljes`);
+      const [dec] = await tx.select({ status: fiscalPeriods.status }).from(fiscalPeriods)
+        .where(and(eq(fiscalPeriods.year, year), eq(fiscalPeriods.month, 12)));
+      if (dec?.status === 'closed') throw new BadRequestException(`Dhjetori ${year} është i mbyllur; rihape për të regjistruar mbylljen e vitit`);
+
+      const { lines, net } = await this.yearResult(tx, year);
+      if (!lines.length) throw new BadRequestException(`Viti ${year} nuk ka të hyra apo shpenzime për t'u mbyllur`);
+      const entryLines = lines.map((l) => ({
+        accountId: l.id,
+        debit: l.balance.gt(0) ? l.balance.toFixed(2) : '0',
+        credit: l.balance.lt(0) ? l.balance.neg().toFixed(2) : '0',
+        memo: `Mbyllja e ${l.code}`,
+      }));
+      if (!net.isZero()) {
+        entryLines.push({
+          accountId: retained.id,
+          debit: net.lt(0) ? net.neg().toFixed(2) : '0',
+          credit: net.gt(0) ? net.toFixed(2) : '0',
+          memo: net.gt(0) ? `Fitimi i vitit ${year}` : `Humbja e vitit ${year}`,
+        });
+      }
+      const id = await this.insertDraftInTx(tx, ctx, {
+        date: `${year}-12-31`, description: `Mbyllja e vitit ${year}: rezultati kalon te ${LedgerService.RETAINED_EARNINGS}`, source: 'year_close', lines: entryLines,
+      });
+      await this.postInTx(tx, ctx, id);
+      await tx.insert(yearClosings).values({ businessId: ctx.businessId, year, entryId: id, netResult: net.toFixed(2), closedBy: ctx.userId });
+      await this.audit(tx, ctx, 'close', 'year', id, { year, netResult: net.toFixed(2) });
+      return { year, entryId: id, netResult: net.toFixed(2) };
+    });
+  }
+
+  /** Rihap vitin: storno e regjistrimit të mbylljes më 31 dhjetor. */
+  reopenYear(ctx: BusinessContext, year: number) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const [c] = await tx.select().from(yearClosings).where(eq(yearClosings.year, year));
+      if (!c) throw new BadRequestException(`Viti ${year} nuk është i mbyllur`);
+      const [dec] = await tx.select({ status: fiscalPeriods.status }).from(fiscalPeriods)
+        .where(and(eq(fiscalPeriods.year, year), eq(fiscalPeriods.month, 12)));
+      if (dec?.status === 'closed') throw new BadRequestException(`Dhjetori ${year} është i mbyllur; rihape së pari`);
+      const reversalId = await this.insertReversal(tx, ctx, c.entryId, `${year}-12-31`, 'year_close_reversal');
+      await tx.delete(yearClosings).where(eq(yearClosings.year, year));
+      await this.audit(tx, ctx, 'reopen', 'year', c.entryId, { year, reversalId });
+      return { year, reversalId };
     });
   }
 

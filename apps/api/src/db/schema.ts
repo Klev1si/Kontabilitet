@@ -259,6 +259,12 @@ export const invoiceLines = pgTable('invoice_lines', {
   vatRate: numeric('vat_rate', { precision: 5, scale: 2 }).notNull(),
   /** Arsyeja kur norma është 0 (eksport, i liruar, jashtë fushëveprimit) */
   vatExemptionReason: text('vat_exemption_reason'),
+  /**
+   * Kolona e librit të shitjeve në EDI (ATK) për rreshtat me 0% në faturat e shitjes:
+   * 9 e liruar pa të drejtë kreditimi, 10a shërbime jashtë Kosovës, 10b ngarkesë e kundërt vendore,
+   * 10c të tjera të liruara me të drejtë kreditimi, 11 eksport.
+   */
+  ediZeroCode: text('edi_zero_code'),
   /** Llogaria e të hyrave (shitje) ose e shpenzimit/asetit (blerje) */
   accountId: uuid('account_id').notNull().references(() => accounts.id),
   net: numeric('net', { precision: 18, scale: 2 }).notNull(),
@@ -268,6 +274,7 @@ export const invoiceLines = pgTable('invoice_lines', {
   index('invoice_lines_invoice_idx').on(t.invoiceId),
   check('invoice_lines_qty_ck', sql`${t.quantity} > 0 and ${t.unitPrice} >= 0`),
   check('invoice_lines_discount_ck', sql`${t.discountPct} between 0 and 100`),
+  check('invoice_lines_edi_zero_ck', sql`${t.ediZeroCode} is null or (${t.vatRate} = 0 and ${t.ediZeroCode} in ('9', '10a', '10b', '10c', '11'))`),
   check('invoice_lines_rate_ck', sql`${t.vatRate} in (0, 8, 18)`),
   check('invoice_lines_net_ck', sql`${t.net} = round(${t.quantity} * ${t.unitPrice} * (100 - ${t.discountPct}) / 100, 2)`),
   check('invoice_lines_vat_ck', sql`${t.vat} = round(${t.net} * ${t.vatRate} / 100, 2)`),
@@ -402,3 +409,16 @@ export const fiscalEvents = pgTable('fiscal_events', {
   detail: text('detail'),
   at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('fiscal_events_business_idx').on(t.businessId, t.at)]);
+
+/**
+ * Mbyllja e vitit: regjistrimi që kalon të hyrat dhe shpenzimet e vitit te 3200 (Fitimi i mbajtur).
+ * Një mbyllje aktive për vit; rihapja e storno-n dhe e fshin rreshtin (mbetet në auditim).
+ */
+export const yearClosings = pgTable('year_closings', {
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  year: integer('year').notNull(),
+  entryId: uuid('entry_id').notNull().references(() => journalEntries.id),
+  netResult: numeric('net_result', { precision: 18, scale: 2 }).notNull(),
+  closedBy: uuid('closed_by').notNull().references(() => users.id),
+  closedAt: timestamp('closed_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.businessId, t.year] })]);

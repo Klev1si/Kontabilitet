@@ -1,4 +1,5 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
 import { ZodPipe } from '../common/zod.pipe';
@@ -29,5 +30,15 @@ export class ReportsController {
   @RequirePermission('reports.read')
   vatBook(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(BookQuery)) q: z.infer<typeof BookQuery>) {
     return this.reports.vatBook(ctx, q.kind, q.from, q.to);
+  }
+
+  /** Skedari Excel për ngarkim te EDI (Shërbimet → Libri i Shitjes / Libri i Blerjes → Ngarko Librin). */
+  @Get('vat-book/edi.xlsx')
+  @RequirePermission('reports.read')
+  async vatBookXlsx(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(BookQuery)) q: z.infer<typeof BookQuery>, @Res() res: Response) {
+    const f = await this.reports.vatBookXlsx(ctx, q.kind, q.from, q.to);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${f.fileName}"`);
+    res.send(f.data);
   }
 }

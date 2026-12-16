@@ -39,6 +39,8 @@ export const PartnerSchema = z.object({
 });
 export type PartnerInput = z.infer<typeof PartnerSchema>;
 
+export const EDI_ZERO_CODES = ['9', '10a', '10b', '10c', '11'] as const;
+
 export const InvoiceLineSchema = z.object({
   description: z.string().trim().min(1).max(500),
   unit: z.string().trim().min(1).max(20).default('copë'),
@@ -47,6 +49,8 @@ export const InvoiceLineSchema = z.object({
   discountPct: decimal(2, 'Zbritja').refine((v) => Number(v) <= 100, 'Zbritja deri në 100%').default('0'),
   vatRate: z.union([z.string(), z.number()]).transform(String).pipe(z.enum(VAT_RATES, 'Norma e TVSH-së: 18, 8 ose 0')),
   vatExemptionReason: z.string().trim().max(200).optional(),
+  /** Vetëm shitje me 0%: kolona e librit të shitjeve në EDI (parazgjedhja 9, e liruar) */
+  ediZeroCode: z.enum(EDI_ZERO_CODES).optional(),
   accountId: z.uuid(),
 });
 
@@ -365,7 +369,9 @@ export class InvoicesService {
       vat = vat.plus(c.vat);
       return {
         lineNo: n, description: l.description, unit: l.unit, quantity: l.quantity, unitPrice: l.unitPrice, discountPct: l.discountPct,
-        vatRate: l.vatRate, vatExemptionReason: l.vatRate === '0' ? (l.vatExemptionReason ?? null) : null, accountId: l.accountId,
+        vatRate: l.vatRate, vatExemptionReason: l.vatRate === '0' ? (l.vatExemptionReason ?? null) : null,
+        ediZeroCode: kind === 'sale' && l.vatRate === '0' ? (l.ediZeroCode ?? '9') : null,
+        accountId: l.accountId,
         net: c.net.toFixed(2), vat: c.vat.toFixed(2), gross: c.gross.toFixed(2),
       };
     });
@@ -486,7 +492,7 @@ export class InvoicesService {
       .select({
         id: invoiceLines.id, lineNo: invoiceLines.lineNo, description: invoiceLines.description, unit: invoiceLines.unit,
         quantity: invoiceLines.quantity, unitPrice: invoiceLines.unitPrice, discountPct: invoiceLines.discountPct,
-        vatRate: invoiceLines.vatRate, vatExemptionReason: invoiceLines.vatExemptionReason,
+        vatRate: invoiceLines.vatRate, vatExemptionReason: invoiceLines.vatExemptionReason, ediZeroCode: invoiceLines.ediZeroCode,
         accountId: invoiceLines.accountId, accountCode: accounts.code, accountName: accounts.name,
         net: invoiceLines.net, vat: invoiceLines.vat, gross: invoiceLines.gross,
       })

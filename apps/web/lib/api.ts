@@ -113,6 +113,7 @@ export type InvoiceLine = {
   discountPct: string;
   vatRate: string;
   vatExemptionReason: string | null;
+  ediZeroCode: string | null;
   accountId: string;
   accountCode: string;
   accountName: string;

@@ -14,10 +14,20 @@ type Line = {
   discountPct: string;
   vatRate: string;
   vatExemptionReason: string;
+  ediZeroCode: string;
   accountId: string;
 };
 
 const today = () => new Date().toISOString().slice(0, 10);
+
+/** Kolona e librit të shitjeve në EDI për rreshtat me 0%. */
+const EDI_ZERO_OPTIONS: [string, string][] = [
+  ['9', 'E liruar pa të drejtë kreditimi'],
+  ['11', 'Eksport'],
+  ['10a', 'Shërbim jashtë Kosovës'],
+  ['10b', 'Ngarkesë e kundërt vendore'],
+  ['10c', 'E liruar me të drejtë kreditimi'],
+];
 
 export function InvoiceForm({
   businessId, kind, invoice, creditFor, onSaved,
@@ -48,7 +58,7 @@ export function InvoiceForm({
     source?.lines.map((l) => ({
       description: l.description, unit: l.unit, quantity: String(Number(l.quantity)), unitPrice: String(Number(l.unitPrice)),
       discountPct: Number(l.discountPct) ? String(Number(l.discountPct)) : '', vatRate: String(Number(l.vatRate)),
-      vatExemptionReason: l.vatExemptionReason ?? '', accountId: l.accountId,
+      vatExemptionReason: l.vatExemptionReason ?? '', ediZeroCode: l.ediZeroCode ?? '9', accountId: l.accountId,
     })) ?? [],
   );
   const [error, setError] = useState<string>();
@@ -64,7 +74,7 @@ export function InvoiceForm({
   }, [lineAccounts, isSale]);
   const defaultRate = isSale && !vatRegistered ? '0' : '18';
   const emptyLine = (): Line => ({
-    description: '', unit: 'copë', quantity: '1', unitPrice: '', discountPct: '', vatRate: defaultRate, vatExemptionReason: '', accountId: defaultAccount,
+    description: '', unit: 'copë', quantity: '1', unitPrice: '', discountPct: '', vatRate: defaultRate, vatExemptionReason: '', ediZeroCode: '9', accountId: defaultAccount,
   });
 
   useEffect(() => {
@@ -112,6 +122,7 @@ export function InvoiceForm({
           description: l.description, unit: l.unit || 'copë', quantity: l.quantity, unitPrice: l.unitPrice,
           discountPct: l.discountPct || '0', vatRate: l.vatRate, accountId: l.accountId,
           vatExemptionReason: l.vatRate === '0' && l.vatExemptionReason ? l.vatExemptionReason : undefined,
+          ediZeroCode: isSale && l.vatRate === '0' ? l.ediZeroCode : undefined,
         })),
       };
       const saved = invoice
@@ -193,6 +204,12 @@ export function InvoiceForm({
                   {l.vatRate === '0' && isSale && vatRegistered && (
                     <input className="input mt-1 text-xs" placeholder="Arsyeja për TVSH 0% (p.sh. eksport)" value={l.vatExemptionReason}
                       aria-label={`Arsyeja e TVSH 0% rreshti ${i + 1}`} onChange={(e) => setLine(i, { vatExemptionReason: e.target.value })} />
+                  )}
+                  {l.vatRate === '0' && isSale && vatRegistered && (
+                    <select className="input mt-1 text-xs" value={l.ediZeroCode} aria-label={`Kolona në EDI për rreshtin ${i + 1}`}
+                      onChange={(e) => setLine(i, { ediZeroCode: e.target.value })}>
+                      {EDI_ZERO_OPTIONS.map(([v, t]) => <option key={v} value={v}>Libri i shitjes: [{v}] {t}</option>)}
+                    </select>
                   )}
                 </td>
                 <td><input className="input" value={l.unit} aria-label={`Njësia rreshti ${i + 1}`} onChange={(e) => setLine(i, { unit: e.target.value })} /></td>
