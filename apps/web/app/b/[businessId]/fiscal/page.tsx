@@ -65,7 +65,10 @@ export default function FiscalPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold">Fiskalizimi (SEF)</h1>
+        <div className="flex items-center justify-between">
+          <h1 className="text-2xl font-semibold">Fiskalizimi (SEF)</h1>
+          <Link href={`/b/${businessId}/fiscal/report`} className="btn-secondary">Raporti i kontrollit</Link>
+        </div>
         <p className="text-sm text-slate-600">
           Kontabilist lëshon kuponë fiskalë për shitjet te konsumatori final dhe ia dërgon ATK-së. Shitjet te bizneset (blerës me NUI) bëhen me faturë tatimore, pa kupon.
         </p>

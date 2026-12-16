@@ -3,6 +3,7 @@ import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
+import { buildControlReport, REPORT_TIME_ZONE, type ReportCouponRow } from './control-report';
 import { businesses, fiscalCouponPrints, fiscalCoupons, fiscalDevices, fiscalEvents, invoiceLines, invoices, users } from '../db/schema';
 import { buildCoupons, type PaymentMethod } from './atk/coupon';
 import { certificateMatchesKey, createCsr, decryptSecret, encryptSecret, generateDeviceKey, newVerificationNo, signBase64Payload } from './atk/crypto';
@@ -370,6 +371,32 @@ export class FiscalService implements OnModuleInit, OnModuleDestroy {
       const printNo = n + 1;
       await tx.insert(fiscalCouponPrints).values({ businessId: ctx.businessId, couponId, printNo, printedBy: ctx.userId });
       return { printNo, copy: printNo > 1 };
+    });
+  }
+
+  /** Raporti i kontrollit për periudhën (datat sipas orës së Kosovës), nga kuponët e nënshkruar. */
+  controlReport(ctx: BusinessContext, from: string, to: string) {
+    if (from > to) throw new BadRequestException('Data e fillimit është pas datës së mbarimit');
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const [device] = await tx.select({ publicKeyPem: fiscalDevices.publicKeyPem }).from(fiscalDevices).where(eq(fiscalDevices.businessId, ctx.businessId));
+      const day = sql`(${fiscalCoupons.issuedAt} at time zone ${REPORT_TIME_ZONE})::date`;
+      const rows = await tx
+        .select({
+          couponNo: fiscalCoupons.couponNo, type: fiscalCoupons.type, status: fiscalCoupons.status, env: fiscalCoupons.env,
+          issuedAt: fiscalCoupons.issuedAt, details: fiscalCoupons.details, signature: fiscalCoupons.signature,
+        })
+        .from(fiscalCoupons)
+        .where(and(sql`${day} >= ${from}::date`, sql`${day} <= ${to}::date`))
+        .orderBy(asc(fiscalCoupons.couponNo));
+      const last = rows.at(-1)?.couponNo ?? 0;
+      const numbers = last
+        ? await tx.select({ n: fiscalCoupons.couponNo }).from(fiscalCoupons).where(sql`${fiscalCoupons.couponNo} <= ${last}`)
+        : [];
+      const [b] = await tx.select({ name: businesses.name }).from(businesses).where(eq(businesses.id, ctx.businessId));
+      const report = buildControlReport(rows as ReportCouponRow[], {
+        from, to, allNumbers: numbers.map((x) => x.n!).filter((n) => n != null), publicKeyPem: device?.publicKeyPem ?? null,
+      });
+      return { report, businessName: b?.name ?? '' };
     });
   }
 
