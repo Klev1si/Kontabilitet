@@ -8,7 +8,7 @@ const letter = (rate: string, vatRegistered: boolean) => (!vatRegistered ? 'A' :
 const LETTER_LABEL: Record<string, string> = { A: 'A (e liruar)', C: 'C 0%', D: 'D 8%', E: 'E 18%' };
 
 /** Kuponi fiskal për printim (letër 80 mm ose PDF), me kodin QR të nënshkruar. */
-export function FiscalReceipt({ coupon, invoice, business }: { coupon: FiscalCoupon; invoice: Invoice; business: Business | undefined }) {
+export function FiscalReceipt({ coupon, invoice, business, copy = false }: { coupon: FiscalCoupon; invoice: Invoice; business: Business | undefined; copy?: boolean }) {
   const [svg, setSvg] = useState('');
   useEffect(() => {
     QRCode.toString(coupon.qrCode, { type: 'svg', errorCorrectionLevel: 'M', margin: 1 }).then(setSvg, () => setSvg(''));
@@ -34,6 +34,7 @@ export function FiscalReceipt({ coupon, invoice, business }: { coupon: FiscalCou
         {business?.fiscalNumber && <p>Nr. fiskal: {business.fiscalNumber}</p>}
         {business?.vatNumber && <p>Nr. TVSH: {business.vatNumber}</p>}
         <p className="mt-1 font-bold">KUPON FISKAL · {COUPON_TYPE[coupon.type].toUpperCase()}</p>
+        {copy && <p className="my-1 border border-black py-0.5 text-sm font-bold">KOPJE E KUPONIT</p>}
         {coupon.env === 'test' && <p className="font-bold">*** TEST – PA VLERË FISKALE ***</p>}
       </div>
       <p className="mt-1">Nr. kuponit: {coupon.couponNo} · Fatura: {invoice.number}</p>

@@ -505,6 +505,7 @@ export class InvoicesService {
         id: fiscalCoupons.id, couponNo: fiscalCoupons.couponNo, type: fiscalCoupons.type, referenceCouponNo: fiscalCoupons.referenceCouponNo,
         verificationNo: fiscalCoupons.verificationNo, env: fiscalCoupons.env, issuedAt: fiscalCoupons.issuedAt, qrCode: fiscalCoupons.qrCode,
         status: fiscalCoupons.status, transactionNo: fiscalCoupons.transactionNo, reason: fiscalCoupons.reason, lastError: fiscalCoupons.lastError,
+        printCount: sql<number>`(select count(*)::int from fiscal_coupon_prints p where p.coupon_id = "fiscal_coupons"."id")`,
       })
       .from(fiscalCoupons)
       .where(eq(fiscalCoupons.invoiceId, id))

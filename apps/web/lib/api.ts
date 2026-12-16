@@ -161,6 +161,8 @@ export type FiscalCoupon = {
   transactionNo: string | null;
   reason: string | null;
   lastError: string | null;
+  /** Sa herë është printuar; çdo printim pas të parit është kopje */
+  printCount: number;
 };
 export const COUPON_TYPE: Record<FiscalCoupon['type'], string> = { sale: 'Shitje', cancel: 'Anulim', return: 'Kthim' };
 export const COUPON_STATUS: Record<FiscalCoupon['status'], { label: string; cls: string }> = {
@@ -222,3 +224,12 @@ export const FISCAL_STATUS: Record<FiscalStatus, { label: string; cls: string }>
 };
 
 export const qty = (v: string | number) => String(Number(v));
+
+export type AuthEvent = { id: string; kind: 'register' | 'login' | 'login_failed' | 'logout' | 'password_changed'; email: string; ip: string | null; userAgent: string | null; at: string };
+export const AUTH_EVENT: Record<AuthEvent['kind'], string> = {
+  register: 'Regjistrim i llogarisë',
+  login: 'Hyrje',
+  login_failed: 'Hyrje e dështuar',
+  logout: 'Dalje',
+  password_changed: 'Ndryshim i fjalëkalimit',
+};
