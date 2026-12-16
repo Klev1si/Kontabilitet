@@ -138,6 +138,9 @@ export class LedgerService {
       if (entry.source === 'payment') {
         throw new BadRequestException('Ky regjistrim vjen nga një pagesë; anulo pagesën te Pagesat');
       }
+      if (entry.source === 'payroll') {
+        throw new BadRequestException('Ky regjistrim vjen nga pagat; anulo listën e pagave te Pagat');
+      }
       if (entry.source === 'year_close' || entry.source === 'year_close_reversal') {
         throw new BadRequestException('Ky regjistrim vjen nga mbyllja e vitit; rihape vitin te Mbyllja');
       }

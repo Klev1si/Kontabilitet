@@ -3,26 +3,31 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { PERMISSIONS, type Permission } from '../common/permissions';
 import { businessCategories, roles } from './schema';
 
-const read: Permission[] = ['business.read', 'accounts.read', 'journal.read', 'reports.read', 'invoices.read', 'payments.read'];
+const read: Permission[] = ['business.read', 'accounts.read', 'journal.read', 'reports.read', 'invoices.read', 'payments.read', 'inventory.read'];
 
 export const ROLE_DEFINITIONS: { key: string; name: string; permissions: Permission[] }[] = [
   { key: 'chief_accountant', name: 'Kontabilisti kryesor', permissions: [...PERMISSIONS] },
   {
     key: 'accountant',
     name: 'Kontabilisti',
-    permissions: [...read, 'journal.create', 'journal.post', 'partners.manage', 'invoices.create', 'invoices.issue', 'payments.create'],
+    permissions: [...read, 'journal.create', 'journal.post', 'partners.manage', 'invoices.create', 'invoices.issue', 'payments.create',
+      'payroll.read', 'payroll.manage', 'payroll.post', 'inventory.manage'],
   },
-  { key: 'payroll', name: 'Llogaritësi i pagave', permissions: ['business.read'] },
+  {
+    key: 'payroll',
+    name: 'Llogaritësi i pagave',
+    permissions: ['business.read', 'accounts.read', 'payroll.read', 'payroll.manage', 'payroll.post'],
+  },
   {
     key: 'cashier',
     name: 'Arkëtari / shitësi',
     permissions: [
       'business.read', 'accounts.read', 'invoices.read', 'invoices.create', 'invoices.issue', 'partners.manage',
-      'payments.read', 'payments.create',
+      'payments.read', 'payments.create', 'inventory.read',
     ],
   },
-  { key: 'client_owner', name: 'Pronari i biznesit (klient)', permissions: read },
-  { key: 'auditor', name: 'Auditori', permissions: read },
+  { key: 'client_owner', name: 'Pronari i biznesit (klient)', permissions: [...read, 'payroll.read'] },
+  { key: 'auditor', name: 'Auditori', permissions: [...read, 'payroll.read'] },
 ];
 
 export const CATEGORY_DEFINITIONS = [

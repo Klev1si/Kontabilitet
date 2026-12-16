@@ -117,6 +117,10 @@ export type InvoiceLine = {
   accountId: string;
   accountCode: string;
   accountName: string;
+  itemId: string | null;
+  itemCode: string | null;
+  warehouseId: string | null;
+  warehouseName: string | null;
   net: string;
   vat: string;
   gross: string;
@@ -255,6 +259,162 @@ export type ControlReport = {
 
 /** Verifikimi i zinxhirit hash të regjistrit të auditimit */
 export type AuditVerify = { ok: boolean; checked: number; lastSeq: number | null; brokenSeq: number | null; reason: string | null; verifiedAt: string };
+
+/** Shkarkon një skedar nga API-ja (p.sh. Excel) me emrin që jep serveri. */
+export async function download(path: string, fallbackName = 'skedari.xlsx') {
+  const res = await fetch(`/api${path}`, { credentials: 'include' });
+  if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).message ?? 'Shkarkimi dështoi');
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ---------- Pagat ----------
+
+export type EmploymentType = 'primary' | 'secondary';
+export type Employee = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  personalNo: string;
+  position: string | null;
+  startDate: string;
+  endDate: string | null;
+  employmentType: EmploymentType;
+  grossSalary: string;
+  employeePensionRate: string;
+  employerPensionRate: string;
+  iban: string | null;
+  isActive: boolean;
+};
+export type PayrollStatus = 'draft' | 'posted' | 'cancelled';
+export type PayrollRunSummary = {
+  id: string;
+  year: number;
+  month: number;
+  status: PayrollStatus;
+  postingDate: string;
+  gross: string;
+  employeePension: string;
+  employerPension: string;
+  tax: string;
+  net: string;
+  netPaid: boolean;
+  taxesPaid: boolean;
+  employeeCount: number;
+};
+export type PayrollLine = {
+  id: string;
+  employeeId: string;
+  fullName: string;
+  personalNo: string;
+  employmentType: EmploymentType;
+  gross: string;
+  employeePensionRate: string;
+  employerPensionRate: string;
+  employeePension: string;
+  employerPension: string;
+  taxable: string;
+  tax: string;
+  net: string;
+};
+export type TaxBand = { upTo: number | null; rate: number };
+export type WageTaxRules = { from: string; primary: TaxBand[]; secondaryRate: number };
+export type PayrollRun = Omit<PayrollRunSummary, 'netPaid' | 'taxesPaid' | 'employeeCount'> & {
+  monthName: string;
+  notes: string | null;
+  journalEntryId: string | null;
+  netPaidEntryId: string | null;
+  taxesPaidEntryId: string | null;
+  cancelReason: string | null;
+  employerCost: string;
+  dueToAtk: string;
+  rules: WageTaxRules;
+  lines: PayrollLine[];
+};
+export type Payslip = { gross: string; employeePension: string; employerPension: string; taxable: string; tax: string; net: string; employerCost: string; rules: WageTaxRules };
+type BookSum = { gross: string; employeePension: string; employerPension: string; taxable: string; tax: string; net: string };
+export type PayrollBook = {
+  year: number;
+  employees: { employeeId: string; fullName: string; personalNo: string; months: Record<string, string>; sum: BookSum }[];
+  months: (BookSum & { month: number })[];
+  total: BookSum;
+};
+export const MONTHS = ['Janar', 'Shkurt', 'Mars', 'Prill', 'Maj', 'Qershor', 'Korrik', 'Gusht', 'Shtator', 'Tetor', 'Nëntor', 'Dhjetor'];
+
+// ---------- Stoku ----------
+
+export type ItemKind = 'goods' | 'service';
+export type Item = {
+  id: string;
+  code: string;
+  name: string;
+  kind: ItemKind;
+  unit: string;
+  barcode: string | null;
+  salePrice: string | null;
+  vatRate: string;
+  inventoryAccountId: string | null;
+  cogsAccountId: string | null;
+  revenueAccountId: string | null;
+  expenseAccountId: string | null;
+  minQuantity: string | null;
+  isActive: boolean;
+  /** Gjendja aktuale (vetëm mallrat) */
+  quantity?: string | null;
+  value?: string | null;
+};
+export const ITEM_KIND: Record<ItemKind, string> = { goods: 'Mall', service: 'Shërbim' };
+
+export type Warehouse = { id: string; code: string; name: string; isActive: boolean };
+
+export type StockBalances = {
+  date: string | null;
+  warehouseId: string | null;
+  items: {
+    itemId: string; code: string; name: string; unit: string; minQuantity: string | null;
+    quantity: string; value: string; averageCost: string | null; belowMinimum: boolean;
+    warehouses: { warehouseId: string; name: string; quantity: string; value: string }[];
+  }[];
+  totalValue: string;
+  ledger: { accounts: { code: string; name: string; balance: string }[]; balance: string; difference: string } | null;
+};
+
+export type StockCard = {
+  item: Item;
+  from: string | null;
+  to: string | null;
+  opening: { quantity: string; value: string };
+  closing: { quantity: string; value: string };
+  moves: {
+    id: string; date: string; source: string; sourceLabel: string; isReversal: boolean; warehouseName: string;
+    invoiceId: string | null; documentId: string | null; reference: string | null; partnerName: string | null;
+    quantityIn: string | null; quantityOut: string | null; value: string; unitCost: string | null;
+    balanceQuantity: string; balanceValue: string;
+  }[];
+};
+
+export type StockDocumentKind = 'opening' | 'adjustment' | 'transfer';
+export const STOCK_DOCUMENT_KIND: Record<StockDocumentKind, string> = {
+  opening: 'Gjendja fillestare', adjustment: 'Rregullim (inventarizim)', transfer: 'Transferim',
+};
+export type StockDocumentSummary = {
+  id: string; kind: StockDocumentKind; number: string; date: string; status: 'posted' | 'cancelled'; notes: string | null;
+  warehouseId: string; warehouseName: string; toWarehouseName: string | null; lineCount: number; value: string;
+};
+export type StockDocument = Omit<StockDocumentSummary, 'lineCount' | 'value'> & {
+  toWarehouseId: string | null;
+  counterAccount: { code: string; name: string } | null;
+  journalEntryId: string | null;
+  cancelEntryId: string | null;
+  cancelReason: string | null;
+  cancelledAt: string | null;
+  lines: { itemId: string; code: string; name: string; unit: string; quantity: string; value: string; unitCost: string }[];
+};
 
 // ---------- Banka ----------
 

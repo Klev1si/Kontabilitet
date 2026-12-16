@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
-import { api, eur, PAYMENT_METHOD, type Account, type Invoice, type InvoiceKind, type Partner, type PaymentMethod } from '@/lib/api';
+import { api, eur, PAYMENT_METHOD, type Account, type Invoice, type InvoiceKind, type Item, type Partner, type PaymentMethod, type Warehouse } from '@/lib/api';
 import { lineAmounts } from '@/lib/invoice-math';
 import { useBusiness } from '@/components/business-context';
 
@@ -16,6 +16,9 @@ type Line = {
   vatExemptionReason: string;
   ediZeroCode: string;
   accountId: string;
+  /** Artikulli nga katalogu (bosh = rresht i lirë) */
+  itemId: string;
+  warehouseId: string;
 };
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -53,6 +56,8 @@ export function InvoiceForm({
 
   const [partners, setPartners] = useState<Partner[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [items, setItems] = useState<Item[]>([]);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const isCredit = !!creditFor || !!invoice?.isCreditNote;
   const source = invoice ?? creditFor;
   const [partnerId, setPartnerId] = useState(invoice?.partnerId ?? creditFor?.partnerId ?? '');
@@ -70,6 +75,7 @@ export function InvoiceForm({
       description: l.description, unit: l.unit, quantity: String(Number(l.quantity)), unitPrice: String(Number(l.unitPrice)),
       discountPct: Number(l.discountPct) ? String(Number(l.discountPct)) : '', vatRate: String(Number(l.vatRate)),
       vatExemptionReason: l.vatExemptionReason ?? '', ediZeroCode: l.ediZeroCode ?? '9', accountId: l.accountId,
+      itemId: l.itemId ?? '', warehouseId: l.warehouseId ?? '',
     })) ?? [],
   );
   const [error, setError] = useState<string>();
@@ -86,7 +92,34 @@ export function InvoiceForm({
   const defaultRate = isSale && !vatRegistered ? '0' : '18';
   const emptyLine = (): Line => ({
     description: '', unit: 'copë', quantity: '1', unitPrice: '', discountPct: '', vatRate: defaultRate, vatExemptionReason: '', ediZeroCode: '9', accountId: defaultAccount,
+    itemId: '', warehouseId: '',
   });
+  const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const activeWarehouses = warehouses.filter((w) => w.isActive);
+  const canStock = business?.access?.permissions.includes('inventory.read') ?? false;
+
+  useEffect(() => {
+    if (!canStock) return;
+    Promise.all([
+      api<Item[]>(`/businesses/${businessId}/items`),
+      api<Warehouse[]>(`/businesses/${businessId}/warehouses`),
+    ]).then(([i, w]) => { setItems(i); setWarehouses(w); }, (e) => setError(e.message));
+  }, [businessId, canStock]);
+
+  /** Zgjedhja e artikullit plotëson përshkrimin, njësinë, çmimin, TVSH-në, llogarinë dhe magazinën. */
+  function pickItem(i: number, itemId: string) {
+    const it = itemById.get(itemId);
+    if (!it) return setLine(i, { itemId: '', warehouseId: '' });
+    const goods = it.kind === 'goods';
+    const accountId = isSale ? it.revenueAccountId : goods ? it.inventoryAccountId : it.expenseAccountId;
+    setLine(i, {
+      itemId, description: it.name, unit: it.unit,
+      ...(isSale && it.salePrice ? { unitPrice: String(Number(it.salePrice)) } : {}),
+      vatRate: isSale && !vatRegistered ? '0' : String(Number(it.vatRate)),
+      ...(accountId ? { accountId } : {}),
+      warehouseId: goods ? (lines[i].warehouseId || activeWarehouses[0]?.id || '') : '',
+    });
+  }
 
   useEffect(() => {
     Promise.all([
@@ -134,6 +167,7 @@ export function InvoiceForm({
         lines: lines.map((l) => ({
           description: l.description, unit: l.unit || 'copë', quantity: l.quantity, unitPrice: l.unitPrice,
           discountPct: l.discountPct || '0', vatRate: l.vatRate, accountId: l.accountId,
+          itemId: l.itemId || undefined, warehouseId: l.itemId && l.warehouseId ? l.warehouseId : undefined,
           vatExemptionReason: l.vatRate === '0' && l.vatExemptionReason ? l.vatExemptionReason : undefined,
           ediZeroCode: isSale && l.vatRate === '0' ? l.ediZeroCode : undefined,
         })),
@@ -226,9 +260,10 @@ export function InvoiceForm({
       </div>
 
       <div className="card overflow-x-auto p-0">
-        <table className="table min-w-[1050px]">
+        <table className="table min-w-[1200px]">
           <thead>
             <tr>
+              {items.length > 0 && <th className="w-48">Artikulli</th>}
               <th className="min-w-48">Përshkrimi</th><th className="w-20">Njësia</th><th className="num w-20">Sasia</th><th className="num w-24">Çmimi pa TVSH</th>
               <th className="num w-20">Zbritja %</th><th className="w-28">TVSH</th><th className="w-48">Llogaria</th>
               <th className="num w-24">Neto</th><th className="num w-24">Me TVSH</th><th className="w-8" />
@@ -237,6 +272,23 @@ export function InvoiceForm({
           <tbody>
             {lines.map((l, i) => (
               <tr key={i} className="align-top">
+                {items.length > 0 && (
+                  <td>
+                    <select className="input" value={l.itemId} aria-label={`Artikulli rreshti ${i + 1}`} onChange={(e) => pickItem(i, e.target.value)}>
+                      <option value="">— pa artikull —</option>
+                      {items.filter((it) => it.isActive || it.id === l.itemId).map((it) => (
+                        <option key={it.id} value={it.id}>
+                          {it.code} · {it.name}{it.kind === 'goods' && it.quantity != null ? ` (${Number(it.quantity)} ${it.unit})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    {itemById.get(l.itemId)?.kind === 'goods' && activeWarehouses.length > 1 && (
+                      <select className="input mt-1 text-xs" value={l.warehouseId} aria-label={`Magazina rreshti ${i + 1}`} onChange={(e) => setLine(i, { warehouseId: e.target.value })}>
+                        {activeWarehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                      </select>
+                    )}
+                  </td>
+                )}
                 <td>
                   <input className="input" value={l.description} aria-label={`Përshkrimi i rreshtit ${i + 1}`} onChange={(e) => setLine(i, { description: e.target.value })} />
                   {l.vatRate === '0' && isSale && vatRegistered && (
@@ -260,7 +312,10 @@ export function InvoiceForm({
                   </select>
                 </td>
                 <td>
-                  <select className="input" value={l.accountId} aria-label={`Llogaria rreshti ${i + 1}`} onChange={(e) => setLine(i, { accountId: e.target.value })}>
+                  <select className="input" value={l.accountId} aria-label={`Llogaria rreshti ${i + 1}`}
+                    disabled={!isSale && itemById.get(l.itemId)?.kind === 'goods'}
+                    title={!isSale && itemById.get(l.itemId)?.kind === 'goods' ? 'Malli i blerë shkon te llogaria e stokut të artikullit' : undefined}
+                    onChange={(e) => setLine(i, { accountId: e.target.value })}>
                     {lineAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
                   </select>
                 </td>
@@ -306,6 +361,9 @@ export function InvoiceForm({
             : isSale
               ? 'Kur lëshohet, fatura merr numrin rendor dhe postohet në libër: Db 1200 Klientët, Kr të hyrat dhe Kr 2200 TVSH e pagueshme.'
               : 'Kur regjistrohet, fatura postohet në libër: Db shpenzimi/aseti, Db 1400 TVSH e zbritshme dhe Kr 2100 Furnitorët.'}
+          {items.length > 0 && (isSale
+            ? ' Rreshtat me mall e nxjerrin nga magazina me koston mesatare: Db 5100 Kosto e mallit të shitur, Kr 1300 Stoqet.'
+            : ' Rreshtat me mall hyjnë në magazinë dhe postohen te llogaria e stokut të artikullit.')}
           {' '}Pas kësaj nuk ndryshohet, vetëm anulohet.
         </p>
       )}

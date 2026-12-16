@@ -20,6 +20,15 @@ export const PERMISSIONS = [
   'payments.read',
   'payments.create',
   'payments.cancel',
+  /** Stoku: artikujt, magazinat dhe gjendja */
+  'inventory.read',
+  /** Artikujt, magazinat, gjendja fillestare, rregullimet dhe transferimet */
+  'inventory.manage',
+  /** Pagat: punonjësit dhe listat mujore (të dhëna të ndjeshme) */
+  'payroll.read',
+  'payroll.manage',
+  /** Postimi, pagesa dhe anulimi i listës së pagave */
+  'payroll.post',
   /** Pajisja fiskale dhe regjistrimi i saj te ATK-ja */
   'fiscal.manage',
 ] as const;

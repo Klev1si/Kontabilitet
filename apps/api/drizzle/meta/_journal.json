@@ -96,15 +96,43 @@
     {
       "idx": 13,
       "version": "7",
-      "when": 1797463161147,
-      "tag": "0013_bank_statements",
+      "when": 1797463111887,
+      "tag": "0013_payroll",
       "breakpoints": true
     },
     {
       "idx": 14,
       "version": "7",
-      "when": 1797463161826,
-      "tag": "0014_bank_statement_rules",
+      "when": 1797463114875,
+      "tag": "0014_payroll_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797464328026,
+      "tag": "0015_inventory",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797464328573,
+      "tag": "0016_inventory_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797464436618,
+      "tag": "0017_bank_statements",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797464437439,
+      "tag": "0018_bank_statement_rules",
       "breakpoints": true
     }
   ]

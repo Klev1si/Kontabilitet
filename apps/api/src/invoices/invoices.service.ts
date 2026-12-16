@@ -5,9 +5,10 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
-import { accounts, businessCategories, businesses, fiscalCoupons, fiscalDevices, invoiceLines, invoices, partners } from '../db/schema';
+import { accounts, businessCategories, businesses, fiscalCoupons, fiscalDevices, invoiceLines, invoices, items, partners, warehouses } from '../db/schema';
 import { FiscalService, PAYMENT_METHODS } from '../fiscal/fiscal.service';
 import { LedgerService } from '../ledger/ledger.service';
+import { StockService } from '../stock/stock.service';
 
 /** Normat e TVSH-së në Kosovë (Ligji për TVSH): 18% standarde, 8% e reduktuar, 0%. */
 export const VAT_RATES = ['18', '8', '0'] as const;
@@ -51,8 +52,13 @@ export const InvoiceLineSchema = z.object({
   vatExemptionReason: z.string().trim().max(200).optional(),
   /** Vetëm shitje me 0%: kolona e librit të shitjeve në EDI (parazgjedhja 9, e liruar) */
   ediZeroCode: z.enum(EDI_ZERO_CODES).optional(),
-  accountId: z.uuid(),
-});
+  /** Mund të mungojë kur rreshti ka artikull: merret nga artikulli */
+  accountId: z.uuid().optional(),
+  /** Artikulli nga katalogu; malli lëviz stokun kur fatura lëshohet */
+  itemId: z.uuid().optional(),
+  /** Magazina për mallin; parazgjedhje magazina e parë aktive */
+  warehouseId: z.uuid().optional(),
+}).refine((l) => l.accountId || l.itemId, { message: 'Zgjidh llogarinë ose artikullin', path: ['accountId'] });
 
 export const InvoiceSchema = z.object({
   kind: z.enum(['sale', 'purchase']),
@@ -119,6 +125,7 @@ export class InvoicesService {
     private readonly dbs: DbService,
     private readonly ledger: LedgerService,
     private readonly fiscal: FiscalService,
+    private readonly stock: StockService,
   ) {}
 
   // ---------- Partnerët ----------
@@ -274,6 +281,7 @@ export class InvoicesService {
         throw new BadRequestException('Fatura e fiskalizuar nuk anulohet; lësho faturë kreditore');
       }
       const reversalId = await this.ledger.insertReversal(tx, ctx, inv.journalEntryId!, input.date ?? inv.issueDate, 'invoice');
+      await this.stock.reverseInvoiceInTx(tx, ctx, id, input.date ?? inv.issueDate);
       await tx
         .update(invoices)
         // Fatura pa kupon që anulohet nuk fiskalizohet më.
@@ -354,14 +362,56 @@ export class InvoicesService {
     if (kind === 'purchase' && p.kind === 'customer') throw new BadRequestException(`${p.name} është vetëm klient; ndrysho llojin e partnerit`);
     if (kind === 'purchase' && input.issue && !input.number) throw new BadRequestException('Shkruaj numrin e faturës së furnitorit');
 
-    const accIds = [...new Set(input.lines.map((l) => l.accountId))];
+    // Artikujt: llogaria merret nga artikulli kur nuk jepet; blerja e mallit shkon gjithmonë te llogaria e stokut.
+    const itemIds = [...new Set(input.lines.flatMap((l) => (l.itemId ? [l.itemId] : [])))];
+    const its = itemIds.length ? await tx.select().from(items).where(inArray(items.id, itemIds)) : [];
+    const itemById = new Map(its.map((i) => [i.id, i]));
+    const whIds = [...new Set(input.lines.flatMap((l) => (l.warehouseId ? [l.warehouseId] : [])))];
+    const whs = whIds.length ? await tx.select().from(warehouses).where(inArray(warehouses.id, whIds)) : [];
+    const whById = new Map(whs.map((w) => [w.id, w]));
+    let defaultWarehouse: string | undefined;
+    const resolved: { accountId: string; itemId: string | null; warehouseId: string | null }[] = [];
+    for (const [i, l] of input.lines.entries()) {
+      const n = i + 1;
+      if (!l.itemId) {
+        if (l.warehouseId) throw new BadRequestException(`Rreshti ${n}: magazina zgjidhet vetëm për artikujt`);
+        resolved.push({ accountId: l.accountId!, itemId: null, warehouseId: null });
+        continue;
+      }
+      const it = itemById.get(l.itemId);
+      if (!it) throw new BadRequestException(`Rreshti ${n}: artikulli nuk u gjet`);
+      if (!it.isActive) throw new BadRequestException(`Rreshti ${n}: artikulli ${it.code} ${it.name} është joaktiv`);
+      const goods = it.kind === 'goods';
+      let accountId = l.accountId;
+      if (goods && kind === 'purchase') accountId = it.inventoryAccountId!;
+      accountId ??= (kind === 'sale' ? it.revenueAccountId : it.expenseAccountId) ?? undefined;
+      if (!accountId) throw new BadRequestException(`Rreshti ${n}: artikulli ${it.code} nuk ka llogari ${kind === 'sale' ? 'të hyrash' : 'shpenzimi'}; zgjidh llogarinë`);
+      let warehouseId: string | null = null;
+      if (goods) {
+        if (l.warehouseId) {
+          const w = whById.get(l.warehouseId);
+          if (!w) throw new BadRequestException(`Rreshti ${n}: magazina nuk u gjet`);
+          if (!w.isActive) throw new BadRequestException(`Rreshti ${n}: magazina ${w.name} është joaktive`);
+          warehouseId = w.id;
+        } else {
+          defaultWarehouse ??= await this.stock.defaultWarehouse(tx, ctx);
+          warehouseId = defaultWarehouse;
+        }
+      } else if (l.warehouseId) {
+        throw new BadRequestException(`Rreshti ${n}: shërbimi nuk ka magazinë`);
+      }
+      resolved.push({ accountId, itemId: it.id, warehouseId });
+    }
+
+    const accIds = [...new Set(resolved.map((l) => l.accountId))];
     const accs = await tx.select().from(accounts).where(inArray(accounts.id, accIds));
     const accById = new Map(accs.map((a) => [a.id, a]));
 
     let net = new Decimal(0);
     let vat = new Decimal(0);
     const lines = input.lines.map((l, i) => {
-      const a = accById.get(l.accountId);
+      const r = resolved[i];
+      const a = accById.get(r.accountId);
       const n = i + 1;
       if (!a) throw new BadRequestException(`Rreshti ${n}: llogaria nuk u gjet`);
       if (kind === 'sale' && a.type !== 'revenue') throw new BadRequestException(`Rreshti ${n}: zgjidh një llogari të hyrash (4…)`);
@@ -381,7 +431,7 @@ export class InvoicesService {
         lineNo: n, description: l.description, unit: l.unit, quantity: l.quantity, unitPrice: l.unitPrice, discountPct: l.discountPct,
         vatRate: l.vatRate, vatExemptionReason: l.vatRate === '0' ? (l.vatExemptionReason ?? null) : null,
         ediZeroCode: kind === 'sale' && l.vatRate === '0' ? (l.ediZeroCode ?? '9') : null,
-        accountId: l.accountId,
+        accountId: r.accountId, itemId: r.itemId, warehouseId: r.warehouseId,
         net: c.net.toFixed(2), vat: c.vat.toFixed(2), gross: c.gross.toFixed(2),
       };
     });
@@ -431,6 +481,9 @@ export class InvoicesService {
     lines.push({ accountId: isSale ? sys.receivable : sys.payable, ...side(gross, partnerDebit), memo: inv.partnerName });
     for (const [accountId, v] of amounts) if (!v.isZero()) lines.push({ accountId, ...side(v, !partnerDebit) });
     if (deductVat && !vat.isZero()) lines.push({ accountId: isSale ? sys.vatOutput : sys.vatInput, ...side(vat, !partnerDebit), memo: 'TVSH' });
+    // Stoku: lëvizjet e mallit dhe kostoja e mallit të shitur në të njëjtin regjistrim.
+    const stockPostings = await this.stock.applyInvoiceInTx(tx, ctx, inv, deductVat);
+    lines.push(...this.stock.postingLines(stockPostings));
     if (cn && inv.original) {
       const credited = new Decimal(inv.original.credited).plus(gross);
       if (credited.gt(inv.original.grossTotal)) {
@@ -515,10 +568,13 @@ export class InvoicesService {
         quantity: invoiceLines.quantity, unitPrice: invoiceLines.unitPrice, discountPct: invoiceLines.discountPct,
         vatRate: invoiceLines.vatRate, vatExemptionReason: invoiceLines.vatExemptionReason, ediZeroCode: invoiceLines.ediZeroCode,
         accountId: invoiceLines.accountId, accountCode: accounts.code, accountName: accounts.name,
+        itemId: invoiceLines.itemId, itemCode: items.code, warehouseId: invoiceLines.warehouseId, warehouseName: warehouses.name,
         net: invoiceLines.net, vat: invoiceLines.vat, gross: invoiceLines.gross,
       })
       .from(invoiceLines)
       .innerJoin(accounts, eq(accounts.id, invoiceLines.accountId))
+      .leftJoin(items, eq(items.id, invoiceLines.itemId))
+      .leftJoin(warehouses, eq(warehouses.id, invoiceLines.warehouseId))
       .where(eq(invoiceLines.invoiceId, id))
       .orderBy(asc(invoiceLines.lineNo));
     const coupons = await tx

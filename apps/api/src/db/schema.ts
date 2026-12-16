@@ -190,6 +190,117 @@ export const authEvents = pgTable('auth_events', {
   check('auth_events_kind_ck', sql`${t.kind} in ('register', 'login', 'login_failed', 'logout', 'password_changed')`),
 ]);
 
+// ---------- Stoku i mallrave (RLS) ----------
+
+/**
+ * Artikujt: mallrat (me stok) dhe shërbimet (pa stok). Llogaritë e parazgjedhura përdoren te faturat:
+ * blerja e mallit debiton llogarinë e stokut, shitja kredit-on të hyrat dhe kalon koston te kosto e mallit të shitur.
+ */
+export const items = pgTable('items', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  /** goods = mall me stok; service = shërbim pa stok */
+  kind: text('kind').notNull().default('goods'),
+  unit: text('unit').notNull().default('copë'),
+  barcode: text('barcode'),
+  /** Çmimi i shitjes pa TVSH (parazgjedhje te fatura) */
+  salePrice: numeric('sale_price', { precision: 18, scale: 4 }),
+  vatRate: numeric('vat_rate', { precision: 5, scale: 2 }).notNull().default('18'),
+  /** Llogaria e stokut (1300 …), vetëm për mallrat */
+  inventoryAccountId: uuid('inventory_account_id').references(() => accounts.id),
+  /** Kosto e mallit të shitur (5100 …), vetëm për mallrat */
+  cogsAccountId: uuid('cogs_account_id').references(() => accounts.id),
+  /** Llogaria e të hyrave (4100/4200 …) */
+  revenueAccountId: uuid('revenue_account_id').references(() => accounts.id),
+  /** Llogaria e shpenzimit kur blihet shërbimi (5xxx) */
+  expenseAccountId: uuid('expense_account_id').references(() => accounts.id),
+  /** Sasia minimale: raporti e shënon artikullin kur gjendja bie nën të */
+  minQuantity: numeric('min_quantity', { precision: 18, scale: 3 }),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('items_business_code_uq').on(t.businessId, sql`lower(${t.code})`),
+  uniqueIndex('items_business_barcode_uq').on(t.businessId, t.barcode).where(sql`${t.barcode} is not null`),
+  check('items_kind_ck', sql`${t.kind} in ('goods', 'service')`),
+  check('items_rate_ck', sql`${t.vatRate} in (0, 8, 18)`),
+  check('items_goods_accounts_ck', sql`${t.kind} = 'service' or (${t.inventoryAccountId} is not null and ${t.cogsAccountId} is not null)`),
+]);
+
+export const warehouses = pgTable('warehouses', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('warehouses_business_code_uq').on(t.businessId, sql`lower(${t.code})`)]);
+
+/**
+ * Dokumentet e stokut që nuk vijnë nga faturat: gjendja fillestare, rregullimi pas inventarizimit
+ * dhe transferimi mes magazinave. Anulimi bën storno të regjistrimit dhe lëvizje të kundërta.
+ */
+export const stockDocuments = pgTable('stock_documents', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull(),
+  /** p.sh. ST-2026-00001, jepet nga baza */
+  number: text('number'),
+  seqYear: integer('seq_year'),
+  seq: integer('seq'),
+  date: date('date').notNull(),
+  warehouseId: uuid('warehouse_id').notNull().references(() => warehouses.id),
+  /** Vetëm transferimi: magazina ku hyn malli */
+  toWarehouseId: uuid('to_warehouse_id').references(() => warehouses.id),
+  /** Llogaria kundërpartie e regjistrimit (p.sh. 3100 te gjendja fillestare, 5900 te mungesat) */
+  counterAccountId: uuid('counter_account_id').references(() => accounts.id),
+  notes: text('notes'),
+  status: text('status').notNull().default('posted'),
+  journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
+  cancelEntryId: uuid('cancel_entry_id').references(() => journalEntries.id),
+  cancelReason: text('cancel_reason'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+}, (t) => [
+  uniqueIndex('stock_documents_seq_uq').on(t.businessId, t.seqYear, t.seq),
+  index('stock_documents_date_idx').on(t.businessId, t.date),
+  check('stock_documents_kind_ck', sql`${t.kind} in ('opening', 'adjustment', 'transfer')`),
+  check('stock_documents_status_ck', sql`${t.status} in ('posted', 'cancelled')`),
+  check('stock_documents_transfer_ck', sql`(${t.kind} = 'transfer') = (${t.toWarehouseId} is not null) and (${t.toWarehouseId} is null or ${t.toWarehouseId} <> ${t.warehouseId})`),
+  check('stock_documents_counter_ck', sql`(${t.kind} = 'transfer') = (${t.counterAccountId} is null)`),
+]);
+
+/**
+ * Lëvizjet e stokut: vetëm shtohen. Sasia dhe vlera janë me shenjë (+ hyrje, − dalje).
+ * Anulimi i dokumentit shton lëvizje të kundërta (reversal_of). Kostoja: mesatarja e ponderuar në datën e lëvizjes.
+ */
+export const stockMoves = pgTable('stock_moves', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  date: date('date').notNull(),
+  itemId: uuid('item_id').notNull().references(() => items.id),
+  warehouseId: uuid('warehouse_id').notNull().references(() => warehouses.id),
+  quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+  value: numeric('value', { precision: 18, scale: 2 }).notNull(),
+  /** purchase, purchase_return, sale, sale_return, opening, adjustment, transfer */
+  source: text('source').notNull(),
+  invoiceId: uuid('invoice_id').references(() => invoices.id),
+  invoiceLineId: uuid('invoice_line_id').references(() => invoiceLines.id),
+  documentId: uuid('document_id').references(() => stockDocuments.id),
+  reversalOf: uuid('reversal_of'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  index('stock_moves_item_idx').on(t.businessId, t.itemId, t.warehouseId, t.date),
+  index('stock_moves_invoice_idx').on(t.invoiceId),
+  index('stock_moves_document_idx').on(t.documentId),
+  check('stock_moves_qty_ck', sql`${t.quantity} <> 0`),
+  check('stock_moves_source_ck', sql`${t.source} in ('purchase', 'purchase_return', 'sale', 'sale_return', 'opening', 'adjustment', 'transfer')`),
+  check('stock_moves_origin_ck', sql`(${t.invoiceId} is null) <> (${t.documentId} is null)`),
+]);
+
 // ---------- Faturat dhe partnerët (RLS) ----------
 
 export const partnerKind = pgEnum('partner_kind', ['customer', 'supplier', 'both']);
@@ -301,11 +412,17 @@ export const invoiceLines = pgTable('invoice_lines', {
   ediZeroCode: text('edi_zero_code'),
   /** Llogaria e të hyrave (shitje) ose e shpenzimit/asetit (blerje) */
   accountId: uuid('account_id').notNull().references(() => accounts.id),
+  /** Artikulli nga katalogu (opsional). Malli lëviz stokun kur fatura lëshohet. */
+  itemId: uuid('item_id').references(() => items.id),
+  /** Magazina nga del/hyn malli (vetëm për artikujt mall) */
+  warehouseId: uuid('warehouse_id').references(() => warehouses.id),
   net: numeric('net', { precision: 18, scale: 2 }).notNull(),
   vat: numeric('vat', { precision: 18, scale: 2 }).notNull(),
   gross: numeric('gross', { precision: 18, scale: 2 }).notNull(),
 }, (t) => [
   index('invoice_lines_invoice_idx').on(t.invoiceId),
+  index('invoice_lines_item_idx').on(t.itemId),
+  check('invoice_lines_warehouse_ck', sql`${t.warehouseId} is null or ${t.itemId} is not null`),
   check('invoice_lines_qty_ck', sql`${t.quantity} > 0 and ${t.unitPrice} >= 0`),
   check('invoice_lines_discount_ck', sql`${t.discountPct} between 0 and 100`),
   check('invoice_lines_edi_zero_ck', sql`${t.ediZeroCode} is null or (${t.vatRate} = 0 and ${t.ediZeroCode} in ('9', '10a', '10b', '10c', '11'))`),
@@ -470,6 +587,90 @@ export const yearClosings = pgTable('year_closings', {
   closedBy: uuid('closed_by').notNull().references(() => users.id),
   closedAt: timestamp('closed_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.businessId, t.year] })]);
+
+// ---------- Pagat (RLS) ----------
+
+/** primary = punëdhënësi kryesor (tatim progresiv); secondary = punëdhënës dytësor (10% fikse) */
+export const employmentType = pgEnum('employment_type', ['primary', 'secondary']);
+export const payrollStatus = pgEnum('payroll_status', ['draft', 'posted', 'cancelled']);
+
+export const employees = pgTable('employees', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  firstName: text('first_name').notNull(),
+  lastName: text('last_name').notNull(),
+  /** Numri personal (10 shifra) siç kërkohet në deklaratën mujore WM/CM */
+  personalNo: text('personal_no').notNull(),
+  position: text('position'),
+  startDate: date('start_date').notNull(),
+  endDate: date('end_date'),
+  employmentType: employmentType('employment_type').notNull().default('primary'),
+  /** Paga bruto mujore e kontratës */
+  grossSalary: numeric('gross_salary', { precision: 18, scale: 2 }).notNull(),
+  /** Kontributi pensional (Trusti), % e pagës bruto: minimumi 5, me vullnet deri në 15 */
+  employeePensionRate: numeric('employee_pension_rate', { precision: 5, scale: 2 }).notNull().default('5'),
+  employerPensionRate: numeric('employer_pension_rate', { precision: 5, scale: 2 }).notNull().default('5'),
+  iban: text('iban'),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('employees_personal_no_uq').on(t.businessId, t.personalNo),
+  check('employees_gross_ck', sql`${t.grossSalary} >= 0`),
+  check('employees_pension_ck', sql`${t.employeePensionRate} between 5 and 15 and ${t.employerPensionRate} between 5 and 15`),
+]);
+
+/** Lista mujore e pagave. Postimi krijon regjistrimin kontabël; pagesat e neto-s dhe të ATK-së regjistrohen veç. */
+export const payrollRuns = pgTable('payroll_runs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  year: integer('year').notNull(),
+  month: integer('month').notNull(),
+  status: payrollStatus('status').notNull().default('draft'),
+  /** Data e regjistrimit kontabël (zakonisht dita e fundit e muajit) */
+  postingDate: date('posting_date').notNull(),
+  gross: numeric('gross', { precision: 18, scale: 2 }).notNull().default('0'),
+  employeePension: numeric('employee_pension', { precision: 18, scale: 2 }).notNull().default('0'),
+  employerPension: numeric('employer_pension', { precision: 18, scale: 2 }).notNull().default('0'),
+  tax: numeric('tax', { precision: 18, scale: 2 }).notNull().default('0'),
+  net: numeric('net', { precision: 18, scale: 2 }).notNull().default('0'),
+  notes: text('notes'),
+  journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
+  /** Pagesa e pagave neto te punonjësit */
+  netPaidEntryId: uuid('net_paid_entry_id').references(() => journalEntries.id),
+  /** Pagesa e tatimit dhe kontributeve te ATK-ja (deklarata WM/CM) */
+  taxesPaidEntryId: uuid('taxes_paid_entry_id').references(() => journalEntries.id),
+  cancelReason: text('cancel_reason'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+  postedAt: timestamp('posted_at', { withTimezone: true }),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+}, (t) => [
+  uniqueIndex('payroll_runs_month_uq').on(t.businessId, t.year, t.month).where(sql`${t.status} <> 'cancelled'`),
+  check('payroll_runs_month_ck', sql`${t.month} between 1 and 12`),
+  check('payroll_runs_net_ck', sql`${t.net} = ${t.gross} - ${t.employeePension} - ${t.tax}`),
+]);
+
+export const payrollLines = pgTable('payroll_lines', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  runId: uuid('run_id').notNull().references(() => payrollRuns.id, { onDelete: 'cascade' }),
+  employeeId: uuid('employee_id').notNull().references(() => employees.id),
+  /** Kopje e të dhënave të punonjësit në momentin e llogaritjes */
+  fullName: text('full_name').notNull(),
+  personalNo: text('personal_no').notNull(),
+  employmentType: employmentType('employment_type').notNull(),
+  gross: numeric('gross', { precision: 18, scale: 2 }).notNull(),
+  employeePensionRate: numeric('employee_pension_rate', { precision: 5, scale: 2 }).notNull(),
+  employerPensionRate: numeric('employer_pension_rate', { precision: 5, scale: 2 }).notNull(),
+  employeePension: numeric('employee_pension', { precision: 18, scale: 2 }).notNull(),
+  employerPension: numeric('employer_pension', { precision: 18, scale: 2 }).notNull(),
+  taxable: numeric('taxable', { precision: 18, scale: 2 }).notNull(),
+  tax: numeric('tax', { precision: 18, scale: 2 }).notNull(),
+  net: numeric('net', { precision: 18, scale: 2 }).notNull(),
+}, (t) => [
+  uniqueIndex('payroll_lines_employee_uq').on(t.runId, t.employeeId),
+  check('payroll_lines_amounts_ck', sql`${t.gross} >= 0 and ${t.taxable} = ${t.gross} - ${t.employeePension} and ${t.net} = ${t.taxable} - ${t.tax}`),
+]);
 
 // ---------- Banka: ekstraktet bankare dhe barazimi (RLS) ----------
 
