@@ -1,4 +1,4 @@
-# Kontabilist
+# KM Kontabiliteti
 
 Aplikacion kontabiliteti multi-tenant për zyrat e kontabilitetit dhe bizneset në Kosovë.
 Një zyrë menaxhon shumë biznese; çdo biznes ka planin kontabël, regjistrimet dhe raportet e veta,
@@ -24,7 +24,7 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Librat e shitjes dhe të blerjes: një rresht për çdo faturë (baza dhe TVSH 18%/8%/0%), kreditoret me minus, eksport CSV dhe printim
 - Pasqyra e të ardhurave (fitimi/humbja) dhe bilanci (asetet = detyrimet + kapitali, me fitimin e vitit të ndarë)
 - Mbyllja e muajit në web: gjendja e 12 muajve, draftet që bllokojnë, paralajmërime për faturat draft dhe pa fiskalizuar, rihapja (leja `period.reopen`)
-- SEF i vetë Kontabilist-it drejt ATK-së: kuponë fiskalë me QR (shitje, anulim, kthim), pajisja fiskale, punë pa lidhje
+- SEF i vetë KM Kontabiliteti drejt ATK-së: kuponë fiskalë me QR (shitje, anulim, kthim), pajisja fiskale, punë pa lidhje
 
 Rregullat kryesore zbatohen edhe nga baza, jo vetëm nga kodi:
 debi = kredi, regjistrimi i postuar nuk ndryshohet, periudha e mbyllur nuk pranon postime,
@@ -44,9 +44,9 @@ dhe TVSH-në, dhe fatura e fiskalizuar nuk anulohet.
 
 Biznesi pa TVSH shet vetëm me 0% dhe TVSH-në e blerjeve e shton te kostoja.
 
-### Fiskalizimi (SEF i Kontabilist-it)
+### Fiskalizimi (SEF i KM Kontabiliteti)
 
-Kontabilist përgatitet të certifikohet nga ATK si Softuer Elektronik Fiskal (SEF), sipas UA (MF) 01/2026
+KM Kontabiliteti përgatitet të certifikohet nga ATK si Softuer Elektronik Fiskal (SEF), sipas UA (MF) 01/2026
 dhe dokumentacionit zyrtar të API-së (https://github.com/fiskalizimi). Kodi është në `apps/api/src/fiscal/`.
 
 - Kuponi fiskal kërkohet për shitjet te konsumatori final (blerësi pa NUI) në kategoritë me detyrim fiskalizimi.

@@ -1,7 +1,7 @@
 /**
  * Transporti drejt sistemit të fiskalizimit të ATK-së.
  *
- * Kontabilist synon të certifikohet vetë si SEF. Kuponi ndërtohet, nënshkruhet dhe ruhet në bazë
+ * KM Kontabiliteti synon të certifikohet vetë si SEF. Kuponi ndërtohet, nënshkruhet dhe ruhet në bazë
  * nga `FiscalService` (src/fiscal/fiscal.service.ts) para se të dërgohet; këtu është vetëm dërgimi:
  * - `atk`: HTTP drejt ATK-së (mjedisi i testit ose i prodhimit sipas pajisjes);
  * - `mock`: simulues lokal për zhvillim dhe teste (nuk thërret askënd);

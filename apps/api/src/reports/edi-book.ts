@@ -231,7 +231,7 @@ export function buildEdiBook(kind: EdiKind, lines: SourceLine[]) {
 export async function ediXlsx(kind: EdiKind, to: string, rows: EdiRow[]): Promise<Buffer> {
   const cols = columnsFor(kind);
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Kontabilist';
+  wb.creator = 'KM Kontabiliteti';
   const ws = wb.addWorksheet(kind === 'sale' ? 'Libri i Shitjes' : 'Libri i Blerjes');
   const party = kind === 'sale' ? 'blerësit' : 'shitësit';
   const head = [

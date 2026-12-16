@@ -6,6 +6,6 @@ async function bootstrap() {
   const app = await createApp();
   const port = Number(process.env.PORT ?? 4000);
   await app.listen(port);
-  console.log(`API Kontabilist në http://localhost:${port}`);
+  console.log(`API KM Kontabiliteti në http://localhost:${port}`);
 }
 void bootstrap();

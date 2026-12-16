@@ -357,7 +357,7 @@ export const paymentAllocations = pgTable('payment_allocations', {
   check('payment_allocations_amount_ck', sql`${t.amount} > 0`),
 ]);
 
-// ---------- Fiskalizimi (SEF i Kontabilist-it drejt ATK-së, RLS) ----------
+// ---------- Fiskalizimi (SEF i KM Kontabiliteti drejt ATK-së, RLS) ----------
 
 /**
  * Pajisja fiskale (POS/SEF) e biznesit: identifikimi te ATK-ja dhe çelësi i vet ECDSA P-256.
