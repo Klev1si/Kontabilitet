@@ -178,7 +178,10 @@ export class FiscalService implements OnModuleInit, OnModuleDestroy {
       .where(eq(fiscalCoupons.businessId, inv.businessId));
     const couponNo = Number(next);
     const verificationNo = newVerificationNo();
-    const issuedAt = new Date();
+    // Kuponi nga blloku letër merr kohën e shitjes së vërtetë (UA 01/2026 neni 45).
+    const paper = kind === 'sale' && inv.paperCouponNo && inv.paperSoldAt ? inv : null;
+    const issuedAt = paper ? paper.paperSoldAt! : new Date();
+    if (paper) reason = `Nga blloku letër, kuponi nr. ${paper.paperCouponNo}`;
     const { pos, citizen } = buildCoupons(
       {
         lines: lines.map((l) => ({ ...l, vatRate: String(Number(l.vatRate)) })),
