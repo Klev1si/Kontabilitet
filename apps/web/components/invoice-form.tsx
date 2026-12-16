@@ -2,13 +2,14 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
-import { api, eur, PAYMENT_METHOD, type Account, type Invoice, type InvoiceKind, type Partner, type PaymentMethod } from '@/lib/api';
+import { api, eur, PAYMENT_METHOD, type Account, type Invoice, type InvoiceKind, type Partner, type PaymentMethod, type AtkCatalog } from '@/lib/api';
 import { lineAmounts } from '@/lib/invoice-math';
 import { useBusiness } from '@/components/business-context';
 
 type Line = {
   description: string;
   unit: string;
+  itemCategory: string;
   quantity: string;
   unitPrice: string;
   discountPct: string;
@@ -56,13 +57,18 @@ export function InvoiceForm({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(invoice?.paymentMethod ?? 'other');
   const [lines, setLines] = useState<Line[]>(
     source?.lines.map((l) => ({
-      description: l.description, unit: l.unit, quantity: String(Number(l.quantity)), unitPrice: String(Number(l.unitPrice)),
+      description: l.description, unit: l.unit, itemCategory: l.itemCategory ?? 'TT', quantity: String(Number(l.quantity)), unitPrice: String(Number(l.unitPrice)),
       discountPct: Number(l.discountPct) ? String(Number(l.discountPct)) : '', vatRate: String(Number(l.vatRate)),
       vatExemptionReason: l.vatExemptionReason ?? '', ediZeroCode: l.ediZeroCode ?? '9', accountId: l.accountId,
     })) ?? [],
   );
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [catalog, setCatalog] = useState<AtkCatalog>();
+
+  useEffect(() => {
+    if (isSale) api<AtkCatalog>(`/businesses/${businessId}/fiscal/catalog`).then(setCatalog, () => undefined);
+  }, [businessId, isSale]);
 
   const lineAccounts = useMemo(
     () => accounts.filter((a) => a.isPostable && a.isActive && (isSale ? a.type === 'revenue' : a.type === 'expense' || a.type === 'asset')),
@@ -74,7 +80,7 @@ export function InvoiceForm({
   }, [lineAccounts, isSale]);
   const defaultRate = isSale && !vatRegistered ? '0' : '18';
   const emptyLine = (): Line => ({
-    description: '', unit: 'copë', quantity: '1', unitPrice: '', discountPct: '', vatRate: defaultRate, vatExemptionReason: '', ediZeroCode: '9', accountId: defaultAccount,
+    description: '', unit: 'copë', itemCategory: catalog?.categories[0]?.code ?? 'TT', quantity: '1', unitPrice: '', discountPct: '', vatRate: defaultRate, vatExemptionReason: '', ediZeroCode: '9', accountId: defaultAccount,
   });
 
   useEffect(() => {
@@ -119,7 +125,7 @@ export function InvoiceForm({
         partnerId, issueDate, dueDate: dueDate || undefined, notes: notes || undefined, paymentMethod, issue,
         number: !isSale && number ? number : undefined,
         lines: lines.map((l) => ({
-          description: l.description, unit: l.unit || 'copë', quantity: l.quantity, unitPrice: l.unitPrice,
+          description: l.description, unit: l.unit || 'copë', ...(isSale ? { itemCategory: l.itemCategory } : {}), quantity: l.quantity, unitPrice: l.unitPrice,
           discountPct: l.discountPct || '0', vatRate: l.vatRate, accountId: l.accountId,
           vatExemptionReason: l.vatRate === '0' && l.vatExemptionReason ? l.vatExemptionReason : undefined,
           ediZeroCode: isSale && l.vatRate === '0' ? l.ediZeroCode : undefined,
@@ -212,7 +218,23 @@ export function InvoiceForm({
                     </select>
                   )}
                 </td>
-                <td><input className="input" value={l.unit} aria-label={`Njësia rreshti ${i + 1}`} onChange={(e) => setLine(i, { unit: e.target.value })} /></td>
+                <td>
+                  {isSale && catalog ? (
+                    <>
+                      <select className="input" value={l.unit} aria-label={`Njësia rreshti ${i + 1}`} onChange={(e) => setLine(i, { unit: e.target.value })}>
+                        {!catalog.units.some((u) => u.code === l.unit) && <option value={l.unit}>{l.unit} (jo në listën e ATK-së)</option>}
+                        {catalog.units.map((u) => <option key={u.code} value={u.code}>{u.name}</option>)}
+                      </select>
+                      {catalog.categories.length > 1 && (
+                        <select className="input mt-1 text-xs" value={l.itemCategory} aria-label={`Kategoria rreshti ${i + 1}`} onChange={(e) => setLine(i, { itemCategory: e.target.value })}>
+                          {catalog.categories.map((c) => <option key={c.code} value={c.code}>{c.code} · {c.name}</option>)}
+                        </select>
+                      )}
+                    </>
+                  ) : (
+                    <input className="input" value={l.unit} aria-label={`Njësia rreshti ${i + 1}`} onChange={(e) => setLine(i, { unit: e.target.value })} />
+                  )}
+                </td>
                 <td><input className="input num" inputMode="decimal" value={l.quantity} aria-label={`Sasia rreshti ${i + 1}`} onChange={(e) => setLine(i, { quantity: e.target.value })} /></td>
                 <td><input className="input num" inputMode="decimal" value={l.unitPrice} aria-label={`Çmimi rreshti ${i + 1}`} onChange={(e) => setLine(i, { unitPrice: e.target.value })} /></td>
                 <td><input className="input num" inputMode="decimal" value={l.discountPct} aria-label={`Zbritja rreshti ${i + 1}`} onChange={(e) => setLine(i, { discountPct: e.target.value })} /></td>

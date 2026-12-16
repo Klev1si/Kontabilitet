@@ -12,6 +12,8 @@ import { CouponType, PaymentType, type CitizenCoupon, type CouponItem, type PosC
 export type CouponLine = {
   description: string;
   unit: string;
+  /** Kategoria sipas listës së ATK-së; mungon → kategoria e pajisjes */
+  itemCategory?: string | null;
   quantity: string;
   /** Çmimi pa TVSH për njësi */
   unitPrice: string;
@@ -96,7 +98,7 @@ export function buildCoupons(src: CouponSource, device: CouponDevice, meta: Coup
       Quantity: Number(l.quantity),
       Total: tenThousandths(l.gross),
       TaxRate: letter,
-      Type: device.itemType,
+      Type: l.itemCategory || device.itemType,
     };
   });
   const taxGroups: TaxGroup[] = [...groups.entries()]

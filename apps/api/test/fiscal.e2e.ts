@@ -23,8 +23,8 @@ describe('SEF: kuponët fiskalë drejt ATK-së', () => {
   const base = () => `/businesses/${biz}`;
   const sale = (partnerId: string, description = 'Mall', extra: Record<string, unknown> = {}) =>
     http.post(`${base()}/invoices`).send({
-      kind: 'sale', partnerId, issueDate: '2026-12-01', issue: true, paymentMethod: 'card', ...extra,
-      lines: [{ description, quantity: '2', unitPrice: '10', vatRate: '18', accountId: acc['4100'] }],
+      kind: 'sale', partnerId, issueDate: '2026-12-01', issue: true, paymentMethod: 'card',
+      lines: [{ description, quantity: '2', unitPrice: '10', vatRate: '18', accountId: acc['4100'] }], ...extra,
     });
 
   beforeAll(async () => {
@@ -192,5 +192,22 @@ describe('SEF: kuponët fiskalë drejt ATK-së', () => {
     expect((await http.post(`${base()}/fiscal/coupons/${id}/prints`)).body).toEqual({ printNo: 2, copy: true });
     const inv = await http.get(`${base()}/invoices/${r.body.id}`);
     expect(inv.body.coupons[0].printCount).toBe(2);
+  });
+  it('njësia dhe kategoria vijnë nga lista e ATK-së dhe kalojnë te kuponi', async () => {
+    const cat = await http.get(`${base()}/fiscal/catalog`);
+    expect(cat.body.units.map((u: { code: string }) => u.code)).toContain('kg');
+    expect(cat.body.categories.map((c: { code: string }) => c.code)).toContain('TT');
+    const bad = await sale(consumer, 'Mall', { lines: [{ description: 'Mall', unit: 'thes', quantity: '1', unitPrice: '1', vatRate: '18', accountId: acc['4100'] }] });
+    expect(bad.status).toBe(400);
+    const badCat = await sale(consumer, 'Mall', { lines: [{ description: 'Mall', itemCategory: 'ZZ', quantity: '1', unitPrice: '1', vatRate: '18', accountId: acc['4100'] }] });
+    expect(badCat.status).toBe(400);
+    const r = await sale(consumer, 'Domate', { lines: [{ description: 'Domate', unit: 'kg', itemCategory: 'TT', quantity: '1.5', unitPrice: '1', vatRate: '8', accountId: acc['4100'] }] });
+    expect(r.body.lines[0]).toMatchObject({ unit: 'kg', itemCategory: 'TT' });
+    const db = new Client({ connectionString: 'postgres://kontabilist:kontabilist@localhost:5432/kontabilist_test' });
+    await db.connect();
+    const { rows } = await db.query('select details from fiscal_coupons where invoice_id = $1', [r.body.id]);
+    await db.end();
+    const c = decodePosCoupon(Buffer.from(rows[0].details, 'base64'));
+    expect(c.Items[0]).toMatchObject({ Name: 'Domate', Unit: 'kg', Type: 'TT', Quantity: 1.5 });
   });
 });

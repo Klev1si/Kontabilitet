@@ -270,6 +270,8 @@ export const invoiceLines = pgTable('invoice_lines', {
   lineNo: integer('line_no').notNull(),
   description: text('description').notNull(),
   unit: text('unit').notNull().default('copë'),
+  /** Kategoria e mallit/shërbimit sipas listës së ATK-së (fusha Type te kuponi fiskal) */
+  itemCategory: text('item_category').notNull().default('TT'),
   quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
   unitPrice: numeric('unit_price', { precision: 18, scale: 4 }).notNull(),
   discountPct: numeric('discount_pct', { precision: 5, scale: 2 }).notNull().default('0'),

@@ -1,0 +1,1 @@
+ALTER TABLE "invoice_lines" ADD COLUMN "item_category" text DEFAULT 'TT' NOT NULL;
