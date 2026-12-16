@@ -92,6 +92,20 @@
       "when": 1797460600909,
       "tag": "0012_paper_block_coupons",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797463161147,
+      "tag": "0013_bank_statements",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797463161826,
+      "tag": "0014_bank_statement_rules",
+      "breakpoints": true
     }
   ]
 }

@@ -255,3 +255,86 @@ export type ControlReport = {
 
 /** Verifikimi i zinxhirit hash të regjistrit të auditimit */
 export type AuditVerify = { ok: boolean; checked: number; lastSeq: number | null; brokenSeq: number | null; reason: string | null; verifiedAt: string };
+
+// ---------- Banka ----------
+
+export type BankField = 'date' | 'valueDate' | 'description' | 'counterparty' | 'counterpartyAccount' | 'reference' | 'debit' | 'credit' | 'amount' | 'direction' | 'balance';
+export type BankMapping = {
+  headerRow: number;
+  columns: Partial<Record<Exclude<BankField, 'description'>, number>> & { description?: number[] };
+  dateOrder: 'dmy' | 'mdy' | 'ymd';
+  decimal: ',' | '.';
+};
+export type BankParsedLine = {
+  date: string;
+  valueDate?: string;
+  description: string;
+  counterparty?: string;
+  counterpartyAccount?: string;
+  reference?: string;
+  amount: string;
+  balance?: string;
+  sourceRow: number;
+};
+export type BankPreview = {
+  format: 'csv' | 'xlsx' | 'mt940';
+  headers: string[];
+  sample: string[][];
+  mapping?: BankMapping;
+  lines: BankParsedLine[];
+  skipped: { row: number; reason: string }[];
+  openingBalance?: string;
+  closingBalance?: string;
+  warnings: string[];
+  duplicates: number;
+  alreadyImported?: string;
+};
+export type BankSuggestion =
+  | { type: 'payment'; score: number; reason: string; paymentId: string; partnerName: string; date: string }
+  | { type: 'new_payment'; score: number; reason: string; partnerId: string; partnerName: string; allocations: { invoiceId: string; number: string | null; amount: string }[]; advance: string }
+  | { type: 'entry'; score: number; reason: string; accountId: string; accountCode: string; accountName: string };
+export type BankLine = {
+  id: string;
+  lineNo: number;
+  date: string;
+  valueDate: string | null;
+  description: string;
+  counterparty: string | null;
+  counterpartyAccount: string | null;
+  reference: string | null;
+  amount: string;
+  balance: string | null;
+  status: 'open' | 'reconciled' | 'ignored';
+  paymentId: string | null;
+  createdPayment: boolean;
+  journalEntryId: string | null;
+  ignoreReason: string | null;
+  payment?: { id: string; partnerName: string; kind: PaymentKind; date: string };
+  suggestions: BankSuggestion[];
+};
+export type BankStatementSummary = {
+  id: string;
+  fileName: string;
+  format: string;
+  dateFrom: string;
+  dateTo: string;
+  openingBalance: string | null;
+  closingBalance: string | null;
+  lineCount: number;
+  skippedDuplicates: number;
+  createdAt: string;
+  moneyAccountId: string;
+  moneyAccountCode: string;
+  moneyAccountName: string;
+  open: number;
+  reconciled: number;
+  ignored: number;
+};
+export type BankStatement = Omit<BankStatementSummary, 'open' | 'reconciled' | 'ignored'> & {
+  ledgerBalance: string;
+  difference: string | null;
+  lines: BankLine[];
+  autoCount: number;
+};
+/** Pikët nga të cilat sugjerimi konfirmohet me "Konfirmo të sigurtat" (si në API) */
+export const BANK_AUTO_SCORE = 80;

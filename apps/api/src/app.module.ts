@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { BankController } from './bank/bank.controller';
+import { BankService } from './bank/bank.service';
 import { AuthModule } from './auth/auth.module';
 import { BusinessGuard } from './businesses/business-access';
 import { BusinessesController } from './businesses/businesses.controller';
@@ -17,13 +19,14 @@ import { ReportsService } from './reports/reports.service';
 
 @Module({
   imports: [DbModule, AuthModule],
-  controllers: [BusinessesController, LedgerController, InvoicesController, PaymentsController, ReportsController, FiscalController],
+  controllers: [BusinessesController, LedgerController, InvoicesController, PaymentsController, ReportsController, FiscalController, BankController],
   providers: [
     LedgerService,
     InvoicesService,
     FiscalService,
     PaymentsService,
     ReportsService,
+    BankService,
     BusinessGuard,
     { provide: FISCAL_PROVIDER, useFactory: () => fiscalProviderFromEnv() },
   ],

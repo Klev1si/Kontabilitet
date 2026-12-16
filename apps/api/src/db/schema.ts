@@ -470,3 +470,74 @@ export const yearClosings = pgTable('year_closings', {
   closedBy: uuid('closed_by').notNull().references(() => users.id),
   closedAt: timestamp('closed_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.businessId, t.year] })]);
+
+// ---------- Banka: ekstraktet bankare dhe barazimi (RLS) ----------
+
+export const bankLineStatus = pgEnum('bank_line_status', ['open', 'reconciled', 'ignored']);
+
+/** Një skedar ekstrakti i ngarkuar për një llogari bankare (11xx). I njëjti skedar nuk ngarkohet dy herë. */
+export const bankStatements = pgTable('bank_statements', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  moneyAccountId: uuid('money_account_id').notNull().references(() => accounts.id),
+  fileName: text('file_name').notNull(),
+  fileSha256: text('file_sha256').notNull(),
+  /** csv | xlsx | mt940 */
+  format: text('format').notNull(),
+  dateFrom: date('date_from').notNull(),
+  dateTo: date('date_to').notNull(),
+  /** Nga kolona e bilancit ose nga :60F:/:62F: i MT940, nëse ekzistojnë */
+  openingBalance: numeric('opening_balance', { precision: 18, scale: 2 }),
+  closingBalance: numeric('closing_balance', { precision: 18, scale: 2 }),
+  lineCount: integer('line_count').notNull(),
+  skippedDuplicates: integer('skipped_duplicates').notNull().default(0),
+  importedBy: uuid('imported_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('bank_statements_file_uq').on(t.businessId, t.moneyAccountId, t.fileSha256),
+  index('bank_statements_business_idx').on(t.businessId, t.dateTo),
+]);
+
+/**
+ * Rreshti i ekstraktit. Shuma me shenjë: + hyrje në bankë, − dalje.
+ * Barazohet me një pagesë (ekzistuese ose të krijuar nga rreshti) ose me një regjistrim kontabël (p.sh. provizioni).
+ */
+export const bankStatementLines = pgTable('bank_statement_lines', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  statementId: uuid('statement_id').notNull().references(() => bankStatements.id, { onDelete: 'cascade' }),
+  moneyAccountId: uuid('money_account_id').notNull().references(() => accounts.id),
+  lineNo: integer('line_no').notNull(),
+  date: date('date').notNull(),
+  valueDate: date('value_date'),
+  description: text('description').notNull().default(''),
+  counterparty: text('counterparty'),
+  counterpartyAccount: text('counterparty_account'),
+  reference: text('reference'),
+  amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
+  balance: numeric('balance', { precision: 18, scale: 2 }),
+  /** Gjurma e rreshtit (data, shuma, referenca, përshkrimi, renditja) për të mos e importuar dy herë */
+  fingerprint: text('fingerprint').notNull(),
+  status: bankLineStatus('status').notNull().default('open'),
+  paymentId: uuid('payment_id').references(() => payments.id),
+  /** true kur pagesa u krijua nga ky rresht (zhbërja e anulon atë) */
+  createdPayment: boolean('created_payment').notNull().default(false),
+  journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
+  ignoreReason: text('ignore_reason'),
+  reconciledBy: uuid('reconciled_by').references(() => users.id),
+  reconciledAt: timestamp('reconciled_at', { withTimezone: true }),
+}, (t) => [
+  uniqueIndex('bank_lines_fingerprint_uq').on(t.businessId, t.moneyAccountId, t.fingerprint),
+  uniqueIndex('bank_lines_payment_uq').on(t.paymentId).where(sql`${t.paymentId} is not null`),
+  index('bank_lines_statement_idx').on(t.statementId, t.lineNo),
+  check('bank_lines_amount_ck', sql`${t.amount} <> 0`),
+]);
+
+/** Llogaritë bankare (IBAN) të partnerëve, të mësuara nga barazimet; ndihmojnë përputhjen automatike. */
+export const partnerBankAccounts = pgTable('partner_bank_accounts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  partnerId: uuid('partner_id').notNull().references(() => partners.id, { onDelete: 'cascade' }),
+  account: text('account').notNull(),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('partner_bank_accounts_uq').on(t.businessId, t.account)]);
