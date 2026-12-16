@@ -4,7 +4,7 @@ import request from 'supertest';
 import { createApp } from '../app.factory';
 
 /**
- * Të dhëna demo: një përdorues, një biznes me partnerë, fatura, pagesa, një faturë kreditore
+ * Të dhëna demo: një përdorues, një biznes me partnerë, artikuj në stok, fatura, pagesa, një faturë kreditore
  * dhe disa regjistrime manuale. Gjithçka kalon përmes API-së, kështu zbatohen të njëjtat rregulla
  * si në përdorim normal. Ekzekutohet pas `pnpm db:migrate`: `pnpm db:seed`.
  */
@@ -64,33 +64,39 @@ async function main() {
     const line = (description: string, quantity: string, unitPrice: string, vatRate: string, code: string, discountPct = '0') =>
       ({ description, quantity, unitPrice, vatRate, accountId: acc[code], discountPct });
 
+    // Artikujt e stokut: blerja i fut në magazinë, shitja i nxjerr me koston mesatare (Db 5100 / Kr 1300).
+    const uje = await ok(http.post(`${base}/items`).send({ code: 'UJE-05', name: 'Ujë mineral 0.5L (pako 12)', unit: 'pako', salePrice: '3.50', vatRate: 18, minQuantity: '20' }), 'artikulli');
+    const kafe1 = await ok(http.post(`${base}/items`).send({ code: 'KAFE-1', name: 'Kafe e bluar 1kg', unit: 'kg', salePrice: '14.90', vatRate: 8, minQuantity: '10' }), 'artikulli');
+    const itemLine = (item: { id: string; name: string }, quantity: string, unitPrice: string, vatRate: string, discountPct = '0', description = item.name) =>
+      ({ description, itemId: item.id, quantity, unitPrice, vatRate, discountPct });
+
     // Blerjet
     const b1 = await invoice({ kind: 'purchase', partnerId: dist.id, number: 'DK-2041', issueDate: daysAgo(30), dueDate: daysAgo(0), lines: [
-      line('Ujë mineral 0.5L (pako 12)', '100', '2.40', '18', '1300'),
-      line('Kafe e bluar 1kg', '40', '9.50', '8', '1300'),
+      itemLine(uje, '100', '2.40', '18'),
+      itemLine(kafe1, '40', '9.50', '8'),
     ] });
     await invoice({ kind: 'purchase', partnerId: qira.id, number: 'Q-11', issueDate: daysAgo(25), lines: [line('Qiraja e lokalit', '1', '400', '0', '5300')] });
     await invoice({ kind: 'purchase', partnerId: kesco.id, number: 'K-778812', issueDate: daysAgo(12), lines: [line('Energjia elektrike', '1', '85.40', '8', '5400')] });
 
     // Shitjet
     const s1 = await invoice({ kind: 'sale', partnerId: hotel.id, issueDate: daysAgo(20), dueDate: daysAgo(5), lines: [
-      line('Ujë mineral 0.5L (pako 12)', '40', '3.50', '18', '4100'),
-      line('Kafe e bluar 1kg', '10', '14.90', '8', '4100', '5'),
+      itemLine(uje, '40', '3.50', '18'),
+      itemLine(kafe1, '10', '14.90', '8', '5'),
     ] });
     const s2 = await invoice({ kind: 'sale', partnerId: kafe.id, issueDate: daysAgo(10), dueDate: daysAgo(-20), lines: [
-      line('Kafe e bluar 1kg', '15', '14.90', '8', '4100'),
+      itemLine(kafe1, '15', '14.90', '8'),
     ] });
     await invoice({ kind: 'sale', partnerId: hotel.id, issueDate: daysAgo(3), dueDate: daysAgo(-27), lines: [
-      line('Ujë mineral 0.5L (pako 12)', '30', '3.50', '18', '4100'),
+      itemLine(uje, '30', '3.50', '18'),
     ] });
     // Një draft që pret të lëshohet
     await ok(http.post(`${base}/invoices`).send({ kind: 'sale', partnerId: kafe.id, issueDate: daysAgo(0), lines: [
-      line('Ujë mineral 0.5L (pako 12)', '5', '3.50', '18', '4100'),
+      itemLine(uje, '5', '3.50', '18'),
     ] }), 'drafti');
 
     // Faturë kreditore: Kafe Dardania ktheu 2 kg kafe
     await invoice({ kind: 'sale', creditNoteOf: s2.id, partnerId: kafe.id, issueDate: daysAgo(8), lines: [
-      line('Kthim: Kafe e bluar 1kg', '2', '14.90', '8', '4100'),
+      itemLine(kafe1, '2', '14.90', '8', '0', 'Kthim: Kafe e bluar 1kg'),
     ] });
 
     // Pagesat

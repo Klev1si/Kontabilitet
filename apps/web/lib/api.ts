@@ -117,6 +117,10 @@ export type InvoiceLine = {
   accountId: string;
   accountCode: string;
   accountName: string;
+  itemId: string | null;
+  itemCode: string | null;
+  warehouseId: string | null;
+  warehouseName: string | null;
   net: string;
   vat: string;
   gross: string;
@@ -255,3 +259,73 @@ export type ControlReport = {
 
 /** Verifikimi i zinxhirit hash të regjistrit të auditimit */
 export type AuditVerify = { ok: boolean; checked: number; lastSeq: number | null; brokenSeq: number | null; reason: string | null; verifiedAt: string };
+
+// ---------- Stoku ----------
+
+export type ItemKind = 'goods' | 'service';
+export type Item = {
+  id: string;
+  code: string;
+  name: string;
+  kind: ItemKind;
+  unit: string;
+  barcode: string | null;
+  salePrice: string | null;
+  vatRate: string;
+  inventoryAccountId: string | null;
+  cogsAccountId: string | null;
+  revenueAccountId: string | null;
+  expenseAccountId: string | null;
+  minQuantity: string | null;
+  isActive: boolean;
+  /** Gjendja aktuale (vetëm mallrat) */
+  quantity?: string | null;
+  value?: string | null;
+};
+export const ITEM_KIND: Record<ItemKind, string> = { goods: 'Mall', service: 'Shërbim' };
+
+export type Warehouse = { id: string; code: string; name: string; isActive: boolean };
+
+export type StockBalances = {
+  date: string | null;
+  warehouseId: string | null;
+  items: {
+    itemId: string; code: string; name: string; unit: string; minQuantity: string | null;
+    quantity: string; value: string; averageCost: string | null; belowMinimum: boolean;
+    warehouses: { warehouseId: string; name: string; quantity: string; value: string }[];
+  }[];
+  totalValue: string;
+  ledger: { accounts: { code: string; name: string; balance: string }[]; balance: string; difference: string } | null;
+};
+
+export type StockCard = {
+  item: Item;
+  from: string | null;
+  to: string | null;
+  opening: { quantity: string; value: string };
+  closing: { quantity: string; value: string };
+  moves: {
+    id: string; date: string; source: string; sourceLabel: string; isReversal: boolean; warehouseName: string;
+    invoiceId: string | null; documentId: string | null; reference: string | null; partnerName: string | null;
+    quantityIn: string | null; quantityOut: string | null; value: string; unitCost: string | null;
+    balanceQuantity: string; balanceValue: string;
+  }[];
+};
+
+export type StockDocumentKind = 'opening' | 'adjustment' | 'transfer';
+export const STOCK_DOCUMENT_KIND: Record<StockDocumentKind, string> = {
+  opening: 'Gjendja fillestare', adjustment: 'Rregullim (inventarizim)', transfer: 'Transferim',
+};
+export type StockDocumentSummary = {
+  id: string; kind: StockDocumentKind; number: string; date: string; status: 'posted' | 'cancelled'; notes: string | null;
+  warehouseId: string; warehouseName: string; toWarehouseName: string | null; lineCount: number; value: string;
+};
+export type StockDocument = Omit<StockDocumentSummary, 'lineCount' | 'value'> & {
+  toWarehouseId: string | null;
+  counterAccount: { code: string; name: string } | null;
+  journalEntryId: string | null;
+  cancelEntryId: string | null;
+  cancelReason: string | null;
+  cancelledAt: string | null;
+  lines: { itemId: string; code: string; name: string; unit: string; quantity: string; value: string; unitCost: string }[];
+};

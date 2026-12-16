@@ -37,3 +37,10 @@ export const VAT_TABS = [
   { href: 'vat/sales-book', label: 'Libri i shitjeve' },
   { href: 'vat/purchase-book', label: 'Libri i blerjeve' },
 ];
+
+export const STOCK_TABS = [
+  { href: 'stock', label: 'Gjendja e magazinës' },
+  { href: 'stock/items', label: 'Artikujt' },
+  { href: 'stock/documents', label: 'Dokumentet e stokut' },
+  { href: 'stock/warehouses', label: 'Magazinat' },
+];
