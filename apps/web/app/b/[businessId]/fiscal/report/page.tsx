@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { api, eur, type ControlReport } from '@/lib/api';
+import { api, eur, type AuditVerify, type ControlReport } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
 
 const kosovoToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Belgrade' }).format(new Date());
@@ -17,6 +17,11 @@ export default function ControlReportPage() {
   const [to, setTo] = useState(kosovoToday());
   const [rep, setRep] = useState<ControlReport>();
   const [error, setError] = useState<string>();
+  const [audit, setAudit] = useState<AuditVerify>();
+
+  useEffect(() => {
+    api<AuditVerify>(`/businesses/${businessId}/audit/verify`).then(setAudit, () => undefined);
+  }, [businessId]);
 
   useEffect(() => {
     setError(undefined);
@@ -71,6 +76,14 @@ export default function ControlReportPage() {
               : <>Kujdes: {rep.integrity.invalidSignatures.length > 0 && <>nënshkrim i pavlefshëm te kuponët {rep.integrity.invalidSignatures.join(', ')}. </>}
                 {rep.integrity.gaps.length > 0 && <>mungojnë kuponët me numër {rep.integrity.gaps.join(', ')}.</>}</>}
           </div>
+
+          {audit && (
+            <div className={`card text-sm ${audit.ok ? 'text-green-900' : 'border-red-200 bg-red-50 text-red-900'}`}>
+              {audit.ok
+                ? `Regjistri i auditimit në rregull: zinxhiri hash i ${audit.checked} veprimeve u verifikua.`
+                : `Kujdes: regjistri i auditimit është prekur te veprimi nr. ${audit.brokenSeq} (${audit.reason}).`}
+            </div>
+          )}
 
           <div className="grid gap-4 sm:grid-cols-4">
             <div className="card"><p className="text-sm text-slate-500">Kuponë</p><p className="text-xl font-semibold">{rep.coupons.count}</p>

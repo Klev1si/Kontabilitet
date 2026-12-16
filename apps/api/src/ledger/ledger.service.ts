@@ -450,4 +450,14 @@ export class LedgerService {
   async audit(tx: Tx, ctx: BusinessContext, action: string, entity: string, entityId?: string, data?: unknown) {
     await tx.insert(auditLog).values({ businessId: ctx.businessId, userId: ctx.userId, action, entity, entityId, data: data ?? null });
   }
+
+  /** Verifikon zinxhirin hash të regjistrit të auditimit të biznesit (funksioni audit_verify në bazë). */
+  verifyAudit(ctx: BusinessContext) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const r = await tx.execute(sql`select checked::int, last_seq::int as "lastSeq", broken_seq::int as "brokenSeq", reason from audit_verify(${ctx.businessId}::uuid)`);
+      const row = r.rows[0] as { checked: number; lastSeq: number | null; brokenSeq: number | null; reason: string | null };
+      return { ...row, ok: row.brokenSeq == null, verifiedAt: new Date().toISOString() };
+    });
+  }
+
 }

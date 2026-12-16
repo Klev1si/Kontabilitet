@@ -14,6 +14,7 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  bigint,
 } from 'drizzle-orm/pg-core';
 
 /*
@@ -162,7 +163,14 @@ export const auditLog = pgTable('audit_log', {
   entityId: uuid('entity_id'),
   data: jsonb('data'),
   at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [index('audit_log_business_idx').on(t.businessId, t.at)]);
+  /**
+   * Zinxhiri hash (kërkesë e ATK-së për integritetin e auditimit). I vendos trigger-i në bazë:
+   * seq rendor për biznes, prev_hash = hash i rreshtit të mëparshëm, hash = SHA-256(prev_hash | përmbajtja).
+   */
+  seq: bigint('seq', { mode: 'number' }).notNull().default(0),
+  prevHash: text('prev_hash').notNull().default(''),
+  hash: text('hash').notNull().default(''),
+}, (t) => [index('audit_log_business_idx').on(t.businessId, t.at), uniqueIndex('audit_log_chain_uq').on(t.businessId, t.seq)]);
 
 /**
  * Ngjarjet e sigurisë së llogarive (kërkesë e ATK-së për SEF): regjistrim, hyrje, hyrje e dështuar,
