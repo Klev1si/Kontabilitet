@@ -41,6 +41,14 @@ export class FiscalController {
     return this.fiscal.resend(ctx, id);
   }
 
+  /** Regjistron printimin; përgjigja tregon nëse ky printim është kopje. */
+  @Post('coupons/:id/prints')
+  @HttpCode(200)
+  @RequirePermission('invoices.read')
+  print(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.fiscal.recordPrint(ctx, id);
+  }
+
   @Get('events')
   @RequirePermission('invoices.read')
   events(@Ctx() ctx: BusinessContext) {

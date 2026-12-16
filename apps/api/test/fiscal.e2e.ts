@@ -184,4 +184,13 @@ describe('SEF: kuponët fiskalë drejt ATK-së', () => {
     expect(r.body.fiscalStatus).toBe('fiscalized');
     expect(r.body.coupons[0]).toMatchObject({ type: 'sale', status: 'sent' });
   });
+  it('printimi i dytë i kuponit del si kopje', async () => {
+    const r = await sale(consumer, 'Për printim');
+    const id = r.body.coupons[0].id;
+    expect(r.body.coupons[0].printCount).toBe(0);
+    expect((await http.post(`${base()}/fiscal/coupons/${id}/prints`)).body).toEqual({ printNo: 1, copy: false });
+    expect((await http.post(`${base()}/fiscal/coupons/${id}/prints`)).body).toEqual({ printNo: 2, copy: true });
+    const inv = await http.get(`${base()}/invoices/${r.body.id}`);
+    expect(inv.body.coupons[0].printCount).toBe(2);
+  });
 });

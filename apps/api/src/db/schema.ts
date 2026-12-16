@@ -164,6 +164,24 @@ export const auditLog = pgTable('audit_log', {
   at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('audit_log_business_idx').on(t.businessId, t.at)]);
 
+/**
+ * Ngjarjet e sigurisë së llogarive (kërkesë e ATK-së për SEF): regjistrim, hyrje, hyrje e dështuar,
+ * dalje, ndryshim fjalëkalimi. Vetëm shtohen; nuk ndryshohen dhe nuk fshihen.
+ */
+export const authEvents = pgTable('auth_events', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').references(() => users.id),
+  /** Email-i i shkruar (edhe kur llogaria nuk ekziston) */
+  email: text('email').notNull(),
+  kind: text('kind').notNull(),
+  ip: text('ip'),
+  userAgent: text('user_agent'),
+  at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('auth_events_user_idx').on(t.userId, t.at),
+  check('auth_events_kind_ck', sql`${t.kind} in ('register', 'login', 'login_failed', 'logout', 'password_changed')`),
+]);
+
 // ---------- Faturat dhe partnerët (RLS) ----------
 
 export const partnerKind = pgEnum('partner_kind', ['customer', 'supplier', 'both']);
@@ -409,6 +427,20 @@ export const fiscalEvents = pgTable('fiscal_events', {
   detail: text('detail'),
   at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('fiscal_events_business_idx').on(t.businessId, t.at)]);
+
+/**
+ * Çdo printim i kuponit fiskal. Printimi i parë është origjinali; çdo printim tjetër shënohet
+ * "KOPJE E KUPONIT" (kërkesë e ATK-së). Vetëm shtohen.
+ */
+export const fiscalCouponPrints = pgTable('fiscal_coupon_prints', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  couponId: uuid('coupon_id').notNull().references(() => fiscalCoupons.id),
+  /** 1 = origjinali, 2+ = kopje */
+  printNo: integer('print_no').notNull(),
+  printedBy: uuid('printed_by').notNull().references(() => users.id),
+  at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('fiscal_coupon_prints_no_uq').on(t.couponId, t.printNo)]);
 
 /**
  * Mbyllja e vitit: regjistrimi që kalon të hyrat dhe shpenzimet e vitit te 3200 (Fitimi i mbajtur).

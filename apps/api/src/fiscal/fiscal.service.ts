@@ -3,7 +3,7 @@ import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
-import { businesses, fiscalCoupons, fiscalDevices, fiscalEvents, invoiceLines, invoices, users } from '../db/schema';
+import { businesses, fiscalCouponPrints, fiscalCoupons, fiscalDevices, fiscalEvents, invoiceLines, invoices, users } from '../db/schema';
 import { buildCoupons, type PaymentMethod } from './atk/coupon';
 import { certificateMatchesKey, createCsr, decryptSecret, encryptSecret, generateDeviceKey, newVerificationNo, signBase64Payload } from './atk/crypto';
 import { CouponType, encodeCitizenCoupon, encodePosCoupon } from './atk/protobuf';
@@ -347,11 +347,30 @@ export class FiscalService implements OnModuleInit, OnModuleDestroy {
           id: fiscalCoupons.id, couponNo: fiscalCoupons.couponNo, type: fiscalCoupons.type, referenceCouponNo: fiscalCoupons.referenceCouponNo,
           verificationNo: fiscalCoupons.verificationNo, env: fiscalCoupons.env, issuedAt: fiscalCoupons.issuedAt, qrCode: fiscalCoupons.qrCode,
           status: fiscalCoupons.status, transactionNo: fiscalCoupons.transactionNo, reason: fiscalCoupons.reason, lastError: fiscalCoupons.lastError,
+          printCount: sql<number>`(select count(*)::int from fiscal_coupon_prints p where p.coupon_id = "fiscal_coupons"."id")`,
         })
         .from(fiscalCoupons)
         .where(eq(fiscalCoupons.invoiceId, invoiceId))
         .orderBy(asc(fiscalCoupons.couponNo)),
     );
+  }
+
+  /**
+   * Regjistron një printim të kuponit. I pari është origjinali; të tjerët dalin "KOPJE E KUPONIT".
+   */
+  recordPrint(ctx: BusinessContext, couponId: string) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const [c] = await tx.select({ id: fiscalCoupons.id }).from(fiscalCoupons).where(eq(fiscalCoupons.id, couponId));
+      if (!c) throw new NotFoundException('Kuponi nuk u gjet');
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'fiscal_coupon_print:' + couponId}))`);
+      const [{ n }] = await tx
+        .select({ n: sql<number>`coalesce(max(${fiscalCouponPrints.printNo}), 0)::int` })
+        .from(fiscalCouponPrints)
+        .where(eq(fiscalCouponPrints.couponId, couponId));
+      const printNo = n + 1;
+      await tx.insert(fiscalCouponPrints).values({ businessId: ctx.businessId, couponId, printNo, printedBy: ctx.userId });
+      return { printNo, copy: printNo > 1 };
+    });
   }
 
   listEvents(ctx: BusinessContext) {

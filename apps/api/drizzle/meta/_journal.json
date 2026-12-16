@@ -64,6 +64,20 @@
       "when": 1797432520125,
       "tag": "0008_fiscal_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797432676988,
+      "tag": "0009_auth_events_coupon_prints",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797432677748,
+      "tag": "0010_auth_events_coupon_prints_rules",
+      "breakpoints": true
     }
   ]
 }
