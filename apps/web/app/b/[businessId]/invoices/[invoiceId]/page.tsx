@@ -207,6 +207,9 @@ export default function InvoicePage() {
             {inv.notes && <p>{inv.notes}</p>}
             {inv.fiscalReference && <p>Nr. i transaksionit në ATK: <span className="font-mono">{inv.fiscalReference}</span></p>}
             {isSale && inv.coupons.length > 0 && <p>Pagesa: {PAYMENT_METHOD[inv.paymentMethod]}</p>}
+            {inv.paperCouponNo && inv.paperSoldAt && (
+              <p>Nga blloku letër: kuponi nr. {inv.paperCouponNo}, shitur më {new Date(inv.paperSoldAt).toLocaleString('sq-AL')}</p>
+            )}
             {inv.journalEntryId && can('journal.read') && (
               <p className="print:hidden"><Link className="text-blue-700 hover:underline" href={`/b/${businessId}/journal`}>Shiko regjistrimet kontabël</Link></p>
             )}

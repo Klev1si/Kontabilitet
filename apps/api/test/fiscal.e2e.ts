@@ -227,4 +227,26 @@ describe('SEF: kuponët fiskalë drejt ATK-së', () => {
     const bad = buildControlReport(rows, { from: '2026-01-01', to: today, allNumbers: rows.slice(1).map((x) => x.couponNo), publicKeyPem: dev.public_key_pem });
     expect(bad.integrity).toMatchObject({ ok: false, invalidSignatures: [rows[0].couponNo], gaps: [1] });
   });
+  it('kuponi nga blloku letër regjistrohet me kohën e shitjes dhe nuk përsëritet', async () => {
+    const soldAt = new Date(Date.now() - 3 * 24 * 3600_000);
+    soldAt.setMilliseconds(0);
+    const paperCoupon = { number: 'BL-000123', soldAt: soldAt.toISOString() };
+    const r = await sale(consumer, 'Nga blloku', { paperCoupon, paymentMethod: 'cash' });
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ fiscalStatus: 'fiscalized', paperCouponNo: 'BL-000123' });
+    expect(new Date(r.body.paperSoldAt).getTime()).toBe(soldAt.getTime());
+    expect(r.body.coupons[0]).toMatchObject({ type: 'sale', reason: 'Nga blloku letër, kuponi nr. BL-000123' });
+    expect(new Date(r.body.coupons[0].issuedAt).getTime()).toBe(soldAt.getTime());
+    const db = new Client({ connectionString: 'postgres://kontabilist:kontabilist@localhost:5432/kontabilist_test' });
+    await db.connect();
+    const { rows } = await db.query('select details from fiscal_coupons where invoice_id = $1', [r.body.id]);
+    await expect(db.query(`update invoices set paper_coupon_no = 'X' where id = $1`, [r.body.id])).rejects.toThrow(/nuk mund të ndryshohet/);
+    await db.end();
+    expect(decodePosCoupon(Buffer.from(rows[0].details, 'base64')).Time).toBe(BigInt(soldAt.getTime() / 1000));
+
+    expect((await sale(consumer, 'Përsëri', { paperCoupon })).status).toBe(409);
+    expect((await sale(company, 'Biznes', { paperCoupon: { number: 'BL-000124', soldAt: soldAt.toISOString() } })).status).toBe(400);
+    const future = new Date(Date.now() + 3600_000).toISOString();
+    expect((await sale(consumer, 'E ardhme', { paperCoupon: { number: 'BL-000125', soldAt: future } })).status).toBe(400);
+  });
 });

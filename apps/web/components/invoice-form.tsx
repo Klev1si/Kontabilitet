@@ -19,6 +19,13 @@ type Line = {
 };
 
 const today = () => new Date().toISOString().slice(0, 10);
+/** UA 01/2026 neni 45: 48 orë për rikthimin e pajisjes + 5 ditë për regjistrimin e kuponëve letër. */
+const PAPER_DEADLINE_DAYS = 7;
+const toLocalInput = (iso: string) => {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
 
 /** Kolona e librit të shitjeve në EDI për rreshtat me 0%. */
 const EDI_ZERO_OPTIONS: [string, string][] = [
@@ -54,6 +61,10 @@ export function InvoiceForm({
   const [number, setNumber] = useState(invoice?.kind === 'purchase' ? (invoice.number ?? '') : '');
   const [notes, setNotes] = useState(invoice?.notes ?? '');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(invoice?.paymentMethod ?? 'other');
+  // Kuponi nga blloku letër (UA 01/2026 neni 45): numri serik dhe koha e shitjes, në orën lokale.
+  const [paper, setPaper] = useState(!!invoice?.paperCouponNo);
+  const [paperNo, setPaperNo] = useState(invoice?.paperCouponNo ?? '');
+  const [paperAt, setPaperAt] = useState(invoice?.paperSoldAt ? toLocalInput(invoice.paperSoldAt) : '');
   const [lines, setLines] = useState<Line[]>(
     source?.lines.map((l) => ({
       description: l.description, unit: l.unit, quantity: String(Number(l.quantity)), unitPrice: String(Number(l.unitPrice)),
@@ -109,7 +120,8 @@ export function InvoiceForm({
   }, [computed, lines]);
 
   const setLine = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
-  const ready = partnerId && lines.length > 0 && computed.every((c) => c.valid) && lines.every((l) => l.description && l.accountId && l.unitPrice) && totals.gross > 0;
+  const paperDeadline = paper && paperAt ? new Date(new Date(paperAt).getTime() + PAPER_DEADLINE_DAYS * 86400_000) : null;
+  const ready = (!paper || (paperNo.trim() && paperAt)) && partnerId && lines.length > 0 && computed.every((c) => c.valid) && lines.every((l) => l.description && l.accountId && l.unitPrice) && totals.gross > 0;
 
   async function save(issue: boolean) {
     setBusy(true);
@@ -117,6 +129,7 @@ export function InvoiceForm({
     try {
       const body = {
         partnerId, issueDate, dueDate: dueDate || undefined, notes: notes || undefined, paymentMethod, issue,
+        paperCoupon: isSale && !isCredit && paper ? { number: paperNo, soldAt: new Date(paperAt).toISOString() } : undefined,
         number: !isSale && number ? number : undefined,
         lines: lines.map((l) => ({
           description: l.description, unit: l.unit || 'copë', quantity: l.quantity, unitPrice: l.unitPrice,
@@ -179,6 +192,31 @@ export function InvoiceForm({
             <select className="input" id="paymentMethod" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}>
               {Object.entries(PAYMENT_METHOD).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
+          </div>
+        )}
+        {isSale && !isCredit && (
+          <div className="sm:col-span-4 rounded-md border border-slate-200 p-3">
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <input type="checkbox" checked={paper} onChange={(e) => setPaper(e.target.checked)} />
+              Kupon nga blloku letër (kur SEF-i nuk punonte)
+            </label>
+            {paper && (
+              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="label" htmlFor="paperNo">Numri serik i kuponit letër</label>
+                  <input className="input" id="paperNo" value={paperNo} onChange={(e) => setPaperNo(e.target.value)} />
+                </div>
+                <div>
+                  <label className="label" htmlFor="paperAt">Data dhe ora e shitjes</label>
+                  <input className="input" id="paperAt" type="datetime-local" value={paperAt} onChange={(e) => { setPaperAt(e.target.value); if (e.target.value) setIssueDate(e.target.value.slice(0, 10)); }} />
+                </div>
+                <p className={`self-end text-xs ${paperDeadline && paperDeadline < new Date() ? 'text-red-700' : 'text-slate-500'}`}>
+                  {paperDeadline
+                    ? `Afati për regjistrim (48 orë + 5 ditë): ${paperDeadline.toLocaleString('sq-AL')}${paperDeadline < new Date() ? ' (ka kaluar; regjistroje gjithsesi dhe njofto ATK-në)' : ''}`
+                    : 'Kuponi fiskal merr kohën e shitjes së shënuar në kuponin letër.'}
+                </p>
+              </div>
+            )}
           </div>
         )}
         <div className="sm:col-span-2">

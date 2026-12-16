@@ -66,6 +66,14 @@ export const InvoiceSchema = z.object({
   notes: z.string().trim().max(1000).optional(),
   /** Mënyra e pagesës që shënohet në kuponin fiskal */
   paymentMethod: z.enum(PAYMENT_METHODS).default('other'),
+  /**
+   * Vetëm shitje: kuponi i lëshuar me dorë nga blloku i fiskalizuar kur SEF-i nuk punonte (UA 01/2026 neni 45).
+   * Kuponi fiskal merr kohën e shitjes së vërtetë.
+   */
+  paperCoupon: z.object({
+    number: z.string().trim().min(1, 'Shkruaj numrin serik të kuponit letër').max(40),
+    soldAt: z.iso.datetime({ offset: true }),
+  }).optional(),
   lines: z.array(InvoiceLineSchema).min(1, 'Fatura duhet të ketë të paktën një rresht').max(500),
   issue: z.boolean().default(false),
 });
@@ -191,6 +199,7 @@ export class InvoicesService {
         await tx.insert(invoices).values({
           id, businessId: ctx.businessId, kind, partnerId: input.partnerId, issueDate: input.issueDate,
           dueDate: input.dueDate, number: kind === 'purchase' ? input.number : null, notes: input.notes, paymentMethod: input.paymentMethod,
+          ...this.paperFields(kind, !!input.creditNoteOf, input.paperCoupon),
           isCreditNote: !!input.creditNoteOf, creditNoteOf: input.creditNoteOf ?? null,
           createdBy: ctx.userId, ...prepared.totals,
         });
@@ -214,6 +223,7 @@ export class InvoicesService {
           .set({
             partnerId: input.partnerId, issueDate: input.issueDate, dueDate: input.dueDate ?? null,
             number: inv.kind === 'purchase' ? (input.number ?? null) : null, notes: input.notes ?? null, paymentMethod: input.paymentMethod,
+            ...this.paperFields(inv.kind, inv.isCreditNote, input.paperCoupon),
             ...prepared.totals,
           })
           .where(eq(invoices.id, id));
@@ -385,6 +395,14 @@ export class InvoicesService {
    * Blerje:  Db 5xxx/1xxx (neto) / Db 1400 TVSH e zbritshme / Kr 2100 Furnitorët (bruto)
    * Biznesi pa TVSH nuk e zbret TVSH-në e blerjes: ajo shtohet te kostoja.
    */
+  private paperFields(kind: string, isCreditNote: boolean, paper: InvoiceInput['paperCoupon']) {
+    if (!paper) return { paperCouponNo: null, paperSoldAt: null };
+    if (kind !== 'sale' || isCreditNote) throw new BadRequestException('Kuponi letër regjistrohet vetëm për shitje');
+    const soldAt = new Date(paper.soldAt);
+    if (soldAt.getTime() > Date.now() + 5 * 60_000) throw new BadRequestException('Koha e kuponit letër nuk mund të jetë në të ardhmen');
+    return { paperCouponNo: paper.number, paperSoldAt: soldAt };
+  }
+
   private async issueInTx(tx: Tx, ctx: BusinessContext, id: string) {
     const inv = await this.load(tx, id);
     if (inv.status !== 'draft') throw new BadRequestException('Fatura është lëshuar tashmë');
@@ -429,6 +447,9 @@ export class InvoicesService {
     const [device] = await tx.select({ onboardedAt: fiscalDevices.onboardedAt }).from(fiscalDevices).where(eq(fiscalDevices.businessId, ctx.businessId));
     const fiscalizes = b.requiresFiscalization || !!device?.onboardedAt;
     const needsCoupon = isSale && fiscalizes && (cn ? inv.original?.fiscalStatus !== 'not_required' : !inv.partner.nui);
+    if (inv.paperCouponNo && !needsCoupon) {
+      throw new BadRequestException('Kuponi letër regjistrohet vetëm për shitje te konsumatori final (blerës pa NUI) në biznes që fiskalizon');
+    }
     const fiscalStatus = needsCoupon ? 'pending' : 'not_required';
     const ref = cn && inv.original?.number ? ` (për faturën ${inv.original.number})` : '';
     const [issued] = await tx

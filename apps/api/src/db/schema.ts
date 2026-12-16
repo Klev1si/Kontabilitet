@@ -254,6 +254,12 @@ export const invoices = pgTable('invoices', {
   fiscalizedAt: timestamp('fiscalized_at', { withTimezone: true }),
   /** Mënyra e pagesës që shkon te kuponi fiskal (cash, card, voucher, cheque, other) */
   paymentMethod: text('payment_method').notNull().default('other'),
+  /**
+   * Shitje e shënuar në kuponin letër nga blloku i fiskalizuar kur SEF-i nuk punonte (UA 01/2026 neni 45):
+   * numri serik i shtypur në kupon dhe koha e shitjes. Regjistrohet brenda 48 orëve + 5 ditëve.
+   */
+  paperCouponNo: text('paper_coupon_no'),
+  paperSoldAt: timestamp('paper_sold_at', { withTimezone: true }),
   createdBy: uuid('created_by').notNull().references(() => users.id),
   issuedAt: timestamp('issued_at', { withTimezone: true }),
   cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
@@ -263,6 +269,8 @@ export const invoices = pgTable('invoices', {
   uniqueIndex('invoices_sale_seq_uq').on(t.businessId, t.isCreditNote, t.seqYear, t.seq).where(sql`${t.kind} = 'sale'`),
   index('invoices_credit_note_of_idx').on(t.creditNoteOf),
   check('invoices_credit_note_ck', sql`${t.isCreditNote} = (${t.creditNoteOf} is not null)`),
+  check('invoices_paper_ck', sql`(${t.paperCouponNo} is null) = (${t.paperSoldAt} is null) and (${t.paperCouponNo} is null or (${t.kind} = 'sale' and not ${t.isCreditNote}))`),
+  uniqueIndex('invoices_paper_coupon_uq').on(t.businessId, t.paperCouponNo).where(sql`${t.paperCouponNo} is not null`),
   uniqueIndex('invoices_purchase_number_uq')
     .on(t.businessId, t.partnerId, t.number)
     .where(sql`${t.kind} = 'purchase' and ${t.status} <> 'cancelled'`),

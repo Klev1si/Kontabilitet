@@ -140,6 +140,8 @@ export type Invoice = InvoiceSummary & {
   original?: { id: string; number: string | null; grossTotal: string; credited: string; fiscalStatus: FiscalStatus };
   payments: { id: string; date: string; amount: string; status: 'posted' | 'cancelled'; reference: string | null }[];
   paymentMethod: PaymentMethod;
+  paperCouponNo: string | null;
+  paperSoldAt: string | null;
   coupons: FiscalCoupon[];
 };
 
