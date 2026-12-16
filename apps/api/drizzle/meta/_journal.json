@@ -43,6 +43,20 @@
       "when": 1797376506398,
       "tag": "0005_payment_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797379617048,
+      "tag": "0006_fiscal_sef",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797379621982,
+      "tag": "0007_fiscal_rules",
+      "breakpoints": true
     }
   ]
 }

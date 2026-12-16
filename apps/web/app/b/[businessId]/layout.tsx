@@ -16,6 +16,7 @@ const NAV: { href: string; label: string; match?: string[] }[] = [
   { href: 'reports/income-statement', label: 'Raportet', match: ['reports', 'trial-balance'] },
   { href: 'vat', label: 'TVSH' },
   { href: 'periods', label: 'Mbyllja e muajit' },
+  { href: 'fiscal', label: 'Fiskalizimi' },
 ];
 
 export default function BusinessLayout({ children }: { children: React.ReactNode }) {

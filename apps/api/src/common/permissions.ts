@@ -20,6 +20,8 @@ export const PERMISSIONS = [
   'payments.read',
   'payments.create',
   'payments.cancel',
+  /** Pajisja fiskale dhe regjistrimi i saj te ATK-ja */
+  'fiscal.manage',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

@@ -3,6 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { onboardMockDevice } from './fiscal-helper';
 
 process.env.DATABASE_URL ??= 'postgres://kontabilist_app:kontabilist_app@localhost:5432/kontabilist_test';
 process.env.JWT_SECRET ??= 'test-secret-test-secret-test-secret-123';
@@ -36,8 +37,9 @@ describe('Pagesat dhe faturat kreditore', () => {
     await app.init();
     http = request.agent(app.getHttpServer());
     const reg = await http.post('/auth/register').send({ firmName: 'Biznesi Im', fullName: 'Pronari', email: 'pagesat@test.ks', password: 'fjalekalim-i-gjate' });
-    const b = await http.post('/businesses').send({ firmId: reg.body.firmId, name: 'Dyqani Im', categoryKey: 'retail', vatRegistered: true });
+    const b = await http.post('/businesses').send({ firmId: reg.body.firmId, name: 'Dyqani Im', categoryKey: 'retail', nui: '811222333', vatRegistered: true });
     biz = b.body.id;
+    await onboardMockDevice(http, biz);
     const accounts = await http.get(`${base()}/accounts`);
     acc = Object.fromEntries(accounts.body.map((a: { code: string; id: string }) => [a.code, a.id]));
     customer = (await http.post(`${base()}/partners`).send({ kind: 'customer', name: 'Klienti A' })).body.id;

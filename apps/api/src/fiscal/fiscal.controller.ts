@@ -1,0 +1,49 @@
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, UseGuards } from '@nestjs/common';
+import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
+import { ZodPipe } from '../common/zod.pipe';
+import { DeviceSchema, FiscalService, type DeviceInput } from './fiscal.service';
+
+/** SEF: pajisja fiskale, kuponët dhe ngjarjet teknike të një biznesi. */
+@Controller('businesses/:businessId/fiscal')
+@UseGuards(BusinessGuard)
+export class FiscalController {
+  constructor(private readonly fiscal: FiscalService) {}
+
+  @Get('device')
+  @RequirePermission('business.read')
+  device(@Ctx() ctx: BusinessContext) {
+    return this.fiscal.getDevice(ctx).then((d) => d ?? {});
+  }
+
+  @Put('device')
+  @RequirePermission('fiscal.manage')
+  saveDevice(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(DeviceSchema)) body: DeviceInput) {
+    return this.fiscal.saveDevice(ctx, body);
+  }
+
+  @Post('device/onboard')
+  @HttpCode(200)
+  @RequirePermission('fiscal.manage')
+  onboard(@Ctx() ctx: BusinessContext) {
+    return this.fiscal.onboard(ctx);
+  }
+
+  @Get('coupons')
+  @RequirePermission('invoices.read')
+  coupons(@Ctx() ctx: BusinessContext) {
+    return this.fiscal.listCoupons(ctx);
+  }
+
+  @Post('coupons/:id/send')
+  @HttpCode(200)
+  @RequirePermission('invoices.issue')
+  send(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.fiscal.resend(ctx, id);
+  }
+
+  @Get('events')
+  @RequirePermission('invoices.read')
+  events(@Ctx() ctx: BusinessContext) {
+    return this.fiscal.listEvents(ctx);
+  }
+}

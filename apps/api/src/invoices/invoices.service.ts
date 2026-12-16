@@ -1,12 +1,12 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import Decimal from 'decimal.js';
 import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
-import { accounts, businessCategories, businesses, invoiceLines, invoices, partners } from '../db/schema';
-import { FISCAL_PROVIDER, type FiscalInvoiceDocument, type FiscalProvider } from '../fiscal/fiscal-provider';
+import { accounts, businessCategories, businesses, fiscalCoupons, invoiceLines, invoices, partners } from '../db/schema';
+import { FiscalService, PAYMENT_METHODS } from '../fiscal/fiscal.service';
 import { LedgerService } from '../ledger/ledger.service';
 
 /** Normat e TVSH-së në Kosovë (Ligji për TVSH): 18% standarde, 8% e reduktuar, 0%. */
@@ -60,6 +60,8 @@ export const InvoiceSchema = z.object({
   /** Vetëm për blerjet: numri në faturën e furnitorit */
   number: z.string().trim().min(1).max(60).optional(),
   notes: z.string().trim().max(1000).optional(),
+  /** Mënyra e pagesës që shënohet në kuponin fiskal */
+  paymentMethod: z.enum(PAYMENT_METHODS).default('other'),
   lines: z.array(InvoiceLineSchema).min(1, 'Fatura duhet të ketë të paktën një rresht').max(500),
   issue: z.boolean().default(false),
 });
@@ -104,7 +106,7 @@ export class InvoicesService {
   constructor(
     private readonly dbs: DbService,
     private readonly ledger: LedgerService,
-    @Inject(FISCAL_PROVIDER) private readonly fiscal: FiscalProvider,
+    private readonly fiscal: FiscalService,
   ) {}
 
   // ---------- Partnerët ----------
@@ -184,7 +186,7 @@ export class InvoicesService {
         const prepared = await this.prepare(tx, ctx, kind, input);
         await tx.insert(invoices).values({
           id, businessId: ctx.businessId, kind, partnerId: input.partnerId, issueDate: input.issueDate,
-          dueDate: input.dueDate, number: kind === 'purchase' ? input.number : null, notes: input.notes,
+          dueDate: input.dueDate, number: kind === 'purchase' ? input.number : null, notes: input.notes, paymentMethod: input.paymentMethod,
           isCreditNote: !!input.creditNoteOf, creditNoteOf: input.creditNoteOf ?? null,
           createdBy: ctx.userId, ...prepared.totals,
         });
@@ -207,7 +209,8 @@ export class InvoicesService {
           .update(invoices)
           .set({
             partnerId: input.partnerId, issueDate: input.issueDate, dueDate: input.dueDate ?? null,
-            number: inv.kind === 'purchase' ? (input.number ?? null) : null, notes: input.notes ?? null, ...prepared.totals,
+            number: inv.kind === 'purchase' ? (input.number ?? null) : null, notes: input.notes ?? null, paymentMethod: input.paymentMethod,
+            ...prepared.totals,
           })
           .where(eq(invoices.id, id));
         await tx.insert(invoiceLines).values(prepared.lines.map((l) => ({ ...l, businessId: ctx.businessId, invoiceId: id })));
@@ -237,24 +240,35 @@ export class InvoicesService {
   }
 
   /** Anulimi: storno e regjistrimit kontabël; fatura mbetet në regjistër me statusin "anuluar". */
-  cancel(ctx: BusinessContext, id: string, input: z.infer<typeof CancelSchema>) {
-    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+  /**
+   * Anulimi: storno e regjistrimit kontabël; fatura mbetet në regjistër me statusin "anuluar".
+   * Nëse fatura ka kupon fiskal, krijohet kuponi i anulimit (CANCEL) që i referohet kuponit të shitjes.
+   */
+  async cancel(ctx: BusinessContext, id: string, input: z.infer<typeof CancelSchema>) {
+    await this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const inv = await this.load(tx, id);
       if (inv.status !== 'issued') throw new BadRequestException('Vetëm faturat e lëshuara anulohen; drafti fshihet');
-      if (inv.fiscalStatus === 'fiscalized') {
-        throw new BadRequestException('Fatura e fiskalizuar nuk anulohet; lësho faturë kreditore');
-      }
       if (inv.creditNotes.some((c) => c.status !== 'cancelled')) throw new BadRequestException('Fatura ka fatura kreditore; anuloji ato së pari');
       if (Number(inv.paid) > 0) throw new BadRequestException('Fatura ka pagesa; anulo pagesat së pari');
+      const saleCoupon = inv.coupons.find((c) => c.type === (inv.isCreditNote ? 'return' : 'sale'));
+      if (inv.isCreditNote && saleCoupon) {
+        throw new BadRequestException('Fatura kreditore me kupon kthimi nuk anulohet; lësho një faturë të re shitjeje');
+      }
+      if (saleCoupon) {
+        await this.fiscal.createCouponInTx(tx, ctx, id, 'cancel', input.reason);
+      } else if (inv.fiscalStatus === 'fiscalized') {
+        throw new BadRequestException('Fatura e fiskalizuar nuk anulohet; lësho faturë kreditore');
+      }
       const reversalId = await this.ledger.insertReversal(tx, ctx, inv.journalEntryId!, input.date ?? inv.issueDate, 'invoice');
       await tx
         .update(invoices)
-        // Fatura në pritje që anulohet nuk dërgohet më te SEF-i.
-        .set({ status: 'cancelled', cancelEntryId: reversalId, cancelReason: input.reason, fiscalStatus: 'not_required' })
+        // Fatura pa kupon që anulohet nuk fiskalizohet më.
+        .set({ status: 'cancelled', cancelEntryId: reversalId, cancelReason: input.reason, ...(saleCoupon ? {} : { fiscalStatus: 'not_required' as const }) })
         .where(eq(invoices.id, id));
       await this.ledger.audit(tx, ctx, 'cancel', 'invoice', id, input);
-      return this.load(tx, id);
     });
+    await this.fiscal.sendPendingForInvoice(ctx, id);
+    return this.get(ctx, id);
   }
 
   /** Provon (sërish) fiskalizimin e një fature të shitjes. */
@@ -263,8 +277,16 @@ export class InvoicesService {
     if (inv.kind !== 'sale' || inv.status !== 'issued') throw new BadRequestException('Fiskalizohen vetëm faturat e shitjes të lëshuara');
     if (inv.fiscalStatus === 'fiscalized') return inv;
     if (inv.fiscalStatus === 'not_required') throw new BadRequestException('Kjo faturë nuk kërkon fiskalizim');
-    if (!this.fiscal.enabled) throw new BadRequestException('Nuk është lidhur ende asnjë SEF i certifikuar; fatura mbetet në pritje');
-    await this.sendToFiscal(ctx, id);
+    const type = inv.isCreditNote ? 'return' : 'sale';
+    const coupon = inv.coupons.find((c) => c.type === type);
+    if (!coupon) {
+      const created = await this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => this.fiscal.createCouponInTx(tx, ctx, id, type));
+      if (!created) throw new BadRequestException('Regjistro së pari pajisjen fiskale te ATK-ja (Fiskalizimi → Pajisja)');
+    } else if (coupon.status === 'rejected') {
+      await this.fiscal.resend(ctx, coupon.id);
+      return this.get(ctx, id);
+    }
+    await this.fiscal.sendPendingForInvoice(ctx, id);
     return this.get(ctx, id);
   }
 
@@ -395,15 +417,20 @@ export class InvoicesService {
     const entryId = await this.ledger.insertDraftInTx(tx, ctx, {
       date: inv.issueDate, description: `${label} · ${inv.partnerName}`, source: 'invoice', lines,
     });
-    const fiscalStatus = isSale && b.requiresFiscalization ? 'pending' : 'not_required';
+    // Kuponi fiskal kërkohet për shitjet te konsumatori final (blerësi pa NUI), UA 01/2026 neni 5;
+    // shitjet te bizneset bëhen me faturë tatimore. Kreditorja ndjek faturën origjinale.
+    const needsCoupon = isSale && b.requiresFiscalization && (cn ? inv.original?.fiscalStatus !== 'not_required' : !inv.partner.nui);
+    const fiscalStatus = needsCoupon ? 'pending' : 'not_required';
     const ref = cn && inv.original?.number ? ` (për faturën ${inv.original.number})` : '';
     const [issued] = await tx
       .update(invoices)
-      .set({ status: 'issued', journalEntryId: entryId, fiscalStatus, fiscalProvider: fiscalStatus === 'pending' ? this.fiscal.name : null })
+      .set({ status: 'issued', journalEntryId: entryId, fiscalStatus, fiscalProvider: fiscalStatus === 'pending' ? this.fiscal.providerName : null })
       .where(eq(invoices.id, id))
       .returning({ number: invoices.number });
     await this.ledger.postInTx(tx, ctx, entryId, `${label} nr. ${issued.number}${ref} · ${inv.partnerName}`);
     await this.ledger.audit(tx, ctx, 'issue', 'invoice', id, { journalEntryId: entryId, number: issued.number });
+    // Kuponi nënshkruhet bashkë me lëshimin (edhe pa lidhje me ATK-në), që QR-ja të printohet menjëherë.
+    if (needsCoupon) await this.fiscal.createCouponInTx(tx, ctx, id, cn ? 'return' : 'sale');
   }
 
   private async systemAccounts(tx: Tx) {
@@ -421,58 +448,11 @@ export class InvoicesService {
     };
   }
 
-  /** Ekzekuton punën në bazë, pastaj (jashtë transaksionit) provon fiskalizimin nëse duhet. */
+  /** Ekzekuton punën në bazë, pastaj (jashtë transaksionit) dërgon te ATK-ja kuponët e krijuar. */
   private async withFiscalization(ctx: BusinessContext, work: () => Promise<string>) {
     const id = await work();
-    const inv = await this.get(ctx, id);
-    if (inv.fiscalStatus === 'pending' && this.fiscal.enabled) {
-      await this.sendToFiscal(ctx, id);
-      return this.get(ctx, id);
-    }
-    return inv;
-  }
-
-  private async sendToFiscal(ctx: BusinessContext, id: string) {
-    const doc = await this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => this.fiscalDocument(tx, id));
-    let result;
-    try {
-      result = await this.fiscal.fiscalizeInvoice(doc);
-    } catch (e) {
-      result = { ok: false as const, error: `SEF nuk u përgjigj: ${(e as Error).message}` };
-    }
-    await this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
-      if (result.ok) {
-        await tx
-          .update(invoices)
-          .set({ fiscalStatus: 'fiscalized', fiscalProvider: this.fiscal.name, fiscalReference: result.reference, fiscalQrUrl: result.qrUrl ?? null, fiscalError: null, fiscalizedAt: new Date() })
-          .where(and(eq(invoices.id, id), eq(invoices.status, 'issued')));
-      } else {
-        await tx.update(invoices).set({ fiscalStatus: 'failed', fiscalProvider: this.fiscal.name, fiscalError: result.error }).where(eq(invoices.id, id));
-      }
-      await this.ledger.audit(tx, ctx, result.ok ? 'fiscalized' : 'fiscalize_failed', 'invoice', id, result);
-    });
-  }
-
-  private async fiscalDocument(tx: Tx, id: string): Promise<FiscalInvoiceDocument> {
-    const inv = await this.load(tx, id);
-    const [b] = await tx.select().from(businesses).where(eq(businesses.id, inv.businessId));
-    const vatBreakdown: FiscalInvoiceDocument['vatBreakdown'] = {};
-    for (const l of inv.lines) {
-      const k = String(Number(l.vatRate));
-      const cur = vatBreakdown[k] ?? { net: '0', vat: '0' };
-      vatBreakdown[k] = { net: new Decimal(cur.net).plus(l.net).toFixed(2), vat: new Decimal(cur.vat).plus(l.vat).toFixed(2) };
-    }
-    return {
-      invoiceId: inv.id, number: inv.number!, type: inv.isCreditNote ? 'credit_note' : 'invoice',
-      correctsNumber: inv.original?.number ?? undefined, issueDate: inv.issueDate, issuedAt: inv.issuedAt!.toISOString(), currency: inv.currency,
-      seller: { name: b.name, nui: b.nui, fiscalNumber: b.fiscalNumber, vatNumber: b.vatNumber, address: b.address },
-      buyer: { name: inv.partner.name, nui: inv.partner.nui, vatNumber: inv.partner.vatNumber, address: inv.partner.address },
-      lines: inv.lines.map((l) => ({
-        description: l.description, unit: l.unit, quantity: l.quantity, unitPrice: l.unitPrice, discountPct: l.discountPct,
-        vatRate: l.vatRate, net: l.net, vat: l.vat, gross: l.gross,
-      })),
-      vatBreakdown, netTotal: inv.netTotal, vatTotal: inv.vatTotal, grossTotal: inv.grossTotal,
-    };
+    await this.fiscal.sendPendingForInvoice(ctx, id);
+    return this.get(ctx, id);
   }
 
   private async load(tx: Tx, id: string) {
@@ -489,7 +469,7 @@ export class InvoicesService {
       .orderBy(asc(invoices.createdAt));
     const original = inv.creditNoteOf
       ? await tx
-          .select({ id: invoices.id, number: invoices.number, grossTotal: invoices.grossTotal, credited: sql<string>`${CREDITED}::text` })
+          .select({ id: invoices.id, number: invoices.number, grossTotal: invoices.grossTotal, fiscalStatus: invoices.fiscalStatus, credited: sql<string>`${CREDITED}::text` })
           .from(invoices)
           .where(eq(invoices.id, inv.creditNoteOf))
           .then((r) => r[0])
@@ -511,6 +491,15 @@ export class InvoicesService {
       .innerJoin(accounts, eq(accounts.id, invoiceLines.accountId))
       .where(eq(invoiceLines.invoiceId, id))
       .orderBy(asc(invoiceLines.lineNo));
-    return { ...inv, partner, partnerName: partner.name, lines, creditNotes, original, payments: payments.rows };
+    const coupons = await tx
+      .select({
+        id: fiscalCoupons.id, couponNo: fiscalCoupons.couponNo, type: fiscalCoupons.type, referenceCouponNo: fiscalCoupons.referenceCouponNo,
+        verificationNo: fiscalCoupons.verificationNo, env: fiscalCoupons.env, issuedAt: fiscalCoupons.issuedAt, qrCode: fiscalCoupons.qrCode,
+        status: fiscalCoupons.status, transactionNo: fiscalCoupons.transactionNo, reason: fiscalCoupons.reason, lastError: fiscalCoupons.lastError,
+      })
+      .from(fiscalCoupons)
+      .where(eq(fiscalCoupons.invoiceId, id))
+      .orderBy(asc(fiscalCoupons.couponNo));
+    return { ...inv, partner, partnerName: partner.name, lines, creditNotes, original, coupons, payments: payments.rows };
   }
 }
