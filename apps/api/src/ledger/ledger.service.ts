@@ -144,6 +144,9 @@ export class LedgerService {
       if (entry.source === 'year_close' || entry.source === 'year_close_reversal') {
         throw new BadRequestException('Ky regjistrim vjen nga mbyllja e vitit; rihape vitin te Mbyllja');
       }
+      if (entry.source === 'bank') {
+        throw new BadRequestException('Ky regjistrim vjen nga ekstrakti bankar; zhbëje barazimin te Banka');
+      }
       const newId = await this.insertReversal(tx, ctx, id, date);
       return this.loadEntry(tx, newId);
     });

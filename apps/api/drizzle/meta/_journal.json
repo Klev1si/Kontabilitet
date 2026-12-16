@@ -120,6 +120,20 @@
       "when": 1797464328573,
       "tag": "0016_inventory_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797464436618,
+      "tag": "0017_bank_statements",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797464437439,
+      "tag": "0018_bank_statement_rules",
+      "breakpoints": true
     }
   ]
 }

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
-import { accounts, invoices, partners, paymentAllocations, payments } from '../db/schema';
+import { accounts, bankStatementLines, invoices, partners, paymentAllocations, payments } from '../db/schema';
 import { INVOICE_ACCOUNTS } from '../invoices/invoices.service';
 import { LedgerService } from '../ledger/ledger.service';
 
@@ -81,42 +81,45 @@ export class PaymentsService {
    * Pjesa që nuk lidhet me fatura mbetet avans dhe mund të lidhet më vonë.
    */
   create(ctx: BusinessContext, input: PaymentInput) {
-    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
-      const [p] = await tx.select().from(partners).where(eq(partners.id, input.partnerId));
-      if (!p) throw new BadRequestException('Partneri nuk u gjet');
-      const [money] = await tx.select().from(accounts).where(eq(accounts.id, input.moneyAccountId));
-      if (!money || money.type !== 'asset' || !money.isPostable || !money.isActive) {
-        throw new BadRequestException('Zgjidh arkën ose bankën (llogari aktive aseti)');
-      }
-      this.checkAllocationTotal(input.amount, input.allocations);
-      const [counter] = await tx
-        .select({ id: accounts.id })
-        .from(accounts)
-        .where(and(eq(accounts.code, input.kind === 'receipt' ? INVOICE_ACCOUNTS.receivable : INVOICE_ACCOUNTS.payable), eq(accounts.isActive, true)));
-      if (!counter) throw new BadRequestException('Mungon llogaria 1200 ose 2100 në planin kontabël');
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => this.load(tx, await this.createInTx(tx, ctx, input)));
+  }
 
-      const id = randomUUID();
-      await tx.insert(payments).values({
-        id, businessId: ctx.businessId, kind: input.kind, partnerId: input.partnerId, date: input.date, amount: input.amount,
-        moneyAccountId: input.moneyAccountId, reference: input.reference, notes: input.notes, createdBy: ctx.userId,
-      });
-      await this.insertAllocations(tx, ctx, id, input.allocations);
+  /** Krijon dhe poston pagesën brenda një transaksioni ekzistues (p.sh. nga ekstrakti bankar). Kthen id-në. */
+  async createInTx(tx: Tx, ctx: BusinessContext, input: PaymentInput) {
+    const [p] = await tx.select().from(partners).where(eq(partners.id, input.partnerId));
+    if (!p) throw new BadRequestException('Partneri nuk u gjet');
+    const [money] = await tx.select().from(accounts).where(eq(accounts.id, input.moneyAccountId));
+    if (!money || money.type !== 'asset' || !money.isPostable || !money.isActive) {
+      throw new BadRequestException('Zgjidh arkën ose bankën (llogari aktive aseti)');
+    }
+    this.checkAllocationTotal(input.amount, input.allocations);
+    const [counter] = await tx
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(and(eq(accounts.code, input.kind === 'receipt' ? INVOICE_ACCOUNTS.receivable : INVOICE_ACCOUNTS.payable), eq(accounts.isActive, true)));
+    if (!counter) throw new BadRequestException('Mungon llogaria 1200 ose 2100 në planin kontabël');
 
-      const receipt = input.kind === 'receipt';
-      const label = receipt ? 'Arkëtim nga' : 'Pagesë te';
-      const ref = input.reference ? ` (${input.reference})` : '';
-      const entryId = await this.ledger.insertDraftInTx(tx, ctx, {
-        date: input.date, description: `${label} ${p.name}${ref}`, source: 'payment',
-        lines: [
-          { accountId: receipt ? input.moneyAccountId : counter.id, debit: input.amount, credit: '0' },
-          { accountId: receipt ? counter.id : input.moneyAccountId, debit: '0', credit: input.amount, memo: p.name },
-        ],
-      });
-      await this.ledger.postInTx(tx, ctx, entryId);
-      await tx.update(payments).set({ journalEntryId: entryId }).where(eq(payments.id, id));
-      await this.ledger.audit(tx, ctx, 'create', 'payment', id, input);
-      return this.load(tx, id);
+    const id = randomUUID();
+    await tx.insert(payments).values({
+      id, businessId: ctx.businessId, kind: input.kind, partnerId: input.partnerId, date: input.date, amount: input.amount,
+      moneyAccountId: input.moneyAccountId, reference: input.reference, notes: input.notes, createdBy: ctx.userId,
     });
+    await this.insertAllocations(tx, ctx, id, input.allocations);
+
+    const receipt = input.kind === 'receipt';
+    const label = receipt ? 'Arkëtim nga' : 'Pagesë te';
+    const ref = input.reference ? ` (${input.reference})` : '';
+    const entryId = await this.ledger.insertDraftInTx(tx, ctx, {
+      date: input.date, description: `${label} ${p.name}${ref}`, source: 'payment',
+      lines: [
+        { accountId: receipt ? input.moneyAccountId : counter.id, debit: input.amount, credit: '0' },
+        { accountId: receipt ? counter.id : input.moneyAccountId, debit: '0', credit: input.amount, memo: p.name },
+      ],
+    });
+    await this.ledger.postInTx(tx, ctx, entryId);
+    await tx.update(payments).set({ journalEntryId: entryId }).where(eq(payments.id, id));
+    await this.ledger.audit(tx, ctx, 'create', 'payment', id, input);
+    return id;
   }
 
   /** Lidh pjesën e pashpërndarë (avansin) me fatura. */
@@ -133,13 +136,22 @@ export class PaymentsService {
 
   cancel(ctx: BusinessContext, id: string, input: z.infer<typeof CancelPaymentSchema>) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
-      const pay = await this.load(tx, id);
-      if (pay.status !== 'posted') throw new BadRequestException('Pagesa është anuluar tashmë');
-      const reversalId = await this.ledger.insertReversal(tx, ctx, pay.journalEntryId!, input.date ?? pay.date, 'payment');
-      await tx.update(payments).set({ status: 'cancelled', cancelEntryId: reversalId, cancelReason: input.reason }).where(eq(payments.id, id));
-      await this.ledger.audit(tx, ctx, 'cancel', 'payment', id, input);
+      await this.cancelInTx(tx, ctx, id, input);
       return this.load(tx, id);
     });
+  }
+
+  /** Anulon pagesën me storno. Rreshti i bankës i barazuar me të kthehet i hapur. */
+  async cancelInTx(tx: Tx, ctx: BusinessContext, id: string, input: z.infer<typeof CancelPaymentSchema>) {
+    const pay = await this.load(tx, id);
+    if (pay.status !== 'posted') throw new BadRequestException('Pagesa është anuluar tashmë');
+    const reversalId = await this.ledger.insertReversal(tx, ctx, pay.journalEntryId!, input.date ?? pay.date, 'payment');
+    await tx.update(payments).set({ status: 'cancelled', cancelEntryId: reversalId, cancelReason: input.reason }).where(eq(payments.id, id));
+    await tx
+      .update(bankStatementLines)
+      .set({ status: 'open', paymentId: null, createdPayment: false })
+      .where(eq(bankStatementLines.paymentId, id));
+    await this.ledger.audit(tx, ctx, 'cancel', 'payment', id, input);
   }
 
   private checkAllocationTotal(amount: string, allocations: { invoiceId: string; amount: string }[], msg = 'Shuma e shpërndarë te faturat e kalon shumën e pagesës') {
