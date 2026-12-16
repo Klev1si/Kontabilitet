@@ -19,6 +19,7 @@ describe('SEF: kuponët fiskalë drejt ATK-së', () => {
   let acc: Record<string, string>;
   let consumer: string;
   let company: string;
+  let firmId: string;
   const base = () => `/businesses/${biz}`;
   const sale = (partnerId: string, description = 'Mall', extra: Record<string, unknown> = {}) =>
     http.post(`${base()}/invoices`).send({
@@ -34,6 +35,7 @@ describe('SEF: kuponët fiskalë drejt ATK-së', () => {
     const reg = await http.post('/auth/register').send({ firmName: 'SEF Test', fullName: 'Operatori Test', email: 'sef@test.ks', password: 'fjalekalim-i-gjate' });
     const b = await http.post('/businesses').send({ firmId: reg.body.firmId, name: 'Dyqani SEF', categoryKey: 'retail', nui: '811999001', vatRegistered: true });
     biz = b.body.id;
+    firmId = reg.body.firmId;
     acc = Object.fromEntries((await http.get(`${base()}/accounts`)).body.map((a: { code: string; id: string }) => [a.code, a.id]));
     consumer = (await http.post(`${base()}/partners`).send({ kind: 'customer', name: 'Konsumatori' })).body.id;
     company = (await http.post(`${base()}/partners`).send({ kind: 'customer', name: 'Biznesi Blerës', nui: '810999002' })).body.id;
@@ -166,5 +168,20 @@ describe('SEF: kuponët fiskalë drejt ATK-së', () => {
       env: 'test', fiscalizationNo: 'FN-TEST-1', branchId: '1', posId: '9', applicationId: '1234', location: 'Prishtinë',
     });
     expect(r.status).toBe(400);
+  });
+  it('biznesi i një kategorie pa detyrim fiskalizimi lëshon kupon kur ka pajisje të regjistruar', async () => {
+    const b = await http.post('/businesses').send({ firmId, name: 'Prodhuesi SEF', categoryKey: 'manufacturing', nui: '811999003', vatRegistered: false });
+    const id = b.body.id;
+    const a = Object.fromEntries((await http.get(`/businesses/${id}/accounts`)).body.map((x: { code: string; id: string }) => [x.code, x.id]));
+    const p = (await http.post(`/businesses/${id}/partners`).send({ kind: 'customer', name: 'Filan' })).body.id;
+    const inv = () => http.post(`/businesses/${id}/invoices`).send({
+      kind: 'sale', partnerId: p, issueDate: '2026-12-01', issue: true, paymentMethod: 'cash',
+      lines: [{ description: 'Produkt', quantity: '1', unitPrice: '5', vatRate: '0', accountId: a['4100'] }],
+    });
+    expect((await inv()).body.fiscalStatus).toBe('not_required');
+    await onboardMockDevice(http, id);
+    const r = await inv();
+    expect(r.body.fiscalStatus).toBe('fiscalized');
+    expect(r.body.coupons[0]).toMatchObject({ type: 'sale', status: 'sent' });
   });
 });

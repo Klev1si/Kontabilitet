@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
-import { accounts, businessCategories, businesses, fiscalCoupons, invoiceLines, invoices, partners } from '../db/schema';
+import { accounts, businessCategories, businesses, fiscalCoupons, fiscalDevices, invoiceLines, invoices, partners } from '../db/schema';
 import { FiscalService, PAYMENT_METHODS } from '../fiscal/fiscal.service';
 import { LedgerService } from '../ledger/ledger.service';
 
@@ -419,7 +419,10 @@ export class InvoicesService {
     });
     // Kuponi fiskal kërkohet për shitjet te konsumatori final (blerësi pa NUI), UA 01/2026 neni 5;
     // shitjet te bizneset bëhen me faturë tatimore. Kreditorja ndjek faturën origjinale.
-    const needsCoupon = isSale && b.requiresFiscalization && (cn ? inv.original?.fiscalStatus !== 'not_required' : !inv.partner.nui);
+    // Biznesi që ka regjistruar pajisje fiskale te ATK-ja lëshon kupon pavarësisht kategorisë.
+    const [device] = await tx.select({ onboardedAt: fiscalDevices.onboardedAt }).from(fiscalDevices).where(eq(fiscalDevices.businessId, ctx.businessId));
+    const fiscalizes = b.requiresFiscalization || !!device?.onboardedAt;
+    const needsCoupon = isSale && fiscalizes && (cn ? inv.original?.fiscalStatus !== 'not_required' : !inv.partner.nui);
     const fiscalStatus = needsCoupon ? 'pending' : 'not_required';
     const ref = cn && inv.original?.number ? ` (për faturën ${inv.original.number})` : '';
     const [issued] = await tx
