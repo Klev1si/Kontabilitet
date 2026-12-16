@@ -119,6 +119,17 @@ async function main() {
       lines: [{ accountId: acc['5600'], debit: '4.50' }, { accountId: acc['1110'], credit: '4.50' }],
     }), 'komisioni');
 
+    // Pagat: dy punonjës dhe lista e muajit të kaluar, e postuar dhe e paguar
+    const emp = (body: object) => ok(http.post(`${base}/payroll/employees`).send(body), 'punonjësi');
+    await emp({ firstName: 'Arta', lastName: 'Berisha', personalNo: '1100000001', position: 'Shitëse', startDate: daysAgo(400), grossSalary: '650', iban: 'XK051212012345678906' });
+    await emp({ firstName: 'Blerim', lastName: 'Morina', personalNo: '1100000002', position: 'Magazinier', startDate: daysAgo(200), grossSalary: '550', employeePensionRate: '7' });
+    const prev = new Date();
+    prev.setDate(1);
+    prev.setMonth(prev.getMonth() - 1);
+    const run = await ok(http.post(`${base}/payroll/runs`).send({ year: prev.getFullYear(), month: prev.getMonth() + 1 }), 'lista e pagave');
+    await ok(http.post(`${base}/payroll/runs/${run.id}/post`), 'postimi i pagave');
+    await ok(http.post(`${base}/payroll/runs/${run.id}/pay`).send({ what: 'net', date: daysAgo(new Date().getDate() - 1), moneyAccountId: acc['1110'] }), 'pagesa e pagave');
+
     console.log('Të dhënat demo u krijuan.');
     console.log(`Kyçu në http://localhost:3000/login me ${DEMO_EMAIL} / ${DEMO_PASSWORD}`);
   } finally {

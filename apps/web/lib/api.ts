@@ -260,6 +260,92 @@ export type ControlReport = {
 /** Verifikimi i zinxhirit hash të regjistrit të auditimit */
 export type AuditVerify = { ok: boolean; checked: number; lastSeq: number | null; brokenSeq: number | null; reason: string | null; verifiedAt: string };
 
+/** Shkarkon një skedar nga API-ja (p.sh. Excel) me emrin që jep serveri. */
+export async function download(path: string, fallbackName = 'skedari.xlsx') {
+  const res = await fetch(`/api${path}`, { credentials: 'include' });
+  if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).message ?? 'Shkarkimi dështoi');
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ---------- Pagat ----------
+
+export type EmploymentType = 'primary' | 'secondary';
+export type Employee = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  personalNo: string;
+  position: string | null;
+  startDate: string;
+  endDate: string | null;
+  employmentType: EmploymentType;
+  grossSalary: string;
+  employeePensionRate: string;
+  employerPensionRate: string;
+  iban: string | null;
+  isActive: boolean;
+};
+export type PayrollStatus = 'draft' | 'posted' | 'cancelled';
+export type PayrollRunSummary = {
+  id: string;
+  year: number;
+  month: number;
+  status: PayrollStatus;
+  postingDate: string;
+  gross: string;
+  employeePension: string;
+  employerPension: string;
+  tax: string;
+  net: string;
+  netPaid: boolean;
+  taxesPaid: boolean;
+  employeeCount: number;
+};
+export type PayrollLine = {
+  id: string;
+  employeeId: string;
+  fullName: string;
+  personalNo: string;
+  employmentType: EmploymentType;
+  gross: string;
+  employeePensionRate: string;
+  employerPensionRate: string;
+  employeePension: string;
+  employerPension: string;
+  taxable: string;
+  tax: string;
+  net: string;
+};
+export type TaxBand = { upTo: number | null; rate: number };
+export type WageTaxRules = { from: string; primary: TaxBand[]; secondaryRate: number };
+export type PayrollRun = Omit<PayrollRunSummary, 'netPaid' | 'taxesPaid' | 'employeeCount'> & {
+  monthName: string;
+  notes: string | null;
+  journalEntryId: string | null;
+  netPaidEntryId: string | null;
+  taxesPaidEntryId: string | null;
+  cancelReason: string | null;
+  employerCost: string;
+  dueToAtk: string;
+  rules: WageTaxRules;
+  lines: PayrollLine[];
+};
+export type Payslip = { gross: string; employeePension: string; employerPension: string; taxable: string; tax: string; net: string; employerCost: string; rules: WageTaxRules };
+type BookSum = { gross: string; employeePension: string; employerPension: string; taxable: string; tax: string; net: string };
+export type PayrollBook = {
+  year: number;
+  employees: { employeeId: string; fullName: string; personalNo: string; months: Record<string, string>; sum: BookSum }[];
+  months: (BookSum & { month: number })[];
+  total: BookSum;
+};
+export const MONTHS = ['Janar', 'Shkurt', 'Mars', 'Prill', 'Maj', 'Qershor', 'Korrik', 'Gusht', 'Shtator', 'Tetor', 'Nëntor', 'Dhjetor'];
+
 // ---------- Stoku ----------
 
 export type ItemKind = 'goods' | 'service';
