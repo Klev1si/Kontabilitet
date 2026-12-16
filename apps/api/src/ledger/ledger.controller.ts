@@ -115,4 +115,12 @@ export class LedgerController {
   reopenYear(@Ctx() ctx: BusinessContext, @Param('year', ParseIntPipe) year: number) {
     return this.ledger.reopenYear(ctx, year);
   }
+
+  /** Kontrolli i integritetit të regjistrit të auditimit (zinxhiri hash). */
+  @Get('audit/verify')
+  @RequirePermission('reports.read')
+  verifyAudit(@Ctx() ctx: BusinessContext) {
+    return this.ledger.verifyAudit(ctx);
+  }
+
 }

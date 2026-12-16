@@ -78,6 +78,13 @@
       "when": 1797432677748,
       "tag": "0010_auth_events_coupon_prints_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797439599200,
+      "tag": "0011_audit_hash_chain",
+      "breakpoints": true
     }
   ]
 }

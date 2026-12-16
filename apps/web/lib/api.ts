@@ -250,3 +250,6 @@ export type ControlReport = {
   days: { date: string; sales: number; returns: number; cancels: number; net: number; count: number }[];
   integrity: { checked: number; invalidSignatures: number[]; gaps: number[]; ok: boolean };
 };
+
+/** Verifikimi i zinxhirit hash të regjistrit të auditimit */
+export type AuditVerify = { ok: boolean; checked: number; lastSeq: number | null; brokenSeq: number | null; reason: string | null; verifiedAt: string };
