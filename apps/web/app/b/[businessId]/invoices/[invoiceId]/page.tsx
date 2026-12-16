@@ -182,7 +182,7 @@ export default function InvoicePage() {
                 <td>
                   {l.description}
                   {l.vatExemptionReason && <span className="block text-xs text-slate-500">TVSH 0%: {l.vatExemptionReason}</span>}
-                  <span className="block text-xs text-slate-400 print:hidden">{l.accountCode} · {l.accountName}</span>
+                  <span className="block text-xs text-slate-400 print:hidden">{l.accountCode} · {l.accountName}{l.ediZeroCode ? ` · EDI [${l.ediZeroCode}]` : ''}</span>
                 </td>
                 <td className="num">{qty(l.quantity)} {l.unit}</td>
                 <td className="num">{eur(l.unitPrice)}</td>

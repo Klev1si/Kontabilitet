@@ -43,6 +43,13 @@
       "when": 1797376506398,
       "tag": "0005_payment_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797379224424,
+      "tag": "0006_year_close_edi",
+      "breakpoints": true
     }
   ]
 }
