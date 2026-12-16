@@ -14,7 +14,7 @@ const RegisterSchema = z.object({
   firmName: z.string().trim().min(2).max(200),
   fullName: z.string().trim().min(2).max(200),
   email: z.email().max(320),
-  password: z.string().min(10, 'Fjalëkalimi duhet të ketë të paktën 10 karaktere').max(200),
+  password: z.string().min(12, 'Fjalëkalimi duhet të ketë të paktën 12 karaktere (kërkesë e ATK-së për SEF)').max(200),
 });
 const LoginSchema = z.object({ email: z.email(), password: z.string().min(1) });
 

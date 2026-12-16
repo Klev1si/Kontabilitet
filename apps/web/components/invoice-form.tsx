@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
-import { api, eur, type Account, type Invoice, type InvoiceKind, type Partner } from '@/lib/api';
+import { api, eur, PAYMENT_METHOD, type Account, type Invoice, type InvoiceKind, type Partner, type PaymentMethod } from '@/lib/api';
 import { lineAmounts } from '@/lib/invoice-math';
 import { useBusiness } from '@/components/business-context';
 
@@ -53,6 +53,7 @@ export function InvoiceForm({
   const [dueDate, setDueDate] = useState(invoice?.dueDate ?? '');
   const [number, setNumber] = useState(invoice?.kind === 'purchase' ? (invoice.number ?? '') : '');
   const [notes, setNotes] = useState(invoice?.notes ?? '');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(invoice?.paymentMethod ?? 'other');
   const [lines, setLines] = useState<Line[]>(
     source?.lines.map((l) => ({
       description: l.description, unit: l.unit, quantity: String(Number(l.quantity)), unitPrice: String(Number(l.unitPrice)),
@@ -115,7 +116,7 @@ export function InvoiceForm({
     setError(undefined);
     try {
       const body = {
-        partnerId, issueDate, dueDate: dueDate || undefined, notes: notes || undefined, issue,
+        partnerId, issueDate, dueDate: dueDate || undefined, notes: notes || undefined, paymentMethod, issue,
         number: !isSale && number ? number : undefined,
         lines: lines.map((l) => ({
           description: l.description, unit: l.unit || 'copë', quantity: l.quantity, unitPrice: l.unitPrice,
@@ -172,7 +173,15 @@ export function InvoiceForm({
             <input className="input" id="number" value={number} onChange={(e) => setNumber(e.target.value)} />
           </div>
         )}
-        <div className={isSale ? 'sm:col-span-4' : 'sm:col-span-2'}>
+        {isSale && (
+          <div className="sm:col-span-2">
+            <label className="label" htmlFor="paymentMethod">Mënyra e pagesës (për kuponin fiskal)</label>
+            <select className="input" id="paymentMethod" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}>
+              {Object.entries(PAYMENT_METHOD).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </div>
+        )}
+        <div className="sm:col-span-2">
           <label className="label" htmlFor="notes">Shënime</label>
           <input className="input" id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
         </div>

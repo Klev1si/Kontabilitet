@@ -4,6 +4,8 @@ import { BusinessGuard } from './businesses/business-access';
 import { BusinessesController } from './businesses/businesses.controller';
 import { DbModule } from './db/db.module';
 import { FISCAL_PROVIDER, fiscalProviderFromEnv } from './fiscal/fiscal-provider';
+import { FiscalController } from './fiscal/fiscal.controller';
+import { FiscalService } from './fiscal/fiscal.service';
 import { InvoicesController } from './invoices/invoices.controller';
 import { InvoicesService } from './invoices/invoices.service';
 import { LedgerController } from './ledger/ledger.controller';
@@ -15,10 +17,11 @@ import { ReportsService } from './reports/reports.service';
 
 @Module({
   imports: [DbModule, AuthModule],
-  controllers: [BusinessesController, LedgerController, InvoicesController, PaymentsController, ReportsController],
+  controllers: [BusinessesController, LedgerController, InvoicesController, PaymentsController, ReportsController, FiscalController],
   providers: [
     LedgerService,
     InvoicesService,
+    FiscalService,
     PaymentsService,
     ReportsService,
     BusinessGuard,

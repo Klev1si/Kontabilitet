@@ -226,6 +226,8 @@ export const invoices = pgTable('invoices', {
   fiscalQrUrl: text('fiscal_qr_url'),
   fiscalError: text('fiscal_error'),
   fiscalizedAt: timestamp('fiscalized_at', { withTimezone: true }),
+  /** Mënyra e pagesës që shkon te kuponi fiskal (cash, card, voucher, cheque, other) */
+  paymentMethod: text('payment_method').notNull().default('other'),
   createdBy: uuid('created_by').notNull().references(() => users.id),
   issuedAt: timestamp('issued_at', { withTimezone: true }),
   cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
@@ -240,6 +242,7 @@ export const invoices = pgTable('invoices', {
     .where(sql`${t.kind} = 'purchase' and ${t.status} <> 'cancelled'`),
   check('invoices_due_ck', sql`${t.dueDate} is null or ${t.dueDate} >= ${t.issueDate}`),
   check('invoices_totals_ck', sql`${t.grossTotal} = ${t.netTotal} + ${t.vatTotal}`),
+  check('invoices_payment_method_ck', sql`${t.paymentMethod} in ('cash', 'card', 'voucher', 'cheque', 'other')`),
 ]);
 
 export const invoiceLines = pgTable('invoice_lines', {
@@ -319,6 +322,93 @@ export const paymentAllocations = pgTable('payment_allocations', {
   index('payment_allocations_payment_idx').on(t.paymentId),
   check('payment_allocations_amount_ck', sql`${t.amount} > 0`),
 ]);
+
+// ---------- Fiskalizimi (SEF i Kontabilist-it drejt ATK-së, RLS) ----------
+
+/**
+ * Pajisja fiskale (POS/SEF) e biznesit: identifikimi te ATK-ja dhe çelësi i vet ECDSA P-256.
+ * Çelësi privat ruhet vetëm i enkriptuar dhe nuk del kurrë nga serveri.
+ */
+export const fiscalDevices = pgTable('fiscal_devices', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  /** test = mjedisi i testimit i ATK-së; prod vetëm pas certifikimit */
+  env: text('env').notNull().default('test'),
+  /** Numri i fiskalizimit nga EDI */
+  fiscalizationNo: text('fiscalization_no').notNull(),
+  branchId: text('branch_id').notNull(),
+  posId: text('pos_id').notNull(),
+  /** Kodi i aplikacionit (SEF) që jep ATK-ja pas certifikimit */
+  applicationId: text('application_id').notNull(),
+  location: text('location').notNull(),
+  /** Lloji/kategoria e artikullit në kupon (fusha Type) */
+  itemType: text('item_type').notNull().default('TT'),
+  /** Emri i biznesit siç e kthen ATK-ja te verifikimi */
+  atkBusinessName: text('atk_business_name'),
+  publicKeyPem: text('public_key_pem'),
+  privateKeyEnc: text('private_key_enc'),
+  certificatePem: text('certificate_pem'),
+  onboardedAt: timestamp('onboarded_at', { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('fiscal_devices_business_uq').on(t.businessId),
+  check('fiscal_devices_env_ck', sql`${t.env} in ('test', 'prod')`),
+  check('fiscal_devices_ids_ck', sql`${t.branchId} ~ '^[0-9]{1,18}$' and ${t.posId} ~ '^[0-9]{1,18}$' and ${t.applicationId} ~ '^[0-9]{1,18}$'`),
+]);
+
+/**
+ * Kuponi fiskal: krijohet dhe nënshkruhet një herë (bashkë me QR-në), pastaj dërgohet te ATK-ja.
+ * Përmbajtja nuk ndryshon kurrë (WORM); ndryshon vetëm gjendja e dërgimit. Ridërgimi përdor të njëjtin nënshkrim.
+ */
+export const fiscalCoupons = pgTable('fiscal_coupons', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  deviceId: uuid('device_id').notNull().references(() => fiscalDevices.id),
+  invoiceId: uuid('invoice_id').notNull().references(() => invoices.id),
+  /** CouponId: unik për biznesin, jepet nga baza */
+  couponNo: integer('coupon_no'),
+  /** sale = shitje, cancel = anulim, return = kthim */
+  type: text('type').notNull(),
+  /** Për anulimin/kthimin: numri i kuponit origjinal të shitjes */
+  referenceCouponNo: integer('reference_coupon_no'),
+  verificationNo: text('verification_no').notNull(),
+  env: text('env').notNull(),
+  issuedAt: timestamp('issued_at', { withTimezone: true }).notNull(),
+  /** PosCoupon Protobuf në Base64 dhe nënshkrimi i tij */
+  details: text('details').notNull(),
+  signature: text('signature').notNull(),
+  /** Teksti i kodit QR (CitizenCoupon|nënshkrimi) */
+  qrCode: text('qr_code').notNull(),
+  reason: text('reason'),
+  status: text('status').notNull().default('pending'),
+  transactionNo: text('transaction_no'),
+  attempts: integer('attempts').notNull().default(0),
+  nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+  lastError: text('last_error'),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('fiscal_coupons_no_uq').on(t.businessId, t.couponNo),
+  uniqueIndex('fiscal_coupons_verification_uq').on(t.verificationNo),
+  uniqueIndex('fiscal_coupons_invoice_type_uq').on(t.invoiceId, t.type),
+  index('fiscal_coupons_due_idx').on(t.status, t.nextAttemptAt),
+  check('fiscal_coupons_type_ck', sql`${t.type} in ('sale', 'cancel', 'return')`),
+  check('fiscal_coupons_status_ck', sql`${t.status} in ('pending', 'sent', 'rejected')`),
+  check('fiscal_coupons_ref_ck', sql`(${t.type} = 'sale') = (${t.referenceCouponNo} is null)`),
+]);
+
+/** Ngjarjet teknike të fiskalizimit (mungesë lidhjeje, rikthim, refuzim, onboarding), me datë dhe orë. */
+export const fiscalEvents = pgTable('fiscal_events', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  deviceId: uuid('device_id').references(() => fiscalDevices.id),
+  couponId: uuid('coupon_id').references(() => fiscalCoupons.id),
+  kind: text('kind').notNull(),
+  detail: text('detail'),
+  at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('fiscal_events_business_idx').on(t.businessId, t.at)]);
 
 /**
  * Mbyllja e vitit: regjistrimi që kalon të hyrat dhe shpenzimet e vitit te 3200 (Fitimi i mbajtur).

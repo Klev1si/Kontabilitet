@@ -24,7 +24,7 @@ Plani i plotë i projektit (ATK, fiskalizimi, modulet, fazat): https://claude.ai
 - Librat e shitjes dhe të blerjes: një rresht për çdo faturë (baza dhe TVSH 18%/8%/0%), kreditoret me minus, eksport CSV dhe printim
 - Pasqyra e të ardhurave (fitimi/humbja) dhe bilanci (asetet = detyrimet + kapitali, me fitimin e vitit të ndarë)
 - Mbyllja e muajit në web: gjendja e 12 muajve, draftet që bllokojnë, paralajmërime për faturat draft dhe pa fiskalizuar, rihapja (leja `period.reopen`)
-- Fiskalizimi përmes një SEF-i të certifikuar (adapter `FiscalProvider`; asnjë SEF i lidhur ende)
+- SEF i vetë Kontabilist-it drejt ATK-së: kuponë fiskalë me QR (shitje, anulim, kthim), pajisja fiskale, punë pa lidhje
 
 Rregullat kryesore zbatohen edhe nga baza, jo vetëm nga kodi:
 debi = kredi, regjistrimi i postuar nuk ndryshohet, periudha e mbyllur nuk pranon postime,
@@ -44,11 +44,25 @@ dhe TVSH-në, dhe fatura e fiskalizuar nuk anulohet.
 
 Biznesi pa TVSH shet vetëm me 0% dhe TVSH-në e blerjeve e shton te kostoja.
 
-### Fiskalizimi
+### Fiskalizimi (SEF i Kontabilist-it)
 
-`FISCAL_PROVIDER` zgjedh adapterin: `none` (parazgjedhje, faturat që kërkojnë fiskalizim mbeten "Në pritje")
-ose `mock` (vetëm zhvillim dhe teste). Fiskalizimi provohet pas lëshimit, jashtë transaksionit; nëse SEF-i dështon,
-fatura mbetet e lëshuar dhe provohet sërish me "Fiskalizo". Adapteri për SEF-in e zgjedhur shtohet në `apps/api/src/fiscal/`.
+Kontabilist përgatitet të certifikohet nga ATK si Softuer Elektronik Fiskal (SEF), sipas UA (MF) 01/2026
+dhe dokumentacionit zyrtar të API-së (https://github.com/fiskalizimi). Kodi është në `apps/api/src/fiscal/`.
+
+- Kuponi fiskal kërkohet për shitjet te konsumatori final (blerësi pa NUI) në kategoritë me detyrim fiskalizimi.
+  Shitjet te bizneset bëhen me faturë tatimore, pa kupon.
+- Pajisja fiskale (faqja **Fiskalizimi**): numri i fiskalizimit nga EDI, Branch ID, POS ID, Application ID nga ATK.
+  "Regjistro te ATK-ja" krijon çelësin ECDSA P-256 të pajisjes, merr kodin e verifikimit (`/ca/verify/{nui}`),
+  dërgon CSR-në (`/ca/signcsr`) dhe ruan certifikatën. Çelësi privat ruhet i enkriptuar (AES-256-GCM, `FISCAL_KEY_SECRET`).
+- Lëshimi i faturës krijon kuponin: `PosCoupon` në Protobuf, i nënshkruar (SHA-256 + ECDSA, Base64), dhe QR-në
+  (`CitizenCoupon|nënshkrimi`). Kuponi dërgohet te `/pos/coupon`; ATK kthen numrin e transaksionit.
+- Anulimi i faturës me kupon lëshon kupon **Anulimi**; fatura kreditore lëshon kupon **Kthimi**, të dy me referencë te kuponi i shitjes.
+- Pa lidhje me ATK-në kuponi lëshohet dhe printohet me QR, ruhet "Në pritje" dhe ridërgohet automatikisht
+  (çdo minutë, me pritje në rritje); ngjarjet teknike regjistrohen me datë dhe orë. Kuponët pas 48 orësh shënohen.
+- Kuponët janë të pandryshueshëm në bazë (WORM): numër rendor pa boshllëqe, pa ndryshim përmbajtjeje, pa fshirje.
+
+`FISCAL_PROVIDER`: `none` (parazgjedhje, pa dërgim), `mock` (simulues lokal për zhvillim dhe teste) ose `atk`
+(mjedisi i testimit i ATK-së; prodhimi vetëm me `ATK_ALLOW_PROD=true` pas certifikimit).
 
 ## Struktura
 

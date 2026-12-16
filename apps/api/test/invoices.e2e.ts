@@ -4,6 +4,7 @@ import { Client } from 'pg';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { computeLine } from '../src/invoices/invoices.service';
+import { onboardMockDevice } from './fiscal-helper';
 
 process.env.DATABASE_URL ??= 'postgres://kontabilist_app:kontabilist_app@localhost:5432/kontabilist_test';
 process.env.JWT_SECRET ??= 'test-secret-test-secret-test-secret-123';
@@ -35,6 +36,7 @@ describe('Faturat', () => {
   let biz: string;
   let acc: Record<string, string>;
   let customer: string;
+  let consumer: string;
   let supplier: string;
   const base = () => `/businesses/${biz}`;
   const tb = async () => {
@@ -50,6 +52,8 @@ describe('Faturat', () => {
     http = owner.agent;
     const b = await http.post('/businesses').send({ firmId: owner.firmId, name: 'Shitore Iliria', categoryKey: 'retail', nui: '811111111', vatRegistered: true });
     biz = b.body.id;
+    await onboardMockDevice(http, biz);
+    consumer = (await http.post(`${base()}/partners`).send({ kind: 'customer', name: 'Konsumatori final' })).body.id;
     const accounts = await http.get(`${base()}/accounts`);
     acc = Object.fromEntries(accounts.body.map((a: { code: string; id: string }) => [a.code, a.id]));
     const c = await http.post(`${base()}/partners`).send({ kind: 'customer', name: 'Klienti SH.P.K.', nui: '810000001' });
@@ -63,9 +67,9 @@ describe('Faturat', () => {
     await app?.close();
   });
 
-  it('lëshon faturë shitjeje: numër rendor, postim në libër dhe fiskalizim', async () => {
+  it('lëshon faturë shitjeje për konsumatorin final: numër rendor, postim në libër dhe kupon fiskal', async () => {
     const r = await http.post(`${base()}/invoices`).send({
-      kind: 'sale', partnerId: customer, issueDate: '2026-11-05', issue: true,
+      kind: 'sale', partnerId: consumer, paymentMethod: 'cash', issueDate: '2026-11-05', issue: true,
       lines: [
         { description: 'Mall A', quantity: '10', unitPrice: '10', vatRate: 18, accountId: acc['4100'] },
         { description: 'Ushqim', quantity: '2', unitPrice: '25', discountPct: '10', vatRate: 8, accountId: acc['4100'] },
@@ -75,7 +79,10 @@ describe('Faturat', () => {
     expect(r.body).toMatchObject({
       status: 'issued', number: '2026-00001', netTotal: '145.00', vatTotal: '21.60', grossTotal: '166.60', fiscalStatus: 'fiscalized',
     });
-    expect(r.body.fiscalReference).toContain('TEST-2026-00001');
+    expect(r.body.fiscalReference).toMatch(/^\d+$/);
+    expect(r.body.coupons).toHaveLength(1);
+    expect(r.body.coupons[0]).toMatchObject({ couponNo: 1, type: 'sale', status: 'sent', transactionNo: r.body.fiscalReference });
+    expect(r.body.coupons[0].qrCode).toMatch(/^[A-Za-z0-9+/=]+\|[A-Za-z0-9+/=]+$/);
     const je = await http.get(`${base()}/journal/${r.body.journalEntryId}`);
     expect(je.body).toMatchObject({ status: 'posted', source: 'invoice' });
     expect(je.body.description).toContain('2026-00001');
@@ -174,21 +181,15 @@ describe('Faturat', () => {
     const rev = await http.post(`${base()}/journal/${c.body.cancelEntryId}/reverse`).send({});
     expect(rev.status).toBe(400);
 
-    const sales = await http.get(`${base()}/invoices?kind=sale&status=issued`);
-    const fiscalized = sales.body.find((s: { number: string }) => s.number === '2026-00001');
-    const f = await http.post(`${base()}/invoices/${fiscalized.id}/cancel`).send({ reason: 'Provë' });
-    expect(f.status).toBe(400);
-    expect(f.body.message).toContain('fiskalizuar');
   });
 
-  it('kur SEF dështon fatura mbetet e lëshuar me fiskalizim "failed"', async () => {
-    const p = await http.post(`${base()}/partners`).send({ kind: 'customer', name: 'Klient [sef-gabim]' });
+  it('kur ATK e refuzon kuponin fatura mbetet e lëshuar me fiskalizim "failed"', async () => {
     const r = await http.post(`${base()}/invoices`).send({
-      kind: 'sale', partnerId: p.body.id, issueDate: '2026-11-11', issue: true,
-      lines: [{ description: 'x', quantity: '1', unitPrice: '10', vatRate: '18', accountId: acc['4100'] }],
+      kind: 'sale', partnerId: consumer, issueDate: '2026-11-11', issue: true,
+      lines: [{ description: 'x [atk-refuzon]', quantity: '1', unitPrice: '10', vatRate: '18', accountId: acc['4100'] }],
     });
     expect(r.body).toMatchObject({ status: 'issued', number: '2026-00003', fiscalStatus: 'failed' });
-    expect(r.body.fiscalError).toContain('simuluar');
+    expect(r.body.fiscalError).toContain('refuzoi');
     const retry = await http.post(`${base()}/invoices/${r.body.id}/fiscalize`);
     expect(retry.body.fiscalStatus).toBe('failed');
   });

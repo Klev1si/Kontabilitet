@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import { api, eur, FISCAL_STATUS, INVOICE_STATUS, qty, type Invoice } from '@/lib/api';
+import { api, COUPON_STATUS, COUPON_TYPE, eur, FISCAL_STATUS, INVOICE_STATUS, PAYMENT_METHOD, qty, type Invoice } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
 import { InvoiceForm } from '@/components/invoice-form';
 
@@ -92,7 +92,7 @@ export default function InvoicePage() {
           {inv.status === 'issued' && isSale && (inv.fiscalStatus === 'pending' || inv.fiscalStatus === 'failed') && can('invoices.issue') && (
             <button className="btn-secondary" disabled={busy} onClick={() => run(async () => setInv(await api<Invoice>(`${url}/fiscalize`, { method: 'POST' })))}>Fiskalizo</button>
           )}
-          {inv.status === 'issued' && inv.fiscalStatus !== 'fiscalized' && Number(inv.paid) === 0 && !inv.creditNotes.some((c) => c.status !== 'cancelled') && can('invoices.cancel') && (
+          {inv.status === 'issued' && (inv.fiscalStatus !== 'fiscalized' || (!inv.isCreditNote && inv.coupons.some((c) => c.type === 'sale'))) && Number(inv.paid) === 0 && !inv.creditNotes.some((c) => c.status !== 'cancelled') && can('invoices.cancel') && (
             <button className="btn-secondary" disabled={busy} onClick={() => setCancelling((c) => !c)}>Anulo faturën</button>
           )}
           {inv.status === 'issued' && !inv.isCreditNote && Number(inv.balance) > 0 && can('payments.create') && (
@@ -113,6 +113,7 @@ export default function InvoicePage() {
         <div className="card space-y-3 border-red-200 print:hidden">
           <p className="text-sm text-slate-700">
             Anulimi bën storno të regjistrimit kontabël. Fatura mbetet në regjistër me statusin “Anuluar”{isSale ? ' dhe numri i saj nuk ripërdoret' : ''}.
+            {inv.coupons.some((c) => c.type === 'sale') && ' Për kuponin fiskal lëshohet dhe i dërgohet ATK-së kuponi i anulimit me arsyen që shkruan këtu.'}
           </p>
           <div className="grid gap-3 sm:grid-cols-[1fr_180px]">
             <div>
@@ -135,7 +136,13 @@ export default function InvoicePage() {
         <p className="rounded-md bg-slate-100 p-3 text-sm text-slate-700">Fatura u anulua{inv.cancelReason ? `: ${inv.cancelReason}` : ''}.</p>
       )}
       {isSale && inv.fiscalStatus === 'pending' && (
-        <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-800 print:hidden">Fatura pret fiskalizimin. Do të dërgohet te SEF-i i certifikuar sapo të lidhet.</p>
+        <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-800 print:hidden">
+          {inv.coupons.length === 0 ? (
+            <>Fatura pret fiskalizimin. Regjistro pajisjen fiskale te faqja <Link className="underline" href={`/b/${businessId}/fiscal`}>Fiskalizimi</Link>, pastaj shtyp “Fiskalizo”.</>
+          ) : (
+            <>Kuponi u lëshua pa lidhje me ATK-në. Dërgohet automatikisht sapo lidhja të kthehet (afati: 48 orë).{inv.fiscalError ? ` ${inv.fiscalError}` : ''}</>
+          )}
+        </p>
       )}
       {isSale && inv.fiscalStatus === 'failed' && (
         <p className="rounded-md bg-red-50 p-3 text-sm text-red-700 print:hidden">Fiskalizimi dështoi: {inv.fiscalError}. Provo sërish me “Fiskalizo”.</p>
@@ -198,7 +205,8 @@ export default function InvoicePage() {
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="space-y-1 text-sm text-slate-600">
             {inv.notes && <p>{inv.notes}</p>}
-            {inv.fiscalReference && <p>Kodi fiskal: <span className="font-mono">{inv.fiscalReference}</span></p>}
+            {inv.fiscalReference && <p>Nr. i transaksionit në ATK: <span className="font-mono">{inv.fiscalReference}</span></p>}
+            {isSale && inv.coupons.length > 0 && <p>Pagesa: {PAYMENT_METHOD[inv.paymentMethod]}</p>}
             {inv.journalEntryId && can('journal.read') && (
               <p className="print:hidden"><Link className="text-blue-700 hover:underline" href={`/b/${businessId}/journal`}>Shiko regjistrimet kontabël</Link></p>
             )}
@@ -215,6 +223,34 @@ export default function InvoicePage() {
           </dl>
         </div>
       </article>
+
+      {inv.coupons.length > 0 && (
+        <div className="card space-y-2 print:hidden">
+          <h2 className="font-semibold">Kuponët fiskalë</h2>
+          <table className="table">
+            <thead>
+              <tr><th className="w-16">Nr.</th><th>Lloji</th><th>Koha</th><th>Gjendja</th><th>Nr. transaksionit (ATK)</th><th /></tr>
+            </thead>
+            <tbody>
+              {inv.coupons.map((c) => (
+                <tr key={c.id}>
+                  <td className="tabular-nums">{c.couponNo}</td>
+                  <td>{COUPON_TYPE[c.type]}{c.referenceCouponNo ? ` (për kuponin ${c.referenceCouponNo})` : ''}{c.env === 'test' ? ' · TEST' : ''}</td>
+                  <td className="tabular-nums">{new Date(c.issuedAt).toLocaleString('sq-AL')}</td>
+                  <td>
+                    <span className={`rounded px-2 py-0.5 text-xs ${COUPON_STATUS[c.status].cls}`}>{COUPON_STATUS[c.status].label}</span>
+                    {c.status !== 'sent' && c.lastError && <span className="block text-xs text-slate-500">{c.lastError}</span>}
+                  </td>
+                  <td className="font-mono">{c.transactionNo ?? '—'}</td>
+                  <td className="text-right">
+                    <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/invoices/${inv.id}/coupon/${c.id}`}>Printo kuponin</Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {inv.status === 'issued' && !inv.isCreditNote && (
         <div className="card space-y-3 print:hidden">

@@ -1,69 +1,141 @@
 /**
- * Fiskalizimi i faturave të shitjes.
+ * Transporti drejt sistemit të fiskalizimit të ATK-së.
  *
- * Në fazën 1 Kontabilist nuk është vetë SEF i certifikuar nga ATK. Faturat dërgohen te një
- * SEF/ofrues i certifikuar përmes një adapteri që zbaton `FiscalProvider`. Kur të marrim
- * certifikimin tonë (faza 2), shtohet një adapter që flet drejtpërdrejt me API-në e ATK-së,
- * pa ndryshuar faturat apo librin kontabël.
+ * Kontabilist synon të certifikohet vetë si SEF. Kuponi ndërtohet, nënshkruhet dhe ruhet në bazë
+ * nga `FiscalService` (src/fiscal/fiscal.service.ts) para se të dërgohet; këtu është vetëm dërgimi:
+ * - `atk`: HTTP drejt ATK-së (mjedisi i testit ose i prodhimit sipas pajisjes);
+ * - `mock`: simulues lokal për zhvillim dhe teste (nuk thërret askënd);
+ * - `none`: asnjë dërgim; kuponët mbeten "Në pritje".
  *
- * Rregullat:
- * - Fatura lëshohet dhe postohet në libër pavarësisht nga SEF-i; fiskalizimi provohet pas commit-it.
- * - Nëse SEF-i nuk përgjigjet, fatura mbetet `pending`/`failed` dhe provohet sërish (butoni "Fiskalizo").
- * - Fatura e fiskalizuar nuk anulohet; korrigjohet me faturë kreditore.
+ * Endpoint-et dhe formati janë sipas dokumentacionit zyrtar: https://github.com/fiskalizimi
  */
+import { CouponType, decodePosCoupon } from './atk/protobuf';
+
 export const FISCAL_PROVIDER = Symbol('FISCAL_PROVIDER');
 
-export type FiscalParty = { name: string; nui: string | null; fiscalNumber?: string | null; vatNumber: string | null; address: string | null };
+export type AtkEnv = 'test' | 'prod';
 
-export type FiscalInvoiceDocument = {
-  invoiceId: string;
-  /** Faturë ose faturë kreditore (korrigjuese) */
-  type: 'invoice' | 'credit_note';
-  number: string;
-  /** Për faturën kreditore: numri i faturës që korrigjohet */
-  correctsNumber?: string;
-  issueDate: string;
-  issuedAt: string;
-  currency: string;
-  seller: FiscalParty;
-  buyer: FiscalParty;
-  lines: { description: string; unit: string; quantity: string; unitPrice: string; discountPct: string; vatRate: string; net: string; vat: string; gross: string }[];
-  /** TVSH sipas normës: { '18': { net, vat }, ... } */
-  vatBreakdown: Record<string, { net: string; vat: string }>;
-  netTotal: string;
-  vatTotal: string;
-  grossTotal: string;
+export type VerifyRequest = { fiscalization_no: string; pos_id: number; branch_id: number; application_id: number };
+export type VerifyResponse = { business_name: string; verification_code: string };
+export type SignCsrRequest = {
+  business_name: string; business_id: number; branch_id: number; verification_code: string; pos_id: number; application_id: number; csr: string;
 };
 
-export type FiscalResult =
-  | { ok: true; reference: string; qrUrl?: string }
-  | { ok: false; error: string };
+export type SubmitResult =
+  | { ok: true; transactionNo: string; message?: string }
+  /** retryable: problem lidhjeje ose i përkohshëm (ridërgohet); përndryshe ATK e refuzoi kuponin */
+  | { ok: false; retryable: boolean; error: string; status?: number };
 
 export interface FiscalProvider {
-  /** Emri që ruhet te fatura, p.sh. "none", "mock", "<emri-i-sef>" */
   readonly name: string;
-  /** A është i konfiguruar për të dërguar fatura. Nëse jo, faturat mbeten `pending`. */
+  /** A dërgon kuponë. Nëse jo, kuponët mbeten në pritje. */
   readonly enabled: boolean;
-  fiscalizeInvoice(doc: FiscalInvoiceDocument): Promise<FiscalResult>;
+  verify(env: AtkEnv, nui: string, body: VerifyRequest): Promise<VerifyResponse>;
+  signCsr(env: AtkEnv, body: SignCsrRequest): Promise<{ signed_certificate: string }>;
+  submitPosCoupon(env: AtkEnv, details: string, signature: string): Promise<SubmitResult>;
 }
 
-/** Parazgjedhja: asnjë SEF i lidhur ende. Faturat që kërkojnë fiskalizim mbeten `pending`. */
-export class NoFiscalProvider implements FiscalProvider {
-  readonly name = 'none';
-  readonly enabled = false;
-  async fiscalizeInvoice(): Promise<FiscalResult> {
-    return { ok: false, error: 'Nuk është lidhur ende asnjë SEF i certifikuar' };
+export class FiscalHttpError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
   }
 }
 
-/** Vetëm për zhvillim dhe teste: kthen një referencë false, pa thirrur askënd. */
+/** Asnjë dërgim. */
+export class NoFiscalProvider implements FiscalProvider {
+  readonly name = 'none';
+  readonly enabled = false;
+  async verify(): Promise<VerifyResponse> {
+    throw new FiscalHttpError(503, 'Fiskalizimi është i çaktivizuar (FISCAL_PROVIDER=none)');
+  }
+  async signCsr(): Promise<{ signed_certificate: string }> {
+    throw new FiscalHttpError(503, 'Fiskalizimi është i çaktivizuar (FISCAL_PROVIDER=none)');
+  }
+  async submitPosCoupon(): Promise<SubmitResult> {
+    return { ok: false, retryable: true, error: 'Fiskalizimi është i çaktivizuar (FISCAL_PROVIDER=none)' };
+  }
+}
+
+/**
+ * Simuluesi i ATK-së për zhvillim dhe teste. Lexon Protobuf-in dhe zbaton rregullat bazë
+ * (Anulimi/Kthimi kërkojnë ReferenceNo). Për teste: artikulli me "[atk-offline]" simulon mungesë lidhjeje,
+ * me "[atk-refuzon]" një refuzim nga ATK.
+ */
 export class MockFiscalProvider implements FiscalProvider {
   readonly name = 'mock';
   readonly enabled = true;
-  async fiscalizeInvoice(doc: FiscalInvoiceDocument): Promise<FiscalResult> {
-    if (doc.buyer.name.includes('[sef-gabim]')) return { ok: false, error: 'SEF (test): gabim i simuluar' };
-    const reference = `TEST-${doc.number}-${doc.invoiceId.slice(0, 8)}`;
-    return { ok: true, reference, qrUrl: `https://example.invalid/verify?ref=${encodeURIComponent(reference)}` };
+  private next = 1000;
+  async verify(_env: AtkEnv, nui: string): Promise<VerifyResponse> {
+    return { business_name: `Biznesi test ${nui}`, verification_code: 'TEST-VERIFY' };
+  }
+  async signCsr(): Promise<{ signed_certificate: string }> {
+    return { signed_certificate: '' };
+  }
+  async submitPosCoupon(_env: AtkEnv, details: string): Promise<SubmitResult> {
+    const c = decodePosCoupon(Buffer.from(details, 'base64'));
+    if (c.Items.some((i) => i.Name.includes('[atk-offline]'))) return { ok: false, retryable: true, error: 'fetch failed (simulim)' };
+    if (c.Items.some((i) => i.Name.includes('[atk-refuzon]'))) return { ok: false, retryable: false, status: 400, error: 'details and signature don\'t match' };
+    if (c.Type !== CouponType.Sale && c.ReferenceNo === 0n) return { ok: false, retryable: false, status: 400, error: 'ReferenceNo mungon' };
+    return { ok: true, transactionNo: String(this.next++), message: 'OK' };
+  }
+}
+
+/** Klienti HTTP i ATK-së. */
+export class AtkFiscalProvider implements FiscalProvider {
+  readonly name = 'atk';
+  readonly enabled = true;
+  constructor(private readonly env = process.env) {}
+
+  baseUrl(e: AtkEnv) {
+    if (e === 'prod') {
+      if (this.env.ATK_ALLOW_PROD !== 'true') throw new FiscalHttpError(403, 'Mjedisi i prodhimit të ATK-së lejohet vetëm pas certifikimit (ATK_ALLOW_PROD=true)');
+      return this.env.ATK_PROD_URL ?? 'https://fiskalizimi.atk-ks.org';
+    }
+    return this.env.ATK_TEST_URL ?? 'https://fiskalizimi-test.atk-ks.org';
+  }
+
+  private async post<T>(e: AtkEnv, path: string, body: unknown): Promise<T> {
+    const res = await fetch(this.baseUrl(e) + path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(Number(this.env.ATK_TIMEOUT_MS ?? 15000)),
+    });
+    const text = await res.text();
+    let json: Record<string, unknown> = {};
+    try {
+      json = text ? JSON.parse(text) : {};
+    } catch {
+      json = { error: text.slice(0, 500) };
+    }
+    if (!res.ok) throw new FiscalHttpError(res.status, String(json.error ?? json.message ?? `HTTP ${res.status}`));
+    return json as T;
+  }
+
+  verify(e: AtkEnv, nui: string, body: VerifyRequest) {
+    return this.post<VerifyResponse>(e, `/ca/verify/${encodeURIComponent(nui)}`, body);
+  }
+
+  signCsr(e: AtkEnv, body: SignCsrRequest) {
+    return this.post<{ signed_certificate: string }>(e, '/ca/signcsr', body);
+  }
+
+  async submitPosCoupon(e: AtkEnv, details: string, signature: string): Promise<SubmitResult> {
+    try {
+      const r = await this.post<{ message?: string; transaction_id?: number | string }>(e, this.env.ATK_COUPON_PATH ?? '/pos/coupon', { details, signature });
+      if (r.transaction_id === undefined || r.transaction_id === null || r.transaction_id === '') {
+        // Përgjigje pa numër transaksioni: rezultat i paqartë, provohet sërish.
+        return { ok: false, retryable: true, error: `ATK u përgjigj pa transaction_id: ${r.message ?? ''}`.trim() };
+      }
+      return { ok: true, transactionNo: String(r.transaction_id), message: r.message };
+    } catch (err) {
+      if (err instanceof FiscalHttpError) {
+        // 400 dhe 422 janë refuzime të kuponit; të tjerat (konfigurim, 429, 5xx) provohen sërish.
+        const permanent = err.status === 400 || err.status === 422;
+        return { ok: false, retryable: !permanent, status: err.status, error: err.message };
+      }
+      return { ok: false, retryable: true, error: `ATK nuk u arrit: ${(err as Error).message}` };
+    }
   }
 }
 
@@ -72,6 +144,8 @@ export function fiscalProviderFromEnv(env = process.env): FiscalProvider {
     case 'mock':
       if (env.NODE_ENV === 'production') throw new Error('FISCAL_PROVIDER=mock nuk lejohet në prodhim');
       return new MockFiscalProvider();
+    case 'atk':
+      return new AtkFiscalProvider(env);
     case 'none':
       return new NoFiscalProvider();
     default:

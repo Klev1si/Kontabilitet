@@ -137,8 +137,53 @@ export type Invoice = InvoiceSummary & {
   issuedAt: string | null;
   cancelledAt: string | null;
   creditNotes: { id: string; number: string | null; status: InvoiceSummary['status']; issueDate: string; grossTotal: string }[];
-  original?: { id: string; number: string | null; grossTotal: string; credited: string };
+  original?: { id: string; number: string | null; grossTotal: string; credited: string; fiscalStatus: FiscalStatus };
   payments: { id: string; date: string; amount: string; status: 'posted' | 'cancelled'; reference: string | null }[];
+  paymentMethod: PaymentMethod;
+  coupons: FiscalCoupon[];
+};
+
+export type PaymentMethod = 'cash' | 'card' | 'voucher' | 'cheque' | 'other';
+export const PAYMENT_METHOD: Record<PaymentMethod, string> = {
+  cash: 'Para në dorë', card: 'Kartelë', voucher: 'Kupon/voucher', cheque: 'Çek', other: 'Tjetër (transfer bankar, me afat)',
+};
+
+export type FiscalCoupon = {
+  id: string;
+  couponNo: number;
+  type: 'sale' | 'cancel' | 'return';
+  referenceCouponNo: number | null;
+  verificationNo: string;
+  env: 'test' | 'prod';
+  issuedAt: string;
+  qrCode: string;
+  status: 'pending' | 'sent' | 'rejected';
+  transactionNo: string | null;
+  reason: string | null;
+  lastError: string | null;
+};
+export const COUPON_TYPE: Record<FiscalCoupon['type'], string> = { sale: 'Shitje', cancel: 'Anulim', return: 'Kthim' };
+export const COUPON_STATUS: Record<FiscalCoupon['status'], { label: string; cls: string }> = {
+  pending: { label: 'Në pritje', cls: 'bg-amber-100 text-amber-800' },
+  sent: { label: 'Fiskalizuar', cls: 'bg-green-100 text-green-800' },
+  rejected: { label: 'Refuzuar nga ATK', cls: 'bg-red-100 text-red-700' },
+};
+
+export type FiscalDevice = {
+  id?: string;
+  env: 'test' | 'prod';
+  fiscalizationNo: string;
+  branchId: string;
+  posId: string;
+  applicationId: string;
+  location: string;
+  itemType: string;
+  atkBusinessName?: string | null;
+  publicKeyPem?: string | null;
+  certificatePem?: string | null;
+  onboardedAt?: string | null;
+  hasKey?: boolean;
+  provider?: string;
 };
 
 export type PaymentKind = 'receipt' | 'disbursement';
