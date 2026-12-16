@@ -16,16 +16,19 @@ import { PayrollController } from './payroll/payroll.controller';
 import { PayrollService } from './payroll/payroll.service';
 import { ReportsController } from './reports/reports.controller';
 import { ReportsService } from './reports/reports.service';
+import { StockController } from './stock/stock.controller';
+import { StockService } from './stock/stock.service';
 
 @Module({
   imports: [DbModule, AuthModule],
-  controllers: [BusinessesController, LedgerController, InvoicesController, PaymentsController, ReportsController, FiscalController, PayrollController],
+  controllers: [BusinessesController, LedgerController, InvoicesController, PaymentsController, ReportsController, FiscalController, StockController, PayrollController],
   providers: [
     LedgerService,
     InvoicesService,
     FiscalService,
     PaymentsService,
     ReportsService,
+    StockService,
     PayrollService,
     BusinessGuard,
     { provide: FISCAL_PROVIDER, useFactory: () => fiscalProviderFromEnv() },
