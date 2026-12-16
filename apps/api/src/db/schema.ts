@@ -470,3 +470,87 @@ export const yearClosings = pgTable('year_closings', {
   closedBy: uuid('closed_by').notNull().references(() => users.id),
   closedAt: timestamp('closed_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.businessId, t.year] })]);
+
+// ---------- Pagat (RLS) ----------
+
+/** primary = punëdhënësi kryesor (tatim progresiv); secondary = punëdhënës dytësor (10% fikse) */
+export const employmentType = pgEnum('employment_type', ['primary', 'secondary']);
+export const payrollStatus = pgEnum('payroll_status', ['draft', 'posted', 'cancelled']);
+
+export const employees = pgTable('employees', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  firstName: text('first_name').notNull(),
+  lastName: text('last_name').notNull(),
+  /** Numri personal (10 shifra) siç kërkohet në deklaratën mujore WM/CM */
+  personalNo: text('personal_no').notNull(),
+  position: text('position'),
+  startDate: date('start_date').notNull(),
+  endDate: date('end_date'),
+  employmentType: employmentType('employment_type').notNull().default('primary'),
+  /** Paga bruto mujore e kontratës */
+  grossSalary: numeric('gross_salary', { precision: 18, scale: 2 }).notNull(),
+  /** Kontributi pensional (Trusti), % e pagës bruto: minimumi 5, me vullnet deri në 15 */
+  employeePensionRate: numeric('employee_pension_rate', { precision: 5, scale: 2 }).notNull().default('5'),
+  employerPensionRate: numeric('employer_pension_rate', { precision: 5, scale: 2 }).notNull().default('5'),
+  iban: text('iban'),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('employees_personal_no_uq').on(t.businessId, t.personalNo),
+  check('employees_gross_ck', sql`${t.grossSalary} >= 0`),
+  check('employees_pension_ck', sql`${t.employeePensionRate} between 5 and 15 and ${t.employerPensionRate} between 5 and 15`),
+]);
+
+/** Lista mujore e pagave. Postimi krijon regjistrimin kontabël; pagesat e neto-s dhe të ATK-së regjistrohen veç. */
+export const payrollRuns = pgTable('payroll_runs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  year: integer('year').notNull(),
+  month: integer('month').notNull(),
+  status: payrollStatus('status').notNull().default('draft'),
+  /** Data e regjistrimit kontabël (zakonisht dita e fundit e muajit) */
+  postingDate: date('posting_date').notNull(),
+  gross: numeric('gross', { precision: 18, scale: 2 }).notNull().default('0'),
+  employeePension: numeric('employee_pension', { precision: 18, scale: 2 }).notNull().default('0'),
+  employerPension: numeric('employer_pension', { precision: 18, scale: 2 }).notNull().default('0'),
+  tax: numeric('tax', { precision: 18, scale: 2 }).notNull().default('0'),
+  net: numeric('net', { precision: 18, scale: 2 }).notNull().default('0'),
+  notes: text('notes'),
+  journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
+  /** Pagesa e pagave neto te punonjësit */
+  netPaidEntryId: uuid('net_paid_entry_id').references(() => journalEntries.id),
+  /** Pagesa e tatimit dhe kontributeve te ATK-ja (deklarata WM/CM) */
+  taxesPaidEntryId: uuid('taxes_paid_entry_id').references(() => journalEntries.id),
+  cancelReason: text('cancel_reason'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+  postedAt: timestamp('posted_at', { withTimezone: true }),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+}, (t) => [
+  uniqueIndex('payroll_runs_month_uq').on(t.businessId, t.year, t.month).where(sql`${t.status} <> 'cancelled'`),
+  check('payroll_runs_month_ck', sql`${t.month} between 1 and 12`),
+  check('payroll_runs_net_ck', sql`${t.net} = ${t.gross} - ${t.employeePension} - ${t.tax}`),
+]);
+
+export const payrollLines = pgTable('payroll_lines', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  runId: uuid('run_id').notNull().references(() => payrollRuns.id, { onDelete: 'cascade' }),
+  employeeId: uuid('employee_id').notNull().references(() => employees.id),
+  /** Kopje e të dhënave të punonjësit në momentin e llogaritjes */
+  fullName: text('full_name').notNull(),
+  personalNo: text('personal_no').notNull(),
+  employmentType: employmentType('employment_type').notNull(),
+  gross: numeric('gross', { precision: 18, scale: 2 }).notNull(),
+  employeePensionRate: numeric('employee_pension_rate', { precision: 5, scale: 2 }).notNull(),
+  employerPensionRate: numeric('employer_pension_rate', { precision: 5, scale: 2 }).notNull(),
+  employeePension: numeric('employee_pension', { precision: 18, scale: 2 }).notNull(),
+  employerPension: numeric('employer_pension', { precision: 18, scale: 2 }).notNull(),
+  taxable: numeric('taxable', { precision: 18, scale: 2 }).notNull(),
+  tax: numeric('tax', { precision: 18, scale: 2 }).notNull(),
+  net: numeric('net', { precision: 18, scale: 2 }).notNull(),
+}, (t) => [
+  uniqueIndex('payroll_lines_employee_uq').on(t.runId, t.employeeId),
+  check('payroll_lines_amounts_ck', sql`${t.gross} >= 0 and ${t.taxable} = ${t.gross} - ${t.employeePension} and ${t.net} = ${t.taxable} - ${t.tax}`),
+]);

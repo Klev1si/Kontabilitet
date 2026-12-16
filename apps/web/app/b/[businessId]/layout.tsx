@@ -10,6 +10,7 @@ import { BusinessCtx } from '@/components/business-context';
 const NAV: { href: string; label: string; match?: string[] }[] = [
   { href: 'invoices', label: 'Faturat' },
   { href: 'payments', label: 'Pagesat' },
+  { href: 'payroll', label: 'Pagat' },
   { href: 'partners', label: 'Partnerët' },
   { href: 'journal', label: 'Regjistrimet' },
   { href: 'accounts', label: 'Plani kontabël' },
