@@ -80,6 +80,19 @@ export class MockFiscalProvider implements FiscalProvider {
   }
 }
 
+/** Teksti i lexueshëm i gabimit të ATK-së, edhe kur `error`/`message` janë objekte. */
+export function atkErrorText(json: Record<string, unknown>, status: number): string {
+  const pick = json.error ?? json.message ?? json.errors ?? (Object.keys(json).length ? json : undefined);
+  if (pick === undefined || pick === null || pick === '') return `HTTP ${status}`;
+  if (typeof pick === 'string') return pick;
+  if (typeof pick === 'object') {
+    const o = pick as Record<string, unknown>;
+    if (typeof o.message === 'string') return o.code !== undefined ? `${o.message} (${String(o.code)})` : o.message;
+    return JSON.stringify(pick).slice(0, 500);
+  }
+  return String(pick);
+}
+
 /** Klienti HTTP i ATK-së. */
 export class AtkFiscalProvider implements FiscalProvider {
   readonly name = 'atk';
@@ -108,7 +121,7 @@ export class AtkFiscalProvider implements FiscalProvider {
     } catch {
       json = { error: text.slice(0, 500) };
     }
-    if (!res.ok) throw new FiscalHttpError(res.status, String(json.error ?? json.message ?? `HTTP ${res.status}`));
+    if (!res.ok) throw new FiscalHttpError(res.status, `${path.split('/').slice(0, 3).join('/')}: ${atkErrorText(json, res.status)}`);
     return json as T;
   }
 

@@ -129,3 +129,13 @@ describe('Nënshkrimi dhe QR', () => {
     expect(newVerificationNo()).toMatch(/^[A-Z0-9]{16}$/);
   });
 });
+
+import { atkErrorText } from '../fiscal-provider';
+describe('atkErrorText', () => {
+  it('lexon gabime string, objekt dhe bosh', () => {
+    expect(atkErrorText({ error: 'not found' }, 404)).toBe('not found');
+    expect(atkErrorText({ error: { code: 7, message: 'POS not registered' } }, 404)).toBe('POS not registered (7)');
+    expect(atkErrorText({ error: { foo: 1 } }, 404)).toBe('{"foo":1}');
+    expect(atkErrorText({}, 404)).toBe('HTTP 404');
+  });
+});
