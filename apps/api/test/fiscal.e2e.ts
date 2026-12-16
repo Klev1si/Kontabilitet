@@ -5,6 +5,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { decodePosCoupon, CouponType } from '../src/fiscal/atk/protobuf';
 import { FiscalService } from '../src/fiscal/fiscal.service';
+import { buildControlReport, localDate } from '../src/fiscal/control-report';
 import { onboardMockDevice } from './fiscal-helper';
 
 process.env.DATABASE_URL ??= 'postgres://kontabilist_app:kontabilist_app@localhost:5432/kontabilist_test';
@@ -192,5 +193,38 @@ describe('SEF: kuponët fiskalë drejt ATK-së', () => {
     expect((await http.post(`${base()}/fiscal/coupons/${id}/prints`)).body).toEqual({ printNo: 2, copy: true });
     const inv = await http.get(`${base()}/invoices/${r.body.id}`);
     expect(inv.body.coupons[0].printCount).toBe(2);
+  });
+  it('raporti i kontrollit përmbledh kuponët dhe kontrollon nënshkrimet dhe numrat', async () => {
+    const today = localDate(new Date());
+    const r = await http.get(`${base()}/fiscal/reports/control?from=2026-01-01&to=${today}`);
+    expect(r.status).toBe(200);
+    const rep = r.body;
+    const list = (await http.get(`${base()}/fiscal/coupons`)).body as { type: string }[];
+    expect(rep.coupons.count).toBe(list.length);
+    expect(rep.byType.sale.count).toBe(list.filter((c) => c.type === 'sale').length);
+    expect(rep.byType.cancel.count).toBeGreaterThan(0);
+    expect(rep.byType.return.count).toBeGreaterThan(0);
+    expect(rep.integrity).toMatchObject({ ok: true, gaps: [], invalidSignatures: [] });
+    expect(rep.integrity.checked).toBe(list.length);
+    const daysNet = rep.days.reduce((a: number, d: { net: number }) => a + d.net, 0);
+    expect(Math.round(daysNet * 100)).toBe(Math.round(rep.net.total * 100));
+    const rateTotal = rep.byTaxRate.reduce((a: number, t: { base: number; tax: number }) => a + t.base + t.tax, 0);
+    expect(Math.round(rateTotal * 100)).toBe(Math.round(rep.net.total * 100));
+    expect((await http.get(`${base()}/fiscal/reports/control?from=2020-01-01&to=2020-01-02`)).body.coupons.count).toBe(0);
+    expect((await http.get(`${base()}/fiscal/reports/control?from=2026-12-02&to=2026-12-01`)).status).toBe(400);
+
+    const csv = await http.get(`${base()}/fiscal/reports/control.csv?from=2026-01-01&to=${today}`);
+    expect(csv.headers['content-type']).toContain('text/csv');
+    expect(csv.text).toContain('Raporti i kontrollit SEF;Dyqani SEF');
+
+    // Një nënshkrim i ndryshuar zbulohet nga raporti.
+    const db = new Client({ connectionString: 'postgres://kontabilist:kontabilist@localhost:5432/kontabilist_test' });
+    await db.connect();
+    const { rows } = await db.query('select coupon_no as "couponNo", type, status, env, issued_at as "issuedAt", details, signature from fiscal_coupons where business_id = $1 order by coupon_no', [biz]);
+    const { rows: [dev] } = await db.query('select public_key_pem from fiscal_devices where business_id = $1', [biz]);
+    await db.end();
+    rows[0].signature = rows[1].signature;
+    const bad = buildControlReport(rows, { from: '2026-01-01', to: today, allNumbers: rows.slice(1).map((x) => x.couponNo), publicKeyPem: dev.public_key_pem });
+    expect(bad.integrity).toMatchObject({ ok: false, invalidSignatures: [rows[0].couponNo], gaps: [1] });
   });
 });

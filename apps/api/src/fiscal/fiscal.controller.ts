@@ -1,7 +1,12 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
+import { z } from 'zod';
 import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
 import { ZodPipe } from '../common/zod.pipe';
+import { controlReportCsv } from './control-report';
 import { DeviceSchema, FiscalService, type DeviceInput } from './fiscal.service';
+
+const ReportQuery = z.object({ from: z.iso.date(), to: z.iso.date() });
 
 /** SEF: pajisja fiskale, kuponët dhe ngjarjet teknike të një biznesi. */
 @Controller('businesses/:businessId/fiscal')
@@ -47,6 +52,22 @@ export class FiscalController {
   @RequirePermission('invoices.read')
   print(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.fiscal.recordPrint(ctx, id);
+  }
+
+  /** Raporti i kontrollit (ditor kur from = to). */
+  @Get('reports/control')
+  @RequirePermission('reports.read')
+  async controlReport(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(ReportQuery)) q: z.infer<typeof ReportQuery>) {
+    return (await this.fiscal.controlReport(ctx, q.from, q.to)).report;
+  }
+
+  @Get('reports/control.csv')
+  @RequirePermission('reports.read')
+  async controlReportCsv(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(ReportQuery)) q: z.infer<typeof ReportQuery>, @Res() res: Response) {
+    const { report, businessName } = await this.fiscal.controlReport(ctx, q.from, q.to);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="raporti-kontrollit-${q.from}_${q.to}.csv"`);
+    res.send(controlReportCsv(report, businessName));
   }
 
   @Get('events')
