@@ -108,6 +108,7 @@ export type InvoiceLine = {
   lineNo: number;
   description: string;
   unit: string;
+  itemCategory?: string;
   quantity: string;
   unitPrice: string;
   discountPct: string;
@@ -233,3 +234,6 @@ export const AUTH_EVENT: Record<AuthEvent['kind'], string> = {
   logout: 'Dalje',
   password_changed: 'Ndryshim i fjalëkalimit',
 };
+
+/** Njësitë matëse dhe kategoritë e ATK-së për shitjet (kuponi fiskal) */
+export type AtkCatalog = { official: boolean; units: { code: string; name: string }[]; categories: { code: string; name: string }[] };

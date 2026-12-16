@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
 import { accounts, businessCategories, businesses, fiscalCoupons, fiscalDevices, invoiceLines, invoices, partners } from '../db/schema';
+import { DEFAULT_CATEGORY, DEFAULT_UNIT, isAtkCategory, isAtkUnit } from '../fiscal/atk/catalog';
 import { FiscalService, PAYMENT_METHODS } from '../fiscal/fiscal.service';
 import { LedgerService } from '../ledger/ledger.service';
 
@@ -43,7 +44,9 @@ export const EDI_ZERO_CODES = ['9', '10a', '10b', '10c', '11'] as const;
 
 export const InvoiceLineSchema = z.object({
   description: z.string().trim().min(1).max(500),
-  unit: z.string().trim().min(1).max(20).default('copë'),
+  unit: z.string().trim().min(1).max(20).default(DEFAULT_UNIT),
+  /** Kategoria sipas listës së ATK-së (vetëm shitjet; shkon te kuponi fiskal) */
+  itemCategory: z.string().trim().min(1).max(20).default(DEFAULT_CATEGORY),
   quantity: decimal(3, 'Sasia').refine((v) => Number(v) > 0, 'Sasia duhet të jetë më e madhe se 0'),
   unitPrice: decimal(4, 'Çmimi'),
   discountPct: decimal(2, 'Zbritja').refine((v) => Number(v) <= 100, 'Zbritja deri në 100%').default('0'),
@@ -364,11 +367,18 @@ export class InvoicesService {
       if (kind === 'sale' && b.vatRegistered && l.vatRate === '0' && !l.vatExemptionReason) {
         throw new BadRequestException(`Rreshti ${n}: shkruaj arsyen për TVSH 0% (p.sh. eksport, furnizim i liruar)`);
       }
+      // Shitjet përdorin njësitë dhe kategoritë e ATK-së (kuponi fiskal); blerjet ruajnë njësinë e furnitorit.
+      if (kind === 'sale' && !isAtkUnit(l.unit)) {
+        throw new BadRequestException(`Rreshti ${n}: njësia "${l.unit}" nuk është në listën e ATK-së`);
+      }
+      if (kind === 'sale' && !isAtkCategory(l.itemCategory)) {
+        throw new BadRequestException(`Rreshti ${n}: kategoria "${l.itemCategory}" nuk është në listën e ATK-së`);
+      }
       const c = computeLine(l);
       net = net.plus(c.net);
       vat = vat.plus(c.vat);
       return {
-        lineNo: n, description: l.description, unit: l.unit, quantity: l.quantity, unitPrice: l.unitPrice, discountPct: l.discountPct,
+        lineNo: n, description: l.description, unit: l.unit, itemCategory: l.itemCategory, quantity: l.quantity, unitPrice: l.unitPrice, discountPct: l.discountPct,
         vatRate: l.vatRate, vatExemptionReason: l.vatRate === '0' ? (l.vatExemptionReason ?? null) : null,
         ediZeroCode: kind === 'sale' && l.vatRate === '0' ? (l.ediZeroCode ?? '9') : null,
         accountId: l.accountId,
@@ -490,7 +500,7 @@ export class InvoicesService {
     const [partner] = await tx.select().from(partners).where(eq(partners.id, inv.partnerId));
     const lines = await tx
       .select({
-        id: invoiceLines.id, lineNo: invoiceLines.lineNo, description: invoiceLines.description, unit: invoiceLines.unit,
+        id: invoiceLines.id, lineNo: invoiceLines.lineNo, description: invoiceLines.description, unit: invoiceLines.unit, itemCategory: invoiceLines.itemCategory,
         quantity: invoiceLines.quantity, unitPrice: invoiceLines.unitPrice, discountPct: invoiceLines.discountPct,
         vatRate: invoiceLines.vatRate, vatExemptionReason: invoiceLines.vatExemptionReason, ediZeroCode: invoiceLines.ediZeroCode,
         accountId: invoiceLines.accountId, accountCode: accounts.code, accountName: accounts.name,
