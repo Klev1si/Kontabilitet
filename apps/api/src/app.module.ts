@@ -12,6 +12,8 @@ import { InvoicesController } from './invoices/invoices.controller';
 import { InvoicesService } from './invoices/invoices.service';
 import { LedgerController } from './ledger/ledger.controller';
 import { LedgerService } from './ledger/ledger.service';
+import { OwnerTaxController } from './owner-tax/owner-tax.controller';
+import { OwnerTaxService } from './owner-tax/owner-tax.service';
 import { PaymentsController } from './payments/payments.controller';
 import { PaymentsService } from './payments/payments.service';
 import { PayrollController } from './payroll/payroll.controller';
@@ -23,7 +25,7 @@ import { StockService } from './stock/stock.service';
 
 @Module({
   imports: [DbModule, AuthModule],
-  controllers: [BusinessesController, LedgerController, InvoicesController, PaymentsController, ReportsController, FiscalController, StockController, PayrollController, BankController],
+  controllers: [BusinessesController, LedgerController, InvoicesController, PaymentsController, ReportsController, FiscalController, StockController, PayrollController, BankController, OwnerTaxController],
   providers: [
     LedgerService,
     InvoicesService,
@@ -33,6 +35,7 @@ import { StockService } from './stock/stock.service';
     StockService,
     PayrollService,
     BankService,
+    OwnerTaxService,
     BusinessGuard,
     { provide: FISCAL_PROVIDER, useFactory: () => fiscalProviderFromEnv() },
   ],

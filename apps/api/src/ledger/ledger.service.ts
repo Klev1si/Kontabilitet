@@ -147,6 +147,9 @@ export class LedgerService {
       if (entry.source === 'bank') {
         throw new BadRequestException('Ky regjistrim vjen nga ekstrakti bankar; zhbëje barazimin te Banka');
       }
+      if (entry.source === 'owner_tax') {
+        throw new BadRequestException('Ky regjistrim vjen nga detyrimet e pronarit; anulo pagesën te Pronari');
+      }
       const newId = await this.insertReversal(tx, ctx, id, date);
       return this.loadEntry(tx, newId);
     });

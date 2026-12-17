@@ -33,6 +33,7 @@ export const BASE_CHART: TemplateAccount[] = [
 
   { code: '3', name: 'Kapitali', type: 'equity', isPostable: false },
   { code: '3100', name: 'Kapitali i pronarit', type: 'equity', parentCode: '3' },
+  { code: '3150', name: 'Tërheqjet e pronarit', type: 'equity', parentCode: '3' },
   { code: '3200', name: 'Fitimi i mbajtur', type: 'equity', parentCode: '3' },
   { code: '3300', name: 'Fitimi i vitit', type: 'equity', parentCode: '3' },
 

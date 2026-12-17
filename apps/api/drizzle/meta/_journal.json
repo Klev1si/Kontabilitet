@@ -134,6 +134,20 @@
       "when": 1797464437439,
       "tag": "0018_bank_statement_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797547858128,
+      "tag": "0019_owner_tax",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797547858797,
+      "tag": "0020_owner_tax_rules",
+      "breakpoints": true
     }
   ]
 }
