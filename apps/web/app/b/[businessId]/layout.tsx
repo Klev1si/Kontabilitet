@@ -12,6 +12,7 @@ const NAV: { href: string; label: string; match?: string[] }[] = [
   { href: 'payments', label: 'Pagesat' },
   { href: 'bank', label: 'Banka' },
   { href: 'payroll', label: 'Pagat' },
+  { href: 'owner', label: 'Pronari' },
   { href: 'partners', label: 'Partnerët' },
   { href: 'stock', label: 'Stoku' },
   { href: 'journal', label: 'Regjistrimet' },
