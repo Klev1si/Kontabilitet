@@ -32,7 +32,7 @@ export default function RegisterPage() {
   }
 
   return (
-    <main className="mx-auto mt-16 max-w-sm">
+    <main className="mx-auto mt-10 max-w-sm px-4 sm:mt-16">
       <h1 className="mb-6 text-2xl font-semibold">Regjistro zyrën e kontabilitetit</h1>
       <form onSubmit={onSubmit} className="card space-y-4">
         <div>

@@ -1,10 +1,10 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { useCallback, useContext, useEffect, useState } from 'react';
-import { api } from '@/lib/api';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { api, ApiError } from '@/lib/api';
 import { BusinessCtx } from '@/components/business-context';
-import { roleText, sortRoles, type InviteResult, type UsersOverview } from '@/lib/members';
+import { matchesAccess, permissionChanges, roleText, sortRoles, type InviteResult, type UsersOverview, type Member, type Role } from '@/lib/members';
 import { fmtDate } from '@/lib/dashboard';
 
 const FIRM_ROLE = { owner: 'Pronar i zyrës', admin: 'Administrator i zyrës' } as const;
@@ -23,7 +23,7 @@ function LinkBox({ r, onClose }: { r: InviteResult; onClose: () => void }) {
       <p className="mb-2 text-slate-600">
         {r.emailStatus === 'sent' ? 'Nëse nuk i vjen, mund t’ia dërgoni vetë këtë lidhje' : 'Dërgojani vetë këtë lidhje'} (vlen deri më {fmtDate(r.expiresAt.slice(0, 10))}, vetëm një herë):
       </p>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <input className="input font-mono text-xs" readOnly value={r.link} onFocus={(e) => e.currentTarget.select()} aria-label="Lidhja e ftesës" />
         <button
           type="button"
@@ -49,6 +49,11 @@ export default function UsersPage() {
   const [result, setResult] = useState<InviteResult>();
   const [roleKey, setRoleKey] = useState('client_owner');
   const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState('');
+  const [filterRole, setFilterRole] = useState('');
+  const [factor, setFactor] = useState('');
+  const [change, setChange] = useState<{ member: Member; before: Role; after: Role; businessId: string }>();
+  const dialog = useRef<HTMLDialogElement>(null);
   const base = `/businesses/${businessId}`;
 
   // Pronari/administratori i zyrës dhe kontabilisti kryesor (leja members.manage)
@@ -68,6 +73,7 @@ export default function UsersPage() {
       await load();
     } catch (e) {
       setError((e as Error).message);
+      if (e instanceof ApiError && [404, 409].includes(e.status)) await load();
     }
   }
 
@@ -89,7 +95,10 @@ export default function UsersPage() {
   }
 
   const roles = data ? sortRoles(data.roles) : [];
-  const roleName = (k: string) => roles.find((r) => r.key === k)?.name ?? k;
+  const admins = data?.firmAdmins.filter((a) => matchesAccess(a, query, filterRole, factor)) ?? [];
+  const members = data?.members.filter((m) => matchesAccess(m, query, filterRole, factor)) ?? [];
+  const diff = change && permissionChanges(change.before.permissions, change.after.permissions);
+  const label = (key: string) => data?.permissionLabels[key] ?? key;
 
   return (
     <div className="space-y-6">
@@ -120,27 +129,42 @@ export default function UsersPage() {
       </form>
 
       <section className="card p-0">
-        <h2 className="px-6 pt-5 font-medium">Me qasje</h2>
+        <h2 className="px-6 pt-5 font-medium">Me qasje {data && <span aria-live="polite">({admins.length + members.length})</span>}</h2>
+        <div className="grid gap-3 px-6 py-3 sm:grid-cols-3">
+          <input className="input" type="search" aria-label="Kërko sipas emrit ose email-it" placeholder="Emri ose email-i" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <select className="input" aria-label="Filtro sipas rolit" value={filterRole} onChange={(e) => setFilterRole(e.target.value)}>
+            <option value="">Të gjitha rolet</option>
+            <option value="firm_owner">{FIRM_ROLE.owner}</option>
+            <option value="firm_admin">{FIRM_ROLE.admin}</option>
+            {roles.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
+          </select>
+          <select className="input" aria-label="Verifikimi me dy hapa" value={factor} onChange={(e) => setFactor(e.target.value)}>
+            <option value="">Verifikimi me dy hapa</option>
+            <option value="on">Aktiv</option>
+            <option value="off">Joaktiv</option>
+          </select>
+        </div>
         <div className="overflow-x-auto">
-          <table className="table mt-2">
+          <table className="table access-list mt-2">
             <thead>
-              <tr><th className="pl-6">Emri</th><th>Email</th><th>Roli</th><th>Që nga</th><th className="pr-6" /></tr>
+              <tr><th className="pl-6">Emri</th><th>Email</th><th>Roli</th><th>2FA</th><th>Që nga</th><th className="pr-6" /></tr>
             </thead>
             <tbody>
-              {data?.firmAdmins.map((a) => (
+              {admins.map((a) => (
                 <tr key={a.userId}>
                   <td className="pl-6 font-medium">{a.fullName}</td>
                   <td className="text-slate-600">{a.email}</td>
-                  <td>{FIRM_ROLE[a.role]} <span className="text-slate-500">· qasje e plotë në çdo biznes të zyrës</span></td>
+                  <td data-field="Roli"><span>{FIRM_ROLE[a.role]} <span className="text-slate-500">· qasje e plotë në çdo biznes të zyrës</span></span></td>
+                  <td data-field="2FA">{a.twoFactorEnabled ? 'Aktiv' : 'Joaktiv'}</td>
                   <td />
                   <td className="pr-6" />
                 </tr>
               ))}
-              {data?.members.map((m) => (
+              {members.map((m) => (
                 <tr key={m.userId}>
                   <td className="pl-6 font-medium">{m.fullName}</td>
                   <td className="text-slate-600">{m.email}</td>
-                  <td>
+                  <td data-field="Roli">
                     {m.userId === me && !isAdmin ? (
                       <span>{m.roleName} <span className="text-slate-500">· ju (rolin tuaj e ndryshon zyra)</span></span>
                     ) : (
@@ -149,9 +173,11 @@ export default function UsersPage() {
                       value={m.roleKey}
                       aria-label={`Roli i ${m.fullName}`}
                       onChange={(e) => {
-                        const next = e.target.value;
-                        if (confirm(`T’i ndryshohet roli ${m.fullName} në "${roleName(next)}"?`)) {
-                          run(() => api(`${base}/users/${m.userId}`, { method: 'PUT', json: { roleKey: next } }));
+                        const before = roles.find((r) => r.key === m.roleKey);
+                        const after = roles.find((r) => r.key === e.target.value);
+                        if (before && after) {
+                          setChange({ member: m, before, after, businessId });
+                          dialog.current?.showModal();
                         }
                       }}
                     >
@@ -159,7 +185,8 @@ export default function UsersPage() {
                     </select>
                     )}
                   </td>
-                  <td className="whitespace-nowrap tabular-nums text-slate-600">{fmtDate(m.since.slice(0, 10))}</td>
+                  <td data-field="2FA">{m.twoFactorEnabled ? 'Aktiv' : 'Joaktiv'}</td>
+                  <td data-field="Që nga" className="whitespace-nowrap tabular-nums text-slate-600">{fmtDate(m.since.slice(0, 10))}</td>
                   <td className="pr-6 text-right">
                     {!(m.userId === me && !isAdmin) && <button
                       type="button"
@@ -171,19 +198,51 @@ export default function UsersPage() {
                   </td>
                 </tr>
               ))}
-              {data && data.members.length === 0 && (
-                <tr><td colSpan={5} className="pl-6 text-slate-500">Askush tjetër nuk ka qasje ende. Ftoni pronarin e biznesit ose arkëtarin.</td></tr>
+              {data && !members.length && !admins.length && (
+                <tr><td colSpan={6} className="pl-6 text-slate-500">Nuk u gjet asnjë përdorues.</td></tr>
               )}
             </tbody>
           </table>
         </div>
       </section>
 
+      <dialog ref={dialog} aria-labelledby="change-role" onClose={() => setChange(undefined)}
+        onCancel={(event) => { if (busy) event.preventDefault(); }}
+        className="m-auto max-h-[85dvh] w-[min(36rem,94vw)] rounded-xl p-5 shadow-xl backdrop:bg-slate-900/40">
+        {change && diff && (
+          <div className="space-y-4 text-sm">
+            <h2 id="change-role" className="text-lg font-semibold">Ndrysho rolin për {change.member.fullName}</h2>
+            <p className="break-words">{change.member.email} · {change.before.name} → {change.after.name}</p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {[{ title: 'Fiton', keys: diff.gained }, { title: 'Humb', keys: diff.lost }].map(({ title, keys }) => (
+                <div key={title}>
+                  <h3 className="font-semibold">{title}</h3>
+                  {keys.length ? (
+                    <ul className="list-disc pl-5">{keys.map((key) => <li key={key}>{label(key)}</li>)}</ul>
+                  ) : 'Asnjë leje'}
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button className="btn-secondary" disabled={busy} onClick={() => dialog.current?.close()}>Anulo</button>
+              <button className="btn" disabled={busy || change.businessId !== businessId} onClick={async () => {
+                setBusy(true);
+                await run(() => api(`${base}/users/${change.member.userId}`, {
+                  method: 'PUT', json: { roleKey: change.after.key, expectedRoleKey: change.before.key },
+                }));
+                setBusy(false);
+                dialog.current?.close();
+              }}>Konfirmo ndryshimin</button>
+            </div>
+          </div>
+        )}
+      </dialog>
+
       {data && data.invitations.length > 0 && (
         <section className="card p-0">
           <h2 className="px-6 pt-5 font-medium">Ftesat në pritje</h2>
           <div className="overflow-x-auto">
-            <table className="table mt-2">
+            <table className="table access-list mt-2">
               <thead>
                 <tr><th className="pl-6">Email</th><th>Roli</th><th>Ftuar nga</th><th>Vlen deri</th><th className="pr-6" /></tr>
               </thead>
@@ -191,9 +250,9 @@ export default function UsersPage() {
                 {data.invitations.map((i) => (
                   <tr key={i.id}>
                     <td className="pl-6">{i.email}</td>
-                    <td>{i.roleName}</td>
-                    <td className="text-slate-600">{i.invitedBy}</td>
-                    <td className={`whitespace-nowrap tabular-nums ${i.expired ? 'font-medium text-red-700' : 'text-slate-600'}`}>
+                    <td data-field="Roli">{i.roleName}</td>
+                    <td data-field="Ftuar nga" className="text-slate-600">{i.invitedBy}</td>
+                    <td data-field="Vlen deri" className={`whitespace-nowrap tabular-nums ${i.expired ? 'font-medium text-red-700' : 'text-slate-600'}`}>
                       {i.expired ? 'Ka skaduar' : fmtDate(i.expiresAt.slice(0, 10))}
                     </td>
                     <td className="space-x-4 whitespace-nowrap pr-6 text-right text-sm">
@@ -218,7 +277,15 @@ export default function UsersPage() {
           {roles.map((r) => (
             <div key={r.key} className="contents">
               <dt className="font-medium">{r.name}</dt>
-              <dd className="text-slate-600">{roleText(r.key)}</dd>
+              <dd className="text-slate-600">
+                {roleText(r.key)}
+                <details className="mt-1">
+                  <summary className="cursor-pointer text-blue-700">Shiko lejet ({r.permissions.length})</summary>
+                  <ul className="mt-2 list-disc pl-5 sm:columns-2">
+                    {r.permissions.map((key) => <li key={key}>{label(key)}</li>)}
+                  </ul>
+                </details>
+              </dd>
             </div>
           ))}
         </dl>

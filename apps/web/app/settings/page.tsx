@@ -19,6 +19,36 @@ export default function SettingsPage() {
   );
 }
 
+function ProfileName({ name, onSaved }: { name: string; onSaved: (name: string) => void }) {
+  const [value, setValue] = useState(name);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  async function save(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setMessage('');
+    try {
+      const result = await api<{ fullName: string }>('/auth/profile', { method: 'PUT', json: { fullName: value.trim() } });
+      onSaved(result.fullName);
+      setValue(result.fullName);
+      setMessage('Emri u ruajt.');
+    } catch (err) {
+      setMessage((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <form className="mb-3 space-y-2" onSubmit={save}>
+    <label className="label" htmlFor="profileName">Emri dhe mbiemri</label>
+    <div className="flex flex-wrap gap-2">
+      <input id="profileName" autoComplete="name" className="input min-w-0 flex-1" required minLength={2} maxLength={200}
+        value={value} disabled={busy} onChange={e => { setValue(e.target.value); setMessage(''); }} />
+      <button className="btn" disabled={busy || value.trim() === name || value.trim().length < 2}>Ruaj</button>
+    </div>
+    {message && <p role="status">{message}</p>}
+  </form>;
+}
+
 function Settings() {
   const params = useSearchParams();
   const recoveryLeft = params.get('recovery');
@@ -61,7 +91,8 @@ function Settings() {
         {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
         {me && (
           <div className="card text-sm">
-            <div className="font-medium">{me.fullName}</div>
+            {me.twoFactorSetupRequired ? <div className="font-medium">{me.fullName}</div> :
+              <ProfileName name={me.fullName} onSaved={fullName => setMe({ ...me, fullName })} />}
             <div className="text-slate-500">{me.email}</div>
           </div>
         )}

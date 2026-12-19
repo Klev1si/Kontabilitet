@@ -4,6 +4,7 @@ import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
+import { PERMISSION_LABELS } from '../common/permissions';
 import { DbService } from '../db/db.service';
 import { auditLog, businessMembers, businesses, firmMembers, firms, invitations, roles, users } from '../db/schema';
 import { Mailer } from '../reminders/mailer';
@@ -15,7 +16,10 @@ export const InviteSchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email('Email i pavlefshëm').max(320)),
   roleKey: z.string().min(1, 'Zgjidh rolin'),
 });
-export const RoleSchema = z.object({ roleKey: z.string().min(1, 'Zgjidh rolin') });
+export const RoleSchema = z.object({
+  roleKey: z.string().min(1, 'Zgjidh rolin'),
+  expectedRoleKey: z.string().min(1).optional(),
+});
 export const RegisterByInviteSchema = z.object({
   fullName: z.string().trim().min(2, 'Shëno emrin dhe mbiemrin').max(200),
   password: z.string().min(10, 'Fjalëkalimi duhet të ketë të paktën 10 karaktere').max(200),
@@ -39,7 +43,6 @@ export class MembersService {
     private readonly mailer: Mailer,
   ) {}
 
-  /** Përdoruesit e biznesit menaxhohen vetëm nga pronari/administratori i zyrës. */
   /**
    * Lejen members.manage e kontrollon BusinessGuard (pronari/administratori i zyrës dhe kontabilisti kryesor).
    * Askush nën nivelin e zyrës nuk ndryshon ose heq qasjen e vet (e ruan edhe baza).
@@ -59,13 +62,17 @@ export class MembersService {
   async list(ctx: BusinessContext) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const [b] = await tx.select({ firmId: businesses.firmId }).from(businesses).where(eq(businesses.id, ctx.businessId));
+      const profile = {
+        userId: users.id, fullName: users.fullName, email: users.email,
+        twoFactorEnabled: sql<boolean>`${users.twoFactorEnabledAt} is not null`,
+      };
       const firmAdmins = await tx
-        .select({ userId: users.id, fullName: users.fullName, email: users.email, role: firmMembers.role })
+        .select({ ...profile, role: firmMembers.role })
         .from(firmMembers).innerJoin(users, eq(users.id, firmMembers.userId))
         .where(and(eq(firmMembers.firmId, b.firmId), sql`${firmMembers.role} in ('owner','admin')`))
         .orderBy(asc(users.fullName));
       const members = await tx
-        .select({ userId: users.id, fullName: users.fullName, email: users.email, roleKey: roles.key, roleName: roles.name, since: businessMembers.createdAt })
+        .select({ ...profile, roleKey: roles.key, roleName: roles.name, since: businessMembers.createdAt })
         .from(businessMembers).innerJoin(users, eq(users.id, businessMembers.userId)).innerJoin(roles, eq(roles.key, businessMembers.roleKey))
         .where(eq(businessMembers.businessId, ctx.businessId))
         .orderBy(asc(users.fullName));
@@ -78,6 +85,7 @@ export class MembersService {
       return {
         firmAdmins,
         members,
+        permissionLabels: PERMISSION_LABELS,
         invitations: pending.map((i) => ({ ...i, expired: new Date(i.expiresAt).getTime() <= now })),
         roles: await tx.select({ key: roles.key, name: roles.name, permissions: roles.permissions }).from(roles),
       };
@@ -153,15 +161,20 @@ export class MembersService {
     });
   }
 
-  async setRole(ctx: BusinessContext, userId: string, roleKey: string) {
+  async setRole(ctx: BusinessContext, userId: string, roleKey: string, expectedRoleKey?: string) {
     this.assertNotSelf(ctx, userId);
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const role = await this.assertRole(tx, roleKey);
-      const r = await tx.update(businessMembers).set({ roleKey: role.key })
-        .where(and(eq(businessMembers.businessId, ctx.businessId), eq(businessMembers.userId, userId)))
-        .returning({ userId: businessMembers.userId });
-      if (!r.length) throw new NotFoundException('Përdoruesi nuk është anëtar i këtij biznesi');
-      await tx.insert(auditLog).values({ businessId: ctx.businessId, userId: ctx.userId, action: 'set_member', entity: 'business_member', data: { userId, roleKey: role.key } });
+      const target = and(eq(businessMembers.businessId, ctx.businessId), eq(businessMembers.userId, userId));
+      const [current] = await tx.select({ roleKey: businessMembers.roleKey }).from(businessMembers)
+        .where(target).for('update');
+      if (!current) throw new NotFoundException('Përdoruesi nuk është anëtar i këtij biznesi');
+      if (expectedRoleKey !== undefined && current.roleKey !== expectedRoleKey) {
+        throw new ConflictException('Roli ka ndryshuar ndërkohë. Kontrolloni lejet përsëri.');
+      }
+      if (current.roleKey === role.key) return { ok: true };
+      await tx.update(businessMembers).set({ roleKey: role.key }).where(target);
+      await tx.insert(auditLog).values({ businessId: ctx.businessId, userId: ctx.userId, action: 'set_member', entity: 'business_member', data: { userId, previousRoleKey: current.roleKey, roleKey: role.key } });
       return { ok: true };
     });
   }

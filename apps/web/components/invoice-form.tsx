@@ -297,7 +297,7 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-semibold">{invoice ? `Ndrysho draftin · ${L.title.toLowerCase()}` : L.title}</h1>
         <Link className="text-sm text-slate-600 hover:underline" href={`/b/${businessId}/${kind === 'sales' ? 'sales' : 'purchases'}`}>← Lista</Link>
       </div>
@@ -383,7 +383,7 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
       </div>
 
       <div className="card overflow-x-auto p-0">
-        <table className="table" style={{ minWidth: 960 + (activeItems.length ? 180 : 0) + (showProjects ? 160 : 0) }}>
+        <table className="table invoice-lines" style={{ minWidth: 960 + (activeItems.length ? 180 : 0) + (showProjects ? 160 : 0) }}>
           <thead>
             <tr>
               {activeItems.length > 0 && <th className="w-44">Artikulli</th>}
@@ -403,28 +403,28 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
             {lines.map((l, i) => (
               <tr key={i}>
                 {activeItems.length > 0 && (
-                  <td>
+                  <td data-field="Artikulli" data-wide="">
                     <select className="input" value={l.itemId} onChange={(e) => pickItem(i, e.target.value)} aria-label={`Artikulli i rreshtit ${i + 1}`}>
                       <option value="">—</option>
                       {activeItems.map((it) => <option key={it.id} value={it.id}>{it.code} · {it.name}</option>)}
                     </select>
                   </td>
                 )}
-                <td><input className="input" value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} aria-label={`Përshkrimi i rreshtit ${i + 1}`} /></td>
-                <td>
+                <td data-field="Përshkrimi" data-wide=""><input className="input" value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} aria-label={`Përshkrimi i rreshtit ${i + 1}`} /></td>
+                <td data-field={L.accountHint} data-wide="">
                   <select className="input" value={l.accountId} disabled={kind === 'purchase' && !!l.itemId}
                     title={kind === 'purchase' && l.itemId ? 'Blerja e artikullit shkon te llogaria e tij e stokut' : undefined} onChange={(e) => setLine(i, { accountId: e.target.value })} aria-label={`Llogaria e rreshtit ${i + 1}`}>
                     {lineAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
                   </select>
                 </td>
                 {showProjects && (
-                  <td><ProjectSelect projects={projects} value={l.projectId} onChange={(projectId) => setLine(i, { projectId })} label={`Projekti i rreshtit ${i + 1}`} /></td>
+                  <td data-field="Projekti" data-wide=""><ProjectSelect projects={projects} value={l.projectId} onChange={(projectId) => setLine(i, { projectId })} label={`Projekti i rreshtit ${i + 1}`} /></td>
                 )}
-                <td><input className="input num" inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} aria-label={`Sasia e rreshtit ${i + 1}`} /></td>
-                <td><input className="input" value={l.unit} onChange={(e) => setLine(i, { unit: e.target.value })} aria-label={`Njësia e rreshtit ${i + 1}`} /></td>
-                <td><input className="input num" inputMode="decimal" value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} aria-label={`Çmimi i rreshtit ${i + 1}`} /></td>
-                <td><input className="input num" inputMode="decimal" value={l.discountPercent} onChange={(e) => setLine(i, { discountPercent: e.target.value })} aria-label={`Zbritja e rreshtit ${i + 1}`} /></td>
-                <td>
+                <td data-field="Sasia"><input className="input num" inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} aria-label={`Sasia e rreshtit ${i + 1}`} /></td>
+                <td data-field="Njësia"><input className="input" value={l.unit} onChange={(e) => setLine(i, { unit: e.target.value })} aria-label={`Njësia e rreshtit ${i + 1}`} /></td>
+                <td data-field="Çmimi"><input className="input num" inputMode="decimal" value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} aria-label={`Çmimi i rreshtit ${i + 1}`} /></td>
+                <td data-field="Zbritja %"><input className="input num" inputMode="decimal" value={l.discountPercent} onChange={(e) => setLine(i, { discountPercent: e.target.value })} aria-label={`Zbritja e rreshtit ${i + 1}`} /></td>
+                <td data-field="TVSH" data-wide="">
                   <select className="input" value={vatCode(l)} onChange={(e) => setLine(i, fromVatCode(e.target.value))} aria-label={`TVSH e rreshtit ${i + 1}`}
                     title="0%: furnizim me normë zero (p.sh. eksport). Liruar: pa TVSH dhe pa të drejtë zbritjeje. Pa zbritje: TVSH e blerjes shkon në kosto.">
                     {vatAllowed && <option value="18">18%</option>}
@@ -435,10 +435,10 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
                     <option value="exempt">Liruar</option>
                   </select>
                 </td>
-                <td className="num">{eur(preview(l).total)}</td>
+                <td data-field="Totali (€)" className="num">{eur(preview(l).total)}</td>
                 <td>
                   {lines.length > 1 && (
-                    <button className="text-slate-400 hover:text-red-600" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} aria-label="Hiq rreshtin">✕</button>
+                    <button type="button" className="text-slate-500 hover:text-red-600 max-md:min-h-11 max-md:min-w-11 max-md:text-red-700" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} aria-label={`Hiq rreshtin ${i + 1}`}><span className="md:hidden">Hiq </span>✕</button>
                   )}
                 </td>
               </tr>
@@ -447,7 +447,7 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
         </table>
         <div className="flex flex-wrap items-start justify-between gap-6 p-4">
           <button className="btn-secondary" onClick={() => setLines((ls) => [...ls, emptyLine()])}>+ Rresht</button>
-          <dl className="grid min-w-64 grid-cols-2 gap-x-6 gap-y-1 text-sm">
+          <dl className="grid w-full sm:w-auto sm:min-w-64 grid-cols-2 gap-x-6 gap-y-1 text-sm">
             <dt className="text-slate-500">Neto</dt><dd className="num">{eur(totals.net)}</dd>
             <dt className="text-slate-500">TVSH</dt><dd className="num">{eur(totals.vat)}</dd>
             <dt className="font-semibold">Totali (€)</dt><dd className="num font-semibold">{eur(totals.total)}</dd>
@@ -502,7 +502,7 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
         {!vatAllowed && <p className="mt-2 text-sm text-slate-500">Biznesi nuk është i regjistruar për TVSH, kështu faturat e shitjes kanë TVSH 0%.</p>}
       </div>
 
-      <div className="flex gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row">
         {can('invoices.issue') && (
           <button className="btn" disabled={busy || !valid} onClick={() => save(true)}>
             {kind === 'sales' ? 'Ruaj dhe lësho' : 'Ruaj dhe regjistro'}

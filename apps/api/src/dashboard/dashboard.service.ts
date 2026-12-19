@@ -223,6 +223,7 @@ export class DashboardService {
       overdue: money(overdue.reduce((s, r) => s.plus(r.remaining), new Decimal(0))), overdueCount: overdue.length,
       dueSoon: money(dueSoon.reduce((s, r) => s.plus(r.remaining), new Decimal(0))), dueSoonCount: dueSoon.length,
       top: overdue.slice(0, 5).map((r) => ({ ...r, daysOverdue: r.days })),
+      upcoming: dueSoon.slice(0, 5).map(({ days, ...invoice }) => ({ ...invoice, daysLeft: -days })),
     };
   }
 

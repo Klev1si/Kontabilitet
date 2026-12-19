@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/lib/api';
 import { PasswordField } from '@/components/password-field';
+import { InstallApp } from '@/components/pwa';
 
 type LoginResult = { userId?: string; twoFactorRequired?: boolean; challenge?: string; twoFactorSetupRequired?: boolean };
 type VerifyResult = { userId: string; method: 'totp' | 'recovery'; recoveryCodesLeft?: number };
@@ -59,7 +60,7 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="mx-auto mt-24 max-w-sm">
+    <main className="mx-auto mt-12 max-w-sm px-4 sm:mt-24">
       <h1 className="mb-6 text-2xl font-semibold">Kyçu në KM Kontabiliteti</h1>
       {!challenge ? (
         <form onSubmit={onSubmit} className="card space-y-4">
@@ -68,6 +69,7 @@ export default function LoginPage() {
             <input className="input" id="email" name="email" type="email" required autoComplete="email" />
           </div>
           <PasswordField name="password" label="Fjalëkalimi" />
+          <Link className="block text-sm text-blue-700 underline" href="/forgot-password">Kam harruar fjalëkalimin</Link>
           {error && <p className="text-sm text-red-700">{error}</p>}
           <button className="btn w-full" disabled={busy}>{busy ? 'Duke u kyçur…' : 'Kyçu'}</button>
         </form>
@@ -105,6 +107,7 @@ export default function LoginPage() {
       <p className="mt-4 text-sm text-slate-600">
         Zyrë e re? <Link href="/register" className="text-blue-700 underline">Regjistrohu</Link>
       </p>
+      <div className="mt-5 text-right text-sm"><InstallApp /></div>
     </main>
   );
 }

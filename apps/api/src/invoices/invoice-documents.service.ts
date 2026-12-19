@@ -39,7 +39,7 @@ export class InvoiceDocumentsService {
         vatRegistered: businesses.vatRegistered, address: businesses.address, municipality: businesses.municipality,
       }).from(businesses).where(eq(businesses.id, ctx.businessId));
       const s = await this.reminders.sender(tx, ctx.businessId);
-      return { ...b, ibans: s.ibans };
+      return { ...b, ibans: s.ibans, logo: s.logo, layout: s.layout, accent: s.accent, closing: s.closing };
     });
     const body = await renderInvoicePdf({ business, invoice: { ...inv, partner: inv.partner } });
     return { body, fileName: `${safeFileName(`fatura-${inv.number ?? 'draft'}`)}.pdf`, invoice: inv, business };

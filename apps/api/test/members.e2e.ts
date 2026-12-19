@@ -51,7 +51,9 @@ describe('Përdoruesit e biznesit: ftesat, pranimi, rolet', () => {
     expect(r.body).toMatchObject({ email: 'pronari@market.test', emailStatus: 'logged', link: expect.stringMatching(/\/invite\/[\w-]{40,}$/) });
     ownerToken = tokenOf(r.body.link);
     const list = (await admin.get(`/businesses/${b}/users`)).body;
-    expect(list.firmAdmins).toMatchObject([{ fullName: 'Arta Krasniqi', role: 'owner' }]);
+    expect(list.firmAdmins).toMatchObject([{ fullName: 'Arta Krasniqi', role: 'owner', twoFactorEnabled: false }]);
+    expect(list.firmAdmins[0]).not.toHaveProperty('twoFactorSecret');
+    expect(list.permissionLabels['members.manage']).toBeTruthy();
     expect(list.members).toEqual([]);
     expect(list.invitations).toMatchObject([{ email: 'pronari@market.test', roleKey: 'client_owner', roleName: 'Pronari i biznesit (klient)', invitedBy: 'Arta Krasniqi', expired: false }]);
     expect(JSON.stringify(list)).not.toContain(ownerToken);
@@ -170,7 +172,9 @@ describe('Përdoruesit e biznesit: ftesat, pranimi, rolet', () => {
   it('ndryshimi i rolit dhe heqja e qasjes', async () => {
     const owner = agent();
     await owner.post('/auth/login').send({ email: 'pronari@market.test', password: 'fjalekalim-i-gjate' });
-    expect((await admin.put(`/businesses/${b}/users/${ownerId}`).send({ roleKey: 'accountant' })).status).toBe(200);
+    const path = `/businesses/${b}/users/${ownerId}`;
+    expect((await admin.put(path).send({ roleKey: 'accountant', expectedRoleKey: 'client_owner' })).status).toBe(200);
+    expect((await admin.put(path).send({ roleKey: 'cashier', expectedRoleKey: 'client_owner' })).status).toBe(409);
     expect((await owner.post(`/businesses/${b}/partners`).send({ name: 'Klient i ri' })).status).toBe(201);
     expect((await admin.put(`/businesses/${b}/users/${ownerId}`).send({ roleKey: 'zot' })).status).toBe(400);
     const list = (await admin.get(`/businesses/${b}/users`)).body.members.map((m: { fullName: string; roleKey: string }) => [m.fullName, m.roleKey]);

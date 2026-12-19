@@ -22,7 +22,8 @@ export function TrendChart({ rows }: { rows: Row[] }) {
   const y = (v: number) => T + ((top - v) / (top - bottom)) * (H - T - B);
   const ticks: number[] = [];
   for (let v = bottom; v <= top + 1e-9; v += step) ticks.push(v);
-  const band = (W - L - R) / rows.length;
+  const band = (W - L - R) / Math.max(1, rows.length);
+  const axis = (v: number) => 100 * (v - bottom) / (top - bottom);
   const bw = Math.min(14, (band - 10) / 2);
   const empty = vals.every((v) => v === 0);
 
@@ -33,9 +34,10 @@ export function TrendChart({ rows }: { rows: Row[] }) {
           <span className="flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-sm" style={{ background: C.revenue }} />Të hyrat</span>
           <span className="flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-sm" style={{ background: C.expenses }} />Shpenzimet</span>
         </div>
-        <button className="text-sm text-blue-700 hover:underline" onClick={() => setTable((t) => !t)}>{table ? 'Shfaq grafikun' : 'Shfaq tabelën'}</button>
+        <button type="button" className="min-h-11 text-sm text-blue-700 hover:underline" onClick={() => { setHover(null); setTable(t => !t); }}>{table ? 'Shfaq grafikun' : 'Shfaq tabelën'}</button>
       </div>
       {table ? (
+        <div className="overflow-x-auto">
         <table className="table text-sm">
           <thead><tr><th>Muaji</th><th className="num">Të hyrat</th><th className="num">Shpenzimet</th><th className="num">Rezultati</th></tr></thead>
           <tbody>
@@ -45,9 +47,35 @@ export function TrendChart({ rows }: { rows: Row[] }) {
             ))}
           </tbody>
         </table>
+        </div>
       ) : (
-        <div className="relative">
-          <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Të hyrat dhe shpenzimet në 12 muajt e fundit" onMouseLeave={() => setHover(null)}>
+        <>
+        <div className="divide-y divide-slate-100 sm:hidden">
+          {empty ? <p className="text-sm text-slate-500">Nuk ka ende të hyra apo shpenzime të regjistruara.</p> :
+            rows.slice().reverse().map(r => (
+              <details key={r.month}>
+                <summary className="cursor-pointer py-3 text-sm">
+                  {monthShort(r.month)} {r.month.slice(0, 4)}
+                  <span className="ml-2 font-medium tabular-nums">Rezultati {eur(Number(r.revenue) - Number(r.expenses))} €</span>
+                  <span className="mt-2 block space-y-1" aria-hidden>
+                    {(['revenue', 'expenses'] as const).map(key => {
+                      const end = axis(Number(r[key]));
+                      return <span key={key} className="relative block h-2 rounded bg-slate-100">
+                        <span className="absolute h-full rounded" style={{ background: C[key], left: Math.min(axis(0), end) + '%', width: Math.abs(end - axis(0)) + '%' }} />
+                        {bottom < 0 && <span className="absolute h-full border-l border-slate-600" style={{ left: axis(0) + '%' }} />}
+                      </span>;
+                    })}
+                  </span>
+                </summary>
+                <div className="space-y-1 pb-3 text-sm">
+                  <Tip color={C.revenue} label="Të hyrat" v={r.revenue} />
+                  <Tip color={C.expenses} label="Shpenzimet" v={r.expenses} />
+                </div>
+              </details>
+            ))}
+        </div>
+        <div className="relative hidden sm:block">
+          <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`Të hyrat dhe shpenzimet në ${rows.length} muaj`} onMouseLeave={() => setHover(null)}>
             {ticks.map((v) => (
               <g key={v}>
                 <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke={v === 0 ? '#94a3b8' : '#e2e8f0'} strokeWidth={1} />
@@ -58,7 +86,7 @@ export function TrendChart({ rows }: { rows: Row[] }) {
               const cx = L + band * i + band / 2;
               const bars = [['revenue', Number(r.revenue)], ['expenses', Number(r.expenses)]] as const;
               return (
-                <g key={r.month} onMouseEnter={() => setHover(i)}>
+                <g key={r.month} onMouseEnter={() => setHover(i)} onClick={() => setHover(i)}>
                   <rect x={L + band * i} y={T} width={band} height={H - T - B} fill={hover === i ? '#f1f5f9' : 'transparent'} />
                   {bars.map(([k, v], j) => {
                     const x = cx - bw - 1 + j * (bw + 2);
@@ -72,7 +100,7 @@ export function TrendChart({ rows }: { rows: Row[] }) {
             })}
           </svg>
           {empty && <p className="absolute inset-0 flex items-center justify-center text-sm text-slate-500">Nuk ka ende të hyra apo shpenzime të regjistruara.</p>}
-          {hover !== null && !empty && (
+          {hover !== null && rows[hover] && !empty && (
             <div className="pointer-events-none absolute top-0 whitespace-nowrap rounded-md border border-slate-200 bg-white px-3 py-2 text-xs shadow-md"
               style={{ left: `${((L + band * hover + band / 2) / W) * 100}%`, transform: hover > rows.length / 2 ? 'translateX(calc(-100% - 12px))' : 'translateX(12px)' }}>
               <div className="mb-1 font-medium text-slate-900">{monthShort(rows[hover].month)} {rows[hover].month.slice(0, 4)}</div>
@@ -83,6 +111,7 @@ export function TrendChart({ rows }: { rows: Row[] }) {
             </div>
           )}
         </div>
+        </>
       )}
     </div>
   );

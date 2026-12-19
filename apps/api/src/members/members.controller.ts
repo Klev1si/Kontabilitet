@@ -41,7 +41,7 @@ export class MembersController {
   @Put('users/:userId')
   @RequirePermission('members.manage')
   setRole(@Ctx() ctx: BusinessContext, @Param('userId', ParseUUIDPipe) userId: string, @Body(new ZodPipe(RoleSchema)) body: z.infer<typeof RoleSchema>) {
-    return this.members.setRole(ctx, userId, body.roleKey);
+    return this.members.setRole(ctx, userId, body.roleKey, body.expectedRoleKey);
   }
 
   @Delete('users/:userId')

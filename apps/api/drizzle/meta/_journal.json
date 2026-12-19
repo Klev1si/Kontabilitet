@@ -470,6 +470,13 @@
       "when": 1797641686442,
       "tag": "0066_inventory_minimum",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1797641786442,
+      "tag": "0067_invoice_preferences",
+      "breakpoints": true
     }
   ]
 }

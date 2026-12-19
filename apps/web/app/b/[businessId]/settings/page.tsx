@@ -4,6 +4,7 @@ import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useBusiness, useCan } from '@/components/business-context';
 import { api, type Business, type Category } from '@/lib/api';
+import { InvoicePreferences } from './invoice-preferences';
 
 type LegalForm = { key: string; label: string };
 type Form = {
@@ -127,6 +128,7 @@ export default function BusinessSettingsPage() {
         </div>
       )}
       {editable && <button className="btn" disabled={busy || form.name.trim().length < 2} onClick={save}>Ruaj</button>}
+      {editable && <InvoicePreferences key={businessId} businessId={businessId} name={business.name} />}
     </div>
   );
 }

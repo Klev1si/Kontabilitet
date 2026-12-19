@@ -42,7 +42,7 @@ export function InvoiceList({ kind }: { kind: InvoiceKind }) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">{TITLE[kind]}</h1>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {kind === 'sales' && <Link className="btn-secondary" href={`/b/${businessId}/reminders`}>Kujtesat për pagesë</Link>}
           {can('invoices.create') && (
             <Link className="btn" href={`/b/${businessId}/invoices/new?kind=${kind}`}>{NEW_LABEL[kind]}</Link>
@@ -51,7 +51,7 @@ export function InvoiceList({ kind }: { kind: InvoiceKind }) {
       </div>
 
       <div className="card flex flex-wrap items-end gap-3 py-4">
-        <div className="w-40">
+        <div className="w-full sm:w-40">
           <label className="label" htmlFor="status">Statusi</label>
           <select id="status" className="input" value={status} onChange={(e) => setStatus(e.target.value as InvoiceStatus | '')}>
             <option value="">Të gjitha</option>
@@ -60,15 +60,15 @@ export function InvoiceList({ kind }: { kind: InvoiceKind }) {
             <option value="cancelled">Anuluar</option>
           </select>
         </div>
-        <div className="w-44">
+        <div className="w-full min-[400px]:w-auto min-[400px]:flex-1 sm:w-44 sm:flex-none">
           <label className="label" htmlFor="from">Nga data</label>
           <input id="from" className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
         </div>
-        <div className="w-44">
+        <div className="w-full min-[400px]:w-auto min-[400px]:flex-1 sm:w-44 sm:flex-none">
           <label className="label" htmlFor="to">Deri më</label>
           <input id="to" className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         </div>
-        <p className="ml-auto text-sm text-slate-500">
+        <p className="ml-auto max-sm:w-full text-sm text-slate-500">
           {kind === 'sales' ? 'Të lëshuara' : 'Të regjistruara'}: <span className="font-medium text-slate-800">{totals.count}</span> · Neto {eur(totals.subtotal)} · TVSH {eur(totals.vat)} ·{' '}
           <span className="font-medium text-slate-800">Totali {eur(totals.total)} €</span>
           {totals.unpaid > 0 && <> · <span className="text-amber-800">{kind === 'sales' ? 'Pa arkëtuar' : 'Pa paguar'} {eur(totals.unpaid)} €</span></>}
@@ -77,7 +77,29 @@ export function InvoiceList({ kind }: { kind: InvoiceKind }) {
 
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
 
-      <div className="card overflow-x-auto p-0">
+      <div className="space-y-3 md:hidden">
+        {rows?.map(r => (
+          <Link key={r.id} href={`/b/${businessId}/invoices/${r.id}`}
+            className="block space-y-2 rounded-xl border border-slate-200 bg-white p-4 text-sm shadow-sm [overflow-wrap:anywhere] active:bg-blue-50">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-blue-700">{r.number ?? 'Draft'}</span>
+              <span className={`rounded px-2 py-1 text-xs ${INVOICE_STATUS[r.status].cls}`}>{statusLabel(kind, r.status)}</span>
+            </div>
+            <div className="font-medium">{r.partnerName}</div>
+            <div className="flex flex-wrap justify-between gap-1 text-xs text-slate-600">
+              <span>{r.issueDate}{r.opening && ' · Fillestare'}</span>
+              {r.dueDate && <span className={r.status === 'issued' && r.dueDate < today ? 'text-red-700' : ''}>Afati {r.dueDate}</span>}
+            </div>
+            <div className="border-t border-slate-100 pt-2 text-xs text-slate-600">Neto {eur(r.subtotal)} € · TVSH {eur(r.vatTotal)} €</div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className="text-lg tabular-nums">{eur(r.total)} €</strong>
+              <Paid inv={r} />
+            </div>
+          </Link>
+        ))}
+        {rows?.length === 0 && <p className="card text-sm text-slate-500">Nuk ka fatura për këtë filtër.</p>}
+      </div>
+      <div className="card overflow-x-auto p-0 max-md:hidden">
         <table className="table">
           <thead>
             <tr>

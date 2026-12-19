@@ -1,9 +1,11 @@
 export type Deadline = { key: string; label: string; due: string; daysLeft: number; done: boolean; amount?: string; note?: string; href: string };
 export type Task = { key: string; label: string; count: number; href: string; tone: 'warn' | 'info' };
 type Sum = { revenue: string; expenses: string; result: string; label: string };
+type OpenInvoice = { id: string; number: string | null; partnerName: string; dueDate: string | null; issueDate: string; remaining: string };
 type Open = {
   open: string; openCount: number; overdue: string; overdueCount: number; dueSoon: string; dueSoonCount: number;
-  top: { id: string; number: string | null; partnerName: string; dueDate: string | null; issueDate: string; remaining: string; daysOverdue: number }[];
+  top: (OpenInvoice & { daysOverdue: number })[];
+  upcoming: (OpenInvoice & { daysLeft: number })[];
 };
 
 export type BusinessDashboard = {

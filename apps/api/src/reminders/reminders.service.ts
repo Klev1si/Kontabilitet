@@ -9,6 +9,7 @@ import { DbService, type Tx } from '../db/db.service';
 import { bankAccounts, businesses, emailOutbox, invoiceReminders, reminderSettings, userSettings } from '../db/schema';
 import { kosovoDate } from '../fiscal/fiscal.service';
 import { Mailer, type Mail } from './mailer';
+import { invoicePreferences, type Preferences } from '../businesses/invoice-preferences';
 import { DEFAULT_REMINDER_MESSAGE, digestEmail, reminderEmail, type Sender } from './templates';
 
 const email = z.email('Email i pavlefshëm').max(200);
@@ -282,11 +283,15 @@ export class RemindersService {
        order by "partnerName", "dueDate" nulls first, number`)).rows;
   }
 
-  async sender(tx: Tx, businessId: string): Promise<Sender> {
+  async sender(tx: Tx, businessId: string): Promise<Sender & Omit<Preferences, 'bank'>> {
     const [b] = await tx.select({ name: businesses.name, nui: businesses.nui, address: businesses.address, municipality: businesses.municipality })
       .from(businesses).where(eq(businesses.id, businessId));
-    const banks = await tx.select({ bank: bankAccounts.name, iban: bankAccounts.iban }).from(bankAccounts).orderBy(bankAccounts.createdAt);
-    return { ...b, ibans: banks.filter((x): x is { bank: string; iban: string } => !!x.iban).map((x) => ({ bank: x.bank, iban: formatIban(x.iban) })) };
+    const prefs = await invoicePreferences(tx, businessId);
+    const banks = prefs.bank === 'none' ? [] : await tx.select({ bank: bankAccounts.name, iban: bankAccounts.iban })
+      .from(bankAccounts).where(and(eq(bankAccounts.businessId, businessId),
+        prefs.bank === 'all' ? undefined : eq(bankAccounts.id, prefs.bank))).orderBy(bankAccounts.createdAt);
+    const { logo, layout, accent, closing } = prefs;
+    return { ...b, logo, layout, accent, closing, ibans: banks.filter((x): x is { bank: string; iban: string } => !!x.iban).map((x) => ({ bank: x.bank, iban: formatIban(x.iban) })) };
   }
 
   private async queue(tx: Tx, ctx: BusinessContext, mail: Mail, createdBy: string | null,

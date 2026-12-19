@@ -69,7 +69,7 @@ export function InstallApp({ className = '' }: { className?: string }) {
       </button>
       {help && (
         <span className="absolute right-0 top-full z-40 mt-2 block w-64 rounded-md border border-slate-200 bg-white p-3 text-xs text-slate-700 shadow-lg">
-          Në Safari shtypni <b>Ndaj</b> (katrori me shigjetë) dhe pastaj <b>Shto në ekranin bazë</b>. Kontabilist hapet si aplikacion më vete.
+          Në Safari zgjidhni <b>Ndaj</b>, pastaj <b>Shto në ekranin bazë</b>. Aktivizoni hapjen si aplikacion dhe shtypni <b>Shto</b>.
         </span>
       )}
     </span>

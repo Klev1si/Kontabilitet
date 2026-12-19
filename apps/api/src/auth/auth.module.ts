@@ -4,6 +4,8 @@ import { JwtModule } from '@nestjs/jwt';
 import { AuthController } from './auth.controller';
 import { AuthGuard } from './auth.guard';
 import { TwoFactorService } from './two-factor.service';
+import { RecoveryController } from './recovery.controller';
+import { Mailer } from '../reminders/mailer';
 
 @Module({
   imports: [
@@ -16,7 +18,7 @@ import { TwoFactorService } from './two-factor.service';
       },
     }),
   ],
-  controllers: [AuthController],
-  providers: [{ provide: APP_GUARD, useClass: AuthGuard }, TwoFactorService],
+  controllers: [AuthController, RecoveryController],
+  providers: [{ provide: APP_GUARD, useClass: AuthGuard }, TwoFactorService, Mailer],
 })
 export class AuthModule {}

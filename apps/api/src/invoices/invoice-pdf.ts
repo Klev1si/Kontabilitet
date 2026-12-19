@@ -3,6 +3,10 @@ import { dmy, fmtNumber } from '../exports/table-doc';
 
 export type InvoicePdfInput = {
   business: {
+    logo?: string | null;
+    layout?: 'classic' | 'modern';
+    accent?: string;
+    closing?: string;
     name: string; nui: string | null; fiscalNumber: string | null; vatNumber: string | null; vatRegistered: boolean;
     address: string | null; municipality: string | null; ibans: { bank: string; iban: string }[];
   };
@@ -31,10 +35,14 @@ export function renderInvoicePdf(p: InvoicePdfInput): Promise<Buffer> {
   pdf.on('data', (c: Buffer) => chunks.push(c));
   const done = new Promise<Buffer>((resolve) => pdf.on('end', () => resolve(Buffer.concat(chunks))));
   const W = pdf.page.width - 2 * M;
+  const modern = b.layout === 'modern';
+  const accent = b.accent ?? '#0f172a';
+  const heading = modern ? '#ffffff' : accent;
   const money = (v: string) => `${fmtNumber(v)} €`;
 
   // Shitësi (majtas) dhe të dhënat e faturës (djathtas)
-  pdf.font(BOLD).fontSize(14).fillColor('#0f172a').text(b.name, M, M, { width: W * 0.55 });
+  if (b.logo) pdf.image(Buffer.from(b.logo, 'base64'), M, M, { fit: [128, 48] });
+  pdf.font(BOLD).fontSize(14).fillColor(accent).text(b.name, M, M + (b.logo ? 56 : 0), { width: W * 0.55 });
   pdf.font(FONT).fontSize(9).fillColor('#334155');
   const seller = [
     [b.address, b.municipality].filter(Boolean).join(', '),
@@ -47,7 +55,7 @@ export function renderInvoicePdf(p: InvoicePdfInput): Promise<Buffer> {
 
   const rx = M + W * 0.6;
   const rw = W * 0.4;
-  pdf.font(BOLD).fontSize(16).fillColor('#0f172a').text(b.vatRegistered ? 'FATURË TATIMORE' : 'FATURË', rx, M, { width: rw, align: 'right' });
+  pdf.font(BOLD).fontSize(16).fillColor(accent).text(b.vatRegistered ? 'FATURË TATIMORE' : 'FATURË', rx, M, { width: rw, align: 'right' });
   pdf.font(FONT).fontSize(9).fillColor('#334155');
   const meta: [string, string][] = [['Numri', inv.number ?? '—'], ['Data', dmy(inv.issueDate)]];
   if (inv.dueDate) meta.push(['Afati i pagesës', dmy(inv.dueDate)]);
@@ -55,13 +63,12 @@ export function renderInvoicePdf(p: InvoicePdfInput): Promise<Buffer> {
   for (const [k, v] of meta) {
     pdf.font(FONT).text(k, rx, my, { width: rw * 0.5 });
     pdf.font(BOLD).text(v, rx + rw * 0.5, my, { width: rw * 0.5, align: 'right' });
-    my += 13;
+    my = Math.max(my + 13, pdf.y + 2);
   }
 
   // Blerësi
   let y = Math.max(leftBottom, my) + 16;
-  pdf.save().roundedRect(M, y, W * 0.55, 74, 4).lineWidth(0.6).strokeColor('#cbd5e1').stroke().restore();
-  pdf.font(FONT).fontSize(8).fillColor('#64748b').text('BLERËSI', M + 8, y + 7);
+  pdf.font(BOLD).fontSize(8).fillColor(accent).text('BLERËSI', M + 8, y + 7);
   pdf.font(BOLD).fontSize(10.5).fillColor('#0f172a').text(inv.partner.name, M + 8, y + 18, { width: W * 0.55 - 16 });
   pdf.font(FONT).fontSize(9).fillColor('#334155');
   const buyer = [
@@ -71,7 +78,10 @@ export function renderInvoicePdf(p: InvoicePdfInput): Promise<Buffer> {
   ].filter(Boolean) as string[];
   let by = pdf.y + 1;
   for (const s of buyer) { pdf.text(s, M + 8, by, { width: W * 0.55 - 16 }); by = pdf.y + 1; }
-  y += 90;
+  const buyerHeight = Math.max(74, by - y + 7);
+  if (modern) pdf.save().rect(M, y, 3, buyerHeight).fill(accent).restore();
+  else pdf.save().roundedRect(M, y, W * 0.55, buyerHeight, 4).lineWidth(0.6).strokeColor('#cbd5e1').stroke().restore();
+  y += buyerHeight + 16;
 
   // Rreshtat
   const cols = [
@@ -80,8 +90,8 @@ export function renderInvoicePdf(p: InvoicePdfInput): Promise<Buffer> {
   ];
   const xs = cols.map((_, i) => M + cols.slice(0, i).reduce((a, c) => a + c.w * W, 0));
   const header = () => {
-    pdf.save().rect(M, y, W, 18).fill('#eef2f6').restore();
-    pdf.font(BOLD).fontSize(8).fillColor('#0f172a');
+    pdf.save().rect(M, y, W, 18).fill(modern ? accent : '#eef2f6').restore();
+    pdf.font(BOLD).fontSize(8).fillColor(heading);
     cols.forEach((c, i) => pdf.text(c.h, xs[i] + 3, y + 5, { width: c.w * W - 6, align: c.r ? 'right' : 'left', lineBreak: false }));
     y += 20;
   };
@@ -118,11 +128,13 @@ export function renderInvoicePdf(p: InvoicePdfInput): Promise<Buffer> {
   if (Number(inv.paid)) totals.push(['Paguar', inv.paid, false], ['Mbetet', inv.remaining, true]);
   let ty = top;
   for (const [k, v, bold] of totals) {
-    if (bold) pdf.save().rect(M + W * 0.55, ty - 3, W * 0.45, 17).fill('#f1f5f9').restore();
-    pdf.font(bold ? BOLD : FONT).fontSize(bold ? 10 : 9).fillColor('#0f172a');
+    pdf.font(bold ? BOLD : FONT).fontSize(bold ? 10 : 9).fillColor(bold ? heading : '#0f172a');
+    const height = Math.max(17, pdf.heightOfString(k, { width: W * 0.25 }) + 6,
+      pdf.heightOfString(money(v), { width: W * 0.2 - 6 }) + 6);
+    if (bold) pdf.save().rect(M + W * 0.55, ty - 3, W * 0.45, height).fill(modern ? accent : '#f1f5f9').restore();
     pdf.text(k, M + W * 0.55 + 6, ty, { width: W * 0.25 });
     pdf.text(money(v), M + W * 0.8, ty, { width: W * 0.2 - 6, align: 'right' });
-    ty += 17;
+    ty += height;
   }
   y = Math.max(y, ty) + 16;
 
@@ -137,10 +149,19 @@ export function renderInvoicePdf(p: InvoicePdfInput): Promise<Buffer> {
       .text(`${b.ibans.map((x) => `${x.bank}: ${x.iban}`).join(' · ')}. Në përshkrimin e pagesës shënoni numrin e faturës${inv.number ? ` ${inv.number}` : ''}.`, M, pdf.y + 2, { width: W });
   }
 
+  if (b.closing) {
+    pdf.font(BOLD).fontSize(9).fillColor(accent);
+    const start = b.ibans.length ? pdf.y + 14 : y;
+    const fits = start + pdf.heightOfString(b.closing, { width: W }) <= pdf.page.height - M;
+    if (!fits) pdf.addPage();
+    pdf.text(b.closing, M, fits ? start : M, { width: W });
+  }
+
   // Mbishkrimi dhe fundi i faqeve
   const range = pdf.bufferedPageRange();
   for (let i = 0; i < range.count; i++) {
     pdf.switchToPage(range.start + i);
+    if (modern) pdf.save().rect(M, M - 18, W, 4).fill(accent).restore();
     if (inv.status === 'cancelled') {
       pdf.save().rotate(-30, { origin: [pdf.page.width / 2, pdf.page.height / 2] })
         .font(BOLD).fontSize(90).fillColor('#dc2626').fillOpacity(0.15)
@@ -148,7 +169,7 @@ export function renderInvoicePdf(p: InvoicePdfInput): Promise<Buffer> {
     }
     pdf.page.margins.bottom = 0;
     pdf.font(FONT).fontSize(7).fillColor('#64748b').fillOpacity(1)
-      .text(`${title} · ${b.name}`, M, pdf.page.height - M + 10, { width: W - 80, lineBreak: false })
+      .text(`${title} · ${b.name}`, M, pdf.page.height - M + 10, { width: W - 80, height: 10, ellipsis: true })
       .text(`Faqja ${i + 1} nga ${range.count}`, M + W - 80, pdf.page.height - M + 10, { width: 80, align: 'right', lineBreak: false });
   }
   pdf.end();

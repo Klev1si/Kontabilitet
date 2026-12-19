@@ -5,6 +5,8 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { kosovoDate } from '../src/fiscal/fiscal.service';
 import { RemindersService } from '../src/reminders/reminders.service';
+import { InvoiceDocumentsService } from '../src/invoices/invoice-documents.service';
+import { createCanvas } from '@napi-rs/canvas';
 
 let app: INestApplication;
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -47,6 +49,36 @@ describe('Kujtesat me email: hapat, grupimi sipas klientit, dorë, dështimi, nj
   afterAll(async () => {
     delete process.env.SMTP_URL;
     await app?.close();
+  });
+
+  it('logoja dhe llogaria e zgjedhur shfaqen në PDF vetëm për biznesin përkatës', async () => {
+    const url = '/businesses/' + b + '/invoice-preferences';
+    const ctx = { userId, businessId: b, permissions: [], role: 'firm_owner' };
+    const pdf = () => app.get(InvoiceDocumentsService).pdf(ctx, inv.a);
+    const initial = { bank: 'all', logo: null, layout: 'classic', accent: '#0f172a', closing: '' };
+    await http.get(url).expect(200, initial);
+    await http.put(url).send({ ...initial, layout: 'unknown' }).expect(400);
+    await http.put(url).send({ ...initial, accent: '#ffffff' }).expect(400);
+    await http.put(url).send({ ...initial, closing: 'a'.repeat(161) }).expect(400);
+    const banks = (await http.get('/businesses/' + b + '/bank/accounts').expect(200)).body;
+    const bank = banks[0].id;
+    await http.put(url).send({ bank: '00000000-0000-4000-8000-000000000001', logo: null }).expect(400);
+    await http.put(url).send({ bank, logo: 'jo-imazh' }).expect(400);
+    const canvas = createCanvas(64, 32);
+    canvas.getContext('2d').fillRect(0, 0, 64, 32);
+    const logo = canvas.toBuffer('image/png').toString('base64');
+    const design = { layout: 'modern', accent: '#0f766e', closing: 'Faleminderit për bashkëpunimin!' };
+    await http.put(url).send({ bank, logo, ...design }).expect(200);
+    expect((await http.get(url).expect(200)).body).toMatchObject(design);
+    const doc = await pdf();
+    expect(doc.business).toMatchObject(design);
+    expect(doc.business.ibans).toEqual([{ bank: 'ProCredit', iban: expect.any(String) }]);
+    expect(doc.body.toString('latin1')).toContain('/Subtype /Image');
+    await http.put(url).send({ bank: 'none', logo: null }).expect(200);
+    await http.get(url).expect(200, { ...initial, bank: 'none' });
+    expect((await pdf()).business.ibans).toEqual([]);
+    await http.put(url).send(initial).expect(200);
+    expect((await pdf()).business.ibans).toHaveLength(1);
   });
 
   it('cilësimet: hapat renditen, email-i kontrollohet, fillimisht të fikura', async () => {

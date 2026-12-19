@@ -99,7 +99,8 @@ export function BusinessNav({ businessId, access }: { businessId: string; access
   const pathname = usePathname();
   const base = `/b/${businessId}`;
   const [open, setOpen] = useState<string | null>(null);
-  const [mobile, setMobile] = useState(false);
+  const menu = useRef<HTMLDialogElement>(null);
+  const [search, setSearch] = useState('');
   const ref = useRef<HTMLDivElement>(null);
 
   const url = (i: Item) => (i.href ? `${base}/${i.href}` : base);
@@ -114,17 +115,14 @@ export function BusinessNav({ businessId, access }: { businessId: string; access
   // Mbyll menutë kur ndryshon faqja, kur klikohet jashtë ose me Escape.
   useEffect(() => {
     setOpen(null);
-    setMobile(false);
+    menu.current?.close();
   }, [pathname]);
   useEffect(() => {
     function onDown(e: MouseEvent) {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(null);
     }
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        setOpen(null);
-        setMobile(false);
-      }
+      if (e.key === 'Escape') setOpen(null);
     }
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
@@ -133,6 +131,14 @@ export function BusinessNav({ businessId, access }: { businessId: string; access
       document.removeEventListener('keydown', onKey);
     };
   }, []);
+
+  const items = NAV.flatMap(e => isGroup(e) ? e.items : [e]);
+  const shortcuts = ['','sales','purchases','documents','payroll','fiscal','calendar']
+    .flatMap(href => items.filter(i => i.href === href)).slice(0, 3);
+  const normalize = (value: string) => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').trim();
+  const groups = [{ label: 'Kryesore', items: NAV.filter((e): e is Item => !isGroup(e)) }, ...NAV.filter(isGroup)]
+    .map(g => ({ ...g, items: g.items.filter(i => normalize(g.label + ' ' + i.label).includes(normalize(search))) }))
+    .filter(g => g.items.length);
 
   const tab = (on: boolean) =>
     `inline-flex items-center gap-1 whitespace-nowrap border-b-2 px-1 py-2.5 text-sm ${
@@ -187,43 +193,50 @@ export function BusinessNav({ businessId, access }: { businessId: string; access
         })}
       </nav>
 
-      {/* Ekrane të vogla: butoni "Menyja" me listë vertikale */}
-      <div className="lg:hidden">
-        <button
-          type="button"
-          className="flex w-full items-center justify-between py-2.5 text-sm font-medium text-slate-700"
-          aria-expanded={mobile}
-          onClick={() => setMobile(!mobile)}
-        >
-          <span>
-            Menyja
-            <span className="ml-2 font-normal text-slate-500">
-              {NAV.flatMap((e) => (isGroup(e) ? e.items : [e])).find(active)?.label}
-            </span>
-          </span>
-          <svg viewBox="0 0 20 20" className="h-5 w-5" aria-hidden>
-            <path d={mobile ? 'M5 5l10 10M15 5 5 15' : 'M3 6h14M3 10h14M3 14h14'} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-          </svg>
+      <nav className="flex items-center justify-between gap-1 text-sm lg:hidden" aria-label="Qasje e shpejtë">
+        {shortcuts.map(i => (
+          <Link key={i.href} href={url(i)} aria-current={active(i) ? 'page' : undefined}
+            className="flex min-h-11 min-w-0 items-center border-b-2 border-transparent text-slate-600 aria-[current=page]:border-blue-700 aria-[current=page]:text-blue-700">
+            <span className="truncate">{i.href === 'sales' ? 'Shitjet' : i.href === 'purchases' ? 'Blerjet' : i.label}</span>
+          </Link>
+        ))}
+        <button type="button" aria-haspopup="dialog" className="flex min-h-11 shrink-0 items-center gap-1 font-medium text-blue-800"
+          onClick={() => menu.current?.showModal()}>
+          <svg viewBox="0 0 20 20" className="size-5" aria-hidden><path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" strokeWidth="1.6" /></svg>
+          Menyja
         </button>
-        {mobile && (
-          <nav className="grid grid-cols-2 gap-x-6 gap-y-4 pb-4 text-sm" aria-label="Menyja e biznesit">
-            {[{ label: 'Kryesore', items: NAV.filter((e): e is Item => !isGroup(e)) }, ...NAV.filter(isGroup)].map((g) => (
-              <div key={g.label}>
-                <div className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-400">{g.label}</div>
-                {g.items.map((i) => (
-                  <Link key={i.href} href={url(i)} className={`block py-1 ${active(i) ? 'font-medium text-blue-700' : 'text-slate-700'}`}>
-                    {i.label}
-                  </Link>
-                ))}
+      </nav>
+      <dialog ref={menu} aria-label="Menyja e biznesit" onClose={() => setSearch('')}
+        className="business-menu m-auto max-h-[90dvh] w-[min(94vw,32rem)] rounded-xl bg-white text-sm text-slate-800 shadow-xl backdrop:bg-slate-900/40">
+        <div className="sticky top-0 z-10 border-b border-slate-200 bg-white px-4 pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <strong className="truncate">{items.find(active)?.label ?? 'Menyja'}</strong>
+            <button type="button" className="min-h-11 px-2 text-blue-700" onClick={() => menu.current?.close()}>Mbyll ✕</button>
+          </div>
+          <input className="input" type="search" placeholder="Kërko në meny" aria-label="Kërko në meny"
+            value={search} onChange={e => setSearch(e.target.value)} />
+        </div>
+        <nav className="space-y-4 p-4" aria-label="Faqet e biznesit">
+          {!groups.length && <p role="status">Nuk u gjet asnjë faqe.</p>}
+          {groups.map(g => (
+            <section key={g.label}>
+              <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{g.label}</h2>
+              <div className="grid grid-cols-2 gap-2">
+                {g.items.map(i => <Link key={i.href} href={url(i)} onClick={() => menu.current?.close()}
+                  aria-current={active(i) ? 'page' : undefined}
+                  className="flex min-h-12 items-center rounded-lg bg-slate-50 px-3 py-2 [overflow-wrap:anywhere] aria-[current=page]:bg-blue-100 aria-[current=page]:text-blue-800">
+                  {i.label}
+                </Link>)}
               </div>
-            ))}
-            <div className="col-span-2 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-slate-100 pt-3">
-              {access?.permissions.includes('documents.upload') && <Link href="/share" className="font-medium text-blue-700">Dërgo dokument me foto</Link>}
-              <InstallApp />
-            </div>
-          </nav>
-        )}
-      </div>
+            </section>
+          ))}
+          <div className="grid border-t border-slate-200 text-blue-700">
+            {access?.permissions.includes('documents.upload') && <Link href="/share" className="py-3">Dërgo dokument me foto</Link>}
+            <Link href="/" className="py-3">Ndrysho biznesin</Link>
+            <InstallApp className="mobile-install py-3" />
+          </div>
+        </nav>
+      </dialog>
     </div>
   );
 }

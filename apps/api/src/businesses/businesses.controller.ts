@@ -8,6 +8,7 @@ import { ZodPipe } from '../common/zod.pipe';
 import { DbService } from '../db/db.service';
 import { accounts, auditLog, businessCategories, businessMembers, businesses, firmMembers, roles } from '../db/schema';
 import { chartForCategory } from '../ledger/chart-template';
+import { invoicePreferences, normalizeLogo, PreferencesSchema, type Preferences } from './invoice-preferences';
 import { BusinessGuard, Ctx, RequirePermission, resolveAccess, type BusinessContext } from './business-access';
 
 const CreateBusinessSchema = z.object({
@@ -45,6 +46,45 @@ const AddMemberSchema = z.object({ userId: z.uuid(), roleKey: z.string().min(1) 
 @Controller()
 export class BusinessesController {
   constructor(private readonly dbs: DbService) {}
+
+  @Get('businesses/:businessId/invoice-preferences')
+  @UseGuards(BusinessGuard)
+  @RequirePermission('business.manage')
+  getPreferences(@Ctx() ctx: BusinessContext) {
+    if (!['firm_owner', 'firm_admin'].includes(ctx.role)) throw new ForbiddenException();
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, tx => invoicePreferences(tx, ctx.businessId));
+  }
+
+  @Put('businesses/:businessId/invoice-preferences')
+  @UseGuards(BusinessGuard)
+  @RequirePermission('business.manage')
+  async savePreferences(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(PreferencesSchema)) input: Preferences) {
+    if (!['firm_owner', 'firm_admin'].includes(ctx.role)) throw new ForbiddenException();
+    const logo = await normalizeLogo(input.logo);
+    const mode = input.bank === 'all' || input.bank === 'none' ? input.bank : 'selected';
+    const bankId = mode === 'selected' ? input.bank : null;
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async tx => {
+      if (bankId) {
+        const { rows } = await tx.execute(sql`
+          SELECT id FROM bank_accounts WHERE id = ${bankId} AND business_id = ${ctx.businessId}
+            AND iban IS NOT NULL AND iban <> ''
+        `);
+        if (!rows.length) throw new BadRequestException('Zgjidh një llogari bankare të biznesit me IBAN.');
+      }
+      await tx.execute(sql`
+        INSERT INTO invoice_preferences (business_id, logo_png, bank_mode, bank_account_id, layout, accent, closing)
+        VALUES (${ctx.businessId}, ${logo}, ${mode}, ${bankId}, ${input.layout}, ${input.accent}, ${input.closing})
+        ON CONFLICT (business_id) DO UPDATE SET logo_png = excluded.logo_png,
+          bank_mode = excluded.bank_mode, bank_account_id = excluded.bank_account_id,
+          layout = excluded.layout, accent = excluded.accent, closing = excluded.closing
+      `);
+      await tx.insert(auditLog).values({
+        businessId: ctx.businessId, userId: ctx.userId, action: 'update', entity: 'invoice_preferences',
+        entityId: ctx.businessId, data: { bank: input.bank, hasLogo: !!logo, layout: input.layout, accent: input.accent },
+      });
+      return { ...input, logo };
+    });
+  }
 
   @Get('categories')
   categories() {

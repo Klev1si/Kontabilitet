@@ -59,6 +59,11 @@ describe('Paneli: shifrat, afatet, detyrat, paneli i zyrës, lejet', () => {
     expect(r.receivables).toMatchObject({ open: '168.00', openCount: 2, overdue: '118.00', overdueCount: 1 });
     expect(r.receivables.top[0]).toMatchObject({ partnerName: 'Hotel Dukagjini', remaining: '118.00', daysOverdue: 20 });
     expect(r.payables).toMatchObject({ open: '47.20', overdue: '0.00', dueSoon: '47.20', dueSoonCount: 1 });
+    expect(r.payables.upcoming).toMatchObject([{ number: 'F-1', remaining: '47.20', daysLeft: 5 }]);
+    expect(r.receivables.upcoming).toEqual([]);
+    expect((await dash('2026-12-08')).body.payables.upcoming[0].daysLeft).toBe(7);
+    expect((await dash('2026-12-15')).body.payables.upcoming[0].daysLeft).toBe(0);
+    expect((await dash('2026-12-16')).body.payables.upcoming).toEqual([]);
     // Pas afatit të blerjes
     expect((await dash('2026-12-16')).body.payables).toMatchObject({ overdue: '47.20', overdueCount: 1 });
   });
