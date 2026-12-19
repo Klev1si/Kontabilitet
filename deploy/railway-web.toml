@@ -1,0 +1,7 @@
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile.railway-web"
+
+[deploy]
+healthcheckPath = "/login"
+numReplicas = 1

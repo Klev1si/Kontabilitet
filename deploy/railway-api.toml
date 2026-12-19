@@ -1,0 +1,7 @@
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile.railway-api"
+
+[deploy]
+preDeployCommand = ["node dist/db/migrate.js"]
+numReplicas = 1

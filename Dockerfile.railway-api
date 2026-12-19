@@ -1,0 +1,23 @@
+FROM node:22-bookworm-slim AS build
+ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=true COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+WORKDIR /repo
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/api/package.json apps/api/
+RUN pnpm --filter @kontabilist/api install --frozen-lockfile
+COPY apps/api/ apps/api/
+RUN pnpm --filter @kontabilist/api build \
+ && pnpm --filter @kontabilist/api deploy --prod --legacy /out/api
+
+FROM node:22-bookworm-slim
+ENV NODE_ENV=production PORT=4000 HOST=:: ATTACHMENTS_DIR=/data/attachments
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends gosu ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=build /out/api/node_modules ./node_modules
+COPY --from=build /repo/apps/api/dist ./dist
+COPY --from=build /repo/apps/api/drizzle ./drizzle
+EXPOSE 4000
+# Railway mounts /data at runtime. Only the attachments folder needs write access.
+# The separate pre-deploy command runs migrations before this CMD.
+CMD ["sh", "-ec", "unset DATABASE_ADMIN_URL APP_DB_PASSWORD; mkdir -p /data/attachments; chown node:node /data/attachments; exec gosu node node dist/main.js"]
