@@ -78,7 +78,7 @@ export function TrendChart({ rows }: { rows: Row[] }) {
           <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`Të hyrat dhe shpenzimet në ${rows.length} muaj`} onMouseLeave={() => setHover(null)}>
             {ticks.map((v) => (
               <g key={v}>
-                <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke={v === 0 ? '#94a3b8' : '#e2e8f0'} strokeWidth={1} />
+                <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke={v === 0 ? '#94a3b8' : 'var(--chart-grid)'} strokeWidth={1} />
                 <text x={L - 8} y={y(v) + 4} textAnchor="end" className="fill-slate-500 text-[10px] tabular-nums">{compact(v)}</text>
               </g>
             ))}
@@ -87,7 +87,7 @@ export function TrendChart({ rows }: { rows: Row[] }) {
               const bars = [['revenue', Number(r.revenue)], ['expenses', Number(r.expenses)]] as const;
               return (
                 <g key={r.month} onMouseEnter={() => setHover(i)} onClick={() => setHover(i)}>
-                  <rect x={L + band * i} y={T} width={band} height={H - T - B} fill={hover === i ? '#f1f5f9' : 'transparent'} />
+                  <rect x={L + band * i} y={T} width={band} height={H - T - B} fill={hover === i ? 'var(--chart-hover)' : 'transparent'} />
                   {bars.map(([k, v], j) => {
                     const x = cx - bw - 1 + j * (bw + 2);
                     const y0 = y(0), y1 = y(v);

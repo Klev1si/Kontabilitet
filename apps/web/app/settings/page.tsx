@@ -4,6 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { api, type Me } from '@/lib/api';
 import { TopBar } from '@/components/top-bar';
+import { ThemePicker } from '@/components/theme';
 import { FirmTwoFactor, TwoFactorSettings } from '@/components/two-factor-settings';
 import { LoginHistory } from '@/components/login-history';
 import { ChangePassword } from '@/components/change-password';
@@ -88,6 +89,10 @@ function Settings() {
       <TopBar me={me} />
       <main className="mx-auto max-w-3xl space-y-5 p-6">
         <h1 className="text-2xl font-semibold">Cilësimet</h1>
+        <div className="card space-y-2">
+          <ThemePicker />
+          <p className="text-xs text-slate-500">Zgjedhja ruhet në këtë shfletues. “Sipas pajisjes” ndjek pamjen e telefonit ose kompjuterit.</p>
+        </div>
         {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
         {me && (
           <div className="card text-sm">

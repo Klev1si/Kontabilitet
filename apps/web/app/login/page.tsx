@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { api } from '@/lib/api';
 import { PasswordField } from '@/components/password-field';
 import { InstallApp } from '@/components/pwa';
+import { ThemePicker } from '@/components/theme';
 
 type LoginResult = { userId?: string; twoFactorRequired?: boolean; challenge?: string; twoFactorSetupRequired?: boolean };
 type VerifyResult = { userId: string; method: 'totp' | 'recovery'; recoveryCodesLeft?: number };
@@ -61,7 +62,10 @@ export default function LoginPage() {
 
   return (
     <main className="mx-auto mt-12 max-w-sm px-4 sm:mt-24">
-      <h1 className="mb-6 text-2xl font-semibold">Kyçu në KM Kontabiliteti</h1>
+      <div className="mb-6 flex items-center justify-between gap-2">
+        <h1 className="text-2xl font-semibold">Kyçu në KM Kontabiliteti</h1>
+        <ThemePicker compact />
+      </div>
       {!challenge ? (
         <form onSubmit={onSubmit} className="card space-y-4">
           <div>

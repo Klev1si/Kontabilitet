@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { PwaRegister } from '@/components/pwa';
+import { ThemeProvider } from '@/components/theme';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -19,9 +20,17 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="sq">
+    <html lang="sq" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: `(function(){
+          var root=document.documentElement, mode='system';
+          try { var saved=localStorage.getItem('km.theme'); if(saved==='dark'||saved==='light') mode=saved; } catch {}
+          root.dataset.mode=mode;
+          root.dataset.theme=mode==='dark'||(mode==='system'&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';
+        })()` }} />
+      </head>
       <body>
-        {children}
+        <ThemeProvider>{children}</ThemeProvider>
         <PwaRegister />
       </body>
     </html>

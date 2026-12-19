@@ -2,6 +2,79 @@
 
 :root {
   color-scheme: light;
+  --surface: #fff;
+  --link: #1e40af;
+  --chart-grid: #e2e8f0;
+  --chart-hover: #f1f5f9;
+}
+/* Keep the original paper palette for PDFs, receipts and browser printing. */
+@media screen {
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --surface: #141f32;
+    --link: #93c5fd;
+    --chart-grid: #33445d;
+    --chart-hover: #22334d;
+    --color-slate-50: #0b1220;
+    --color-slate-100: #223149;
+    --color-slate-200: #33445d;
+    --color-slate-300: #536782;
+    --color-slate-400: #9aacbf;
+    --color-slate-500: #afc0d4;
+    --color-slate-600: #c2d0e2;
+    --color-slate-700: #d5dfed;
+    --color-slate-800: #e4ecf7;
+    --color-slate-900: #f1f5fc;
+    --color-blue-50: #112b4e;
+    --color-blue-100: #1b3962;
+    --color-blue-200: #345780;
+    --color-blue-300: #4775ae;
+    --color-red-50: #361d2a;
+    --color-red-100: #4a2330;
+    --color-red-200: #783445;
+    --color-red-300: #99475b;
+    --color-green-50: #0e302a;
+    --color-green-100: #164134;
+    --color-green-200: #24604c;
+    --color-green-300: #338267;
+    --color-emerald-50: #0d302e;
+    --color-emerald-100: #10413c;
+    --color-emerald-200: #22645a;
+    --color-amber-50: #332819;
+    --color-amber-100: #483317;
+    --color-amber-200: #74532a;
+    --color-amber-300: #966934;
+    --color-orange-50: #3c251a;
+    --color-orange-200: #834326;
+    --color-violet-50: #2c2148;
+    --color-violet-200: #574480;
+    background: var(--color-slate-50);
+    accent-color: #60a5fa;
+  }
+  [data-theme="dark"] :is(.card, .bg-white, .btn-secondary, dialog) { background-color: var(--surface); }
+  [data-theme="dark"] .bg-white\/95 { background-color: rgb(20 31 50 / 95%); }
+  [data-theme="dark"] .input { background-color: #0e192b; color: var(--color-slate-900); }
+  [data-theme="dark"] .input:focus { border-color: #60a5fa; }
+  [data-theme="dark"] :is(.btn-secondary:hover, .bg-slate-100) { background-color: var(--color-slate-100); }
+  [data-theme="dark"] :is(.bg-slate-700, .bg-slate-800, .bg-slate-900) { background-color: #3d5372; }
+  [data-theme="dark"] .text-blue-100 { color: #dbeafe; }
+  [data-theme="dark"] .text-slate-300 { color: #cbd5e1; }
+  [data-theme="dark"] :focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
+  [data-theme="dark"] :is(.text-blue-700, .text-blue-800, .text-blue-900, [aria-current="page"], .hover\:text-blue-700:hover, .hover\:text-blue-800:hover) { color: var(--link); }
+  [data-theme="dark"] :is(.text-red-600, .text-red-700, .text-red-800, .text-red-900, .text-rose-700, .hover\:text-red-600:hover, .hover\:text-red-700:hover) { color: #fda4af; }
+  [data-theme="dark"] :is(.text-emerald-700, .text-emerald-800, .text-emerald-900, .text-green-700, .text-green-800, .text-green-900) { color: #86efc3; }
+  [data-theme="dark"] :is(.text-amber-300, .text-amber-700, .text-amber-800, .text-amber-900, .hover\:text-amber-800:hover) { color: #fcd47e; }
+  [data-theme="dark"] .text-orange-800 { color: #fdba8c; }
+  [data-theme="dark"] :is(.text-violet-800, .text-violet-900) { color: #d8b4fe; }
+  [data-theme="dark"] .fill-red-700 { fill: #fda4af; }
+  [data-theme="dark"] dialog::backdrop { background: rgb(0 5 15 / 72%); }
+  [data-theme="dark"] :is(.invoice-paper, .receipt, .print-solo) {
+    color-scheme: light;
+    --surface: #fff;
+    --color-slate-700: #334155;
+    --color-slate-200: #e2e8f0;
+    --color-slate-300: #cbd5e1;
+  }
 }
 body {
   @apply bg-slate-50 text-slate-900 antialiased;
@@ -66,14 +139,14 @@ body {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.75rem;
     padding: 1rem;
-    border-bottom: 1px solid #cbd5e1;
+    border-bottom: 1px solid var(--color-slate-300);
     counter-increment: line;
   }
   .invoice-lines tr::before {
     content: 'Rreshti ' counter(line);
     grid-column: 1 / -1;
     font-weight: 600;
-    color: #1e40af;
+    color: var(--link);
   }
   .invoice-lines td {
     min-width: 0;
@@ -87,7 +160,7 @@ body {
     margin-bottom: 0.25rem;
     content: attr(data-field);
     font-weight: 500;
-    color: #475569;
+    color: var(--color-slate-600);
   }
   .invoice-lines td.num { text-align: left; font-weight: 600; white-space: normal; }
   .invoice-lines td:last-child { text-align: right; }
@@ -97,7 +170,7 @@ body {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 0.4rem;
-    border-top: 1px solid #e2e8f0;
+    border-top: 1px solid var(--color-slate-200);
     padding: 1rem;
   }
   .access-list td { padding: 0; border: 0; overflow-wrap: anywhere; }
@@ -107,7 +180,7 @@ body {
     align-items: center;
     gap: 0.4rem;
   }
-  .access-list td[data-field]::before { content: attr(data-field); color: #475569; }
+  .access-list td[data-field]::before { content: attr(data-field); color: var(--color-slate-600); }
   .access-list button { min-height: 44px; }
 }
 
