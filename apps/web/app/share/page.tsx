@@ -180,7 +180,7 @@ export default function SharePage() {
               {busy ? 'Duke dërguar…' : files.length > 1 ? `Dërgo ${files.length} dokumente` : 'Dërgo te zyra'}
             </button>
             <p className="text-xs text-slate-500">
-              Nga telefoni: në galeri, email ose aplikacionin e skanimit shtypni <b>Ndaj</b> dhe zgjidhni <b>Kontabilist</b> (pasi ta keni instaluar aplikacionin).
+              Nga telefoni: në galeri, email ose aplikacionin e skanimit shtypni <b>Ndaj</b> dhe zgjidhni <b>KM Kontabiliteti</b> (pasi ta keni instaluar aplikacionin).
             </p>
           </div>
         )}

@@ -3,10 +3,10 @@ import { PwaRegister } from '@/components/pwa';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Kontabilist',
+  title: 'KM Kontabiliteti',
   description: 'Kontabiliteti për zyrat dhe bizneset në Kosovë',
-  applicationName: 'Kontabilist',
-  appleWebApp: { capable: true, title: 'Kontabilist', statusBarStyle: 'default' },
+  applicationName: 'KM Kontabiliteti',
+  appleWebApp: { capable: true, title: 'KM Kontabiliteti', statusBarStyle: 'default' },
   formatDetection: { telephone: false },
 };
 

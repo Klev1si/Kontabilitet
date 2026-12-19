@@ -50,7 +50,12 @@ function Receipt() {
           </span>
           {isNew && <Link className="btn-secondary" href={`/b/${businessId}/fiscal?tab=pos`}>Kupon i ri</Link>}
           {returnable && can('fiscal.return') && !returning && <button className="btn-secondary" onClick={() => setReturning(true)}>Kthim artikujsh</button>}
-          <button className="btn" onClick={() => window.print()}>Printo</button>
+          <button className="btn" onClick={async () => {
+            try {
+              await api(`/businesses/${businessId}/fiscal/coupons/${couponId}/prints`, { method: 'POST' });
+              window.print();
+            } catch (e) { setError((e as Error).message); }
+          }}>Printo</button>
         </div>
       </div>
       {c.status !== 'sent' && c.lastError && (

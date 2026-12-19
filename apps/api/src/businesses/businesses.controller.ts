@@ -14,7 +14,8 @@ const CreateBusinessSchema = z.object({
   firmId: z.uuid(),
   name: z.string().trim().min(2).max(200),
   categoryKey: z.string().min(1),
-  nui: z.string().trim().regex(/^\d{9}$/, 'NUI duhet të ketë 9 shifra').optional(),
+  /** NUI (9 shifra) ose numri personal (10 shifra) për personin fizik që fiskalizon */
+  nui: z.string().trim().regex(/^\d{9,10}$/, 'NUI duhet të ketë 9 shifra (ose 10 për numrin personal të personit fizik)').optional(),
   fiscalNumber: z.string().trim().max(20).optional(),
   vatNumber: z.string().trim().max(20).optional(),
   vatRegistered: z.boolean().default(false),

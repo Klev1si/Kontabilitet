@@ -123,6 +123,14 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
       ],
       items: [expect.objectContaining({ name: 'Ujë Rugova 0.5l', quantity: '2.000', unitPrice: '1.5000', total: '3.00', tax: '8' }), expect.anything()],
     });
+    const control = await http.get(`/businesses/${b}/fiscal/reports/control?from=${today}&to=${today}`).expect(200);
+    expect(control.body).toMatchObject({ net: { total: 7.5, tax: 0.91 }, integrity: { checked: 1, ok: true } });
+    const audit = await http.get(`/businesses/${b}/audit-log/verify`).expect(200);
+    expect(audit.body.ok).toBe(true);
+    await http.post(`/businesses/${b}/fiscal/coupons/${r.body.id}/prints`).expect(201);
+    const after = await http.get(`/businesses/${b}/audit-log/verify`).expect(200);
+    expect(after.body).toMatchObject({ ok: true, checked: audit.body.checked + 1 });
+    expect(audit.body.checked).toBeGreaterThan(0);
     expect(r.body.verificationNo).toMatch(/^\d{16}$/);
     expect(r.body.qrCode).toMatch(/^[A-Za-z0-9+/=]+\|[A-Za-z0-9+/=]+$/);
     expect(r.body).not.toHaveProperty('detailsB64');
@@ -170,7 +178,7 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
   it('mjedisi test: regjistrimi i POS-it te ATK me numrin e fiskalizimit, CSR dhe certifikatë', async () => {
     expect((await http.put(`/businesses/${b}/fiscal/settings`).send({ environment: 'test', fiscalizationNo: 'GABIM', applicationId: '4321' })).status).toBe(200);
     const fail = await http.post(`/businesses/${b}/fiscal/devices`).send({ name: 'Arka test', branchId: 2, posId: 7, location: 'Prizren', cashRegisterId: arka, revenueAccountId: acc['4100'] });
-    expect(fail.body.message).toBe('Regjistrimi i POS-it te ATK dështoi: ATK: fiscalization number not found');
+    expect(fail.body.message).toBe('Regjistrimi i POS-it te ATK dështoi: ATK: /ca/verify: fiscalization number not found');
 
     await http.put(`/businesses/${b}/fiscal/settings`).send({ environment: 'test', fiscalizationNo: 'FN-2026-55', applicationId: 4321 });
     const r = await http.post(`/businesses/${b}/fiscal/devices`).send({ name: 'Arka test', branchId: 2, posId: 7, location: 'Prizren', cashRegisterId: arka, revenueAccountId: acc['4100'] });
@@ -219,7 +227,7 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     atk.mode = 'reject';
     const r = await coupon(testDevice, [{ name: 'Çokollatë', quantity: 1, unitPrice: '1.99', tax: '18' }], [{ kind: 'cash', amount: '1.99' }]);
     atk.mode = 'up';
-    expect(r.body).toMatchObject({ status: 'rejected', lastError: "ATK: details and signature don't match" });
+    expect(r.body).toMatchObject({ status: 'rejected', lastError: "ATK: /pos/coupon: details and signature don't match" });
     expect((await http.post(`/businesses/${b}/fiscal/send-pending`)).body).toEqual({ sent: 0, failed: 0, pending: 0 });
     expect((await http.post(`/businesses/${b}/fiscal/coupons/${r.body.id}/cancel`)).body.message).toContain('refuzuar');
   });
@@ -268,7 +276,7 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     atk.mode = 'up';
     expect(bad.body.ok).toBe(false);
     expect(bad.body.steps).toMatchObject([
-      { type: 'sale', ok: false, status: 'rejected', error: "ATK: details and signature don't match" },
+      { type: 'sale', ok: false, status: 'rejected', error: "ATK: /pos/coupon: details and signature don't match" },
       { type: 'sale', ok: false, status: 'rejected' },
     ]);
   });

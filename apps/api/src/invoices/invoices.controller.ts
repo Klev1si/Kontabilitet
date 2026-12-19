@@ -30,6 +30,12 @@ export class InvoicesController {
     return this.invoices.updatePartner(ctx, id, body);
   }
 
+  @Get('payments')
+  @RequirePermission('invoices.read')
+  payments(@Ctx() ctx: BusinessContext, @Query('page', new ZodPipe(z.coerce.number().int().min(1).max(100000).default(1))) page: number) {
+    return this.invoices.payments(ctx, page);
+  }
+
   @Get('invoices')
   @RequirePermission('invoices.read')
   list(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(ListInvoicesSchema)) q: z.infer<typeof ListInvoicesSchema>) {

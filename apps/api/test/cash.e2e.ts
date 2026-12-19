@@ -78,6 +78,8 @@ describe('Arka: mandatet, pagesat e faturave dhe libri i arkës', () => {
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ number: 'MA-2026-0002', partnerId: hotel, payments: [expect.objectContaining({ amount: '118.00' })] });
     docs.sale = r.body.id;
+    const allocations = await http.get(`/businesses/${b}/payments`).expect(200);
+    expect(allocations.body).toContainEqual(expect.objectContaining({ invoiceId: sale, amount: '118.00' }));
     const inv = (await http.get(`/businesses/${b}/invoices/${sale}`)).body;
     expect(inv).toMatchObject({ remaining: '0.00', payments: [expect.objectContaining({ cashNumber: 'MA-2026-0002', bankTransactionId: null })] });
   });

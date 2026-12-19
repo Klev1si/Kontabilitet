@@ -31,7 +31,8 @@ export class AppExceptionFilter implements ExceptionFilter {
       return;
     }
     if (pg?.code === '23505') {
-      res.status(409).json({ message: 'Ky regjistrim ekziston tashmë' });
+      const known: Record<string, string> = { invoices_paper_coupon_uq: 'Ky kupon letër është regjistruar tashmë' };
+      res.status(409).json({ message: known[(pg as { constraint?: string }).constraint ?? ''] ?? 'Ky regjistrim ekziston tashmë' });
       return;
     }
     if (pg?.code === '42501') {

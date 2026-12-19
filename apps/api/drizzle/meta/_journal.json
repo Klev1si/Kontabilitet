@@ -442,6 +442,13 @@
       "when": 1796685748282,
       "tag": "0062_member_managers",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1797639280725,
+      "tag": "0063_audit_hash_chain",
+      "breakpoints": true
     }
   ]
 }

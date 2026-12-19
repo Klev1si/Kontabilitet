@@ -1,4 +1,13 @@
-# Kontabilist
+# KM Kontabiliteti
+
+Ky version përdor një bazë të vetme për faturat, arkën, bankën, inventarin, pagat dhe fiskalizimin.
+Për instalim të ri përdor një bazë bosh. Skema e vjetër me 13 migrime nuk është e përputhshme.
+Pas migrimeve, regjistro zyrën te /register. Të dhënat demo janë fakultative.
+
+- Banka & Arka → Pagesat e faturave tregon shpërndarjet e pagesave sipas faturës.
+- Shitjet → Fiskalizimi → Raporti i kontrollit verifikon nënshkrimet e pajisjeve sipas mjedisit dhe zinxhirin e auditimit sipas biznesit.
+- FISCAL_PROVIDER=none bllokon dërgimin e jashtëm. Prodhimi kërkon edhe ATK_ALLOW_PROD=true.
+- Testet rikrijojnë kontabilist_test. TEST_DATABASE_ADMIN_URL duhet të tregojë instancën e testeve.
 
 Aplikacion kontabiliteti multi-tenant për zyrat e kontabilitetit dhe bizneset në Kosovë.
 Një zyrë menaxhon shumë biznese; çdo biznes ka planin kontabël, regjistrimet dhe raportet e veta,

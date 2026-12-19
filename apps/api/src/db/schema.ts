@@ -201,6 +201,9 @@ export const journalLines = pgTable('journal_lines', {
 ]);
 
 export const auditLog = pgTable('audit_log', {
+  seq: bigint('seq', { mode: 'number' }).notNull().default(0),
+  prevHash: text('prev_hash').notNull().default(''),
+  hash: text('hash').notNull().default(''),
   id: uuid('id').primaryKey().defaultRandom(),
   businessId: uuid('business_id').references(() => businesses.id, { onDelete: 'cascade' }),
   userId: uuid('user_id').references(() => users.id),
@@ -209,7 +212,7 @@ export const auditLog = pgTable('audit_log', {
   entityId: uuid('entity_id'),
   data: jsonb('data'),
   at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [index('audit_log_business_idx').on(t.businessId, t.at)]);
+}, (t) => [uniqueIndex('audit_log_chain_uq').on(t.businessId, t.seq), index('audit_log_business_idx').on(t.businessId, t.at)]);
 
 // ---------- Faturat (shitje dhe blerje) ----------
 

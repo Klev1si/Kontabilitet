@@ -10,6 +10,12 @@ import { AuditQuery, AuditService, LoginsQuery, type AuditQueryInput } from './a
 export class AuditController {
   constructor(private readonly audit: AuditService) {}
 
+  @Get('verify')
+  @RequirePermission('audit.read')
+  verify(@Ctx() ctx: BusinessContext) {
+    return this.audit.verify(ctx);
+  }
+
   @Get()
   @RequirePermission('audit.read')
   list(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(AuditQuery)) q: AuditQueryInput) {

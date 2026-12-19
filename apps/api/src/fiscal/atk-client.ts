@@ -1,3 +1,4 @@
+import { atkErrorText } from './fiscal-provider';
 import { Injectable } from '@nestjs/common';
 
 export type FiscalEnv = 'simulation' | 'test' | 'production';
@@ -23,6 +24,12 @@ export class AtkError extends Error {
 @Injectable()
 export class AtkClient {
   private async post<T>(env: Exclude<FiscalEnv, 'simulation'>, path: string, body: unknown): Promise<T> {
+    if (process.env.FISCAL_PROVIDER === 'none' || (env === 'production' && process.env.ATK_ALLOW_PROD !== 'true')) {
+      throw new AtkError('Dërgimi te ATK është i çaktivizuar', false);
+    }
+    if (process.env.FISCAL_PROVIDER === 'mock' && !['localhost', '127.0.0.1'].includes(new URL(atkBaseUrl(env)).hostname)) {
+      throw new AtkError('Testet përdorin vetëm server lokal', false);
+    }
     let res: Response;
     try {
       res = await fetch(`${atkBaseUrl(env)}${path}`, {
@@ -42,7 +49,7 @@ export class AtkClient {
       json = { error: text.slice(0, 300) };
     }
     if (!res.ok) {
-      const msg = String(json.error ?? json.message ?? `HTTP ${res.status}`);
+      const msg = path.split('/').slice(0, 3).join('/') + ': ' + atkErrorText(json, res.status);
       throw new AtkError(`ATK: ${msg}`, res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429, res.status);
     }
     return json as T;

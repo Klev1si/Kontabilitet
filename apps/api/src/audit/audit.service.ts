@@ -35,6 +35,18 @@ const dayEnd = (d: string) => sql`((${d}::date + 1)::timestamp at time zone 'Eur
 
 @Injectable()
 export class AuditService {
+  verify(ctx: BusinessContext) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const [row] = (await tx.execute(sql`select * from audit_verify(${ctx.businessId}::uuid)`)).rows;
+      return {
+        ok: row.broken_seq == null, checked: Number(row.checked),
+        lastSeq: row.last_seq == null ? null : Number(row.last_seq),
+        brokenSeq: row.broken_seq == null ? null : Number(row.broken_seq),
+        reason: row.reason, verifiedAt: new Date().toISOString(),
+      };
+    });
+  }
+
   constructor(private readonly dbs: DbService) {}
 
   /** Gjurmët e veprimeve të biznesit (vetëm lexim; tabela nuk ndryshohet nga aplikacioni). */

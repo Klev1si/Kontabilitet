@@ -150,6 +150,18 @@ export class InvoicesService {
 
   // ---------- Faturat ----------
 
+  payments(ctx: BusinessContext, page: number) {
+    const p = invoicePayments;
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, tx => tx.select({
+      id: p.id, date: p.date, amount: p.amount, cashId: p.cashDocumentId,
+      invoiceId: p.invoiceId, number: invoices.number, kind: invoices.kind, partner: partners.name,
+    }).from(p).innerJoin(invoices, eq(p.invoiceId, invoices.id))
+      .innerJoin(partners, eq(invoices.partnerId, partners.id))
+      .where(and(eq(p.businessId, ctx.businessId), sql`(${p.bankTransactionId} is not null or ${p.cashDocumentId} is not null)`))
+      .orderBy(desc(p.date), desc(p.createdAt), desc(p.id))
+      .limit(51).offset((page - 1) * 50));
+  }
+
   list(ctx: BusinessContext, f: z.infer<typeof ListInvoicesSchema>) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => {
       const conds = [];

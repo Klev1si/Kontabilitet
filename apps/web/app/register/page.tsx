@@ -42,8 +42,8 @@ export default function RegisterPage() {
           <input className="input" id="email" name="email" type="email" required />
         </div>
         <div>
-          <label className="label" htmlFor="password">Fjalëkalimi (të paktën 10 karaktere)</label>
-          <input className="input" id="password" name="password" type="password" minLength={10} required autoComplete="new-password" />
+          <label className="label" htmlFor="password">Fjalëkalimi (të paktën 12 karaktere)</label>
+          <input className="input" id="password" name="password" type="password" minLength={12} required autoComplete="new-password" />
         </div>
         {error && <p className="text-sm text-red-700">{error}</p>}
         <button className="btn w-full" disabled={busy}>Krijo llogarinë</button>

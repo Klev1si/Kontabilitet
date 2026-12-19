@@ -113,6 +113,7 @@ function Fiscal() {
           </p>
         </div>
         <div className="flex items-center gap-3">
+        {can('fiscal.read') && <Link className="btn-secondary" href={`/b/${businessId}/fiscal/report`}>Raporti i kontrollit</Link>}
         {can('fiscal.read') && <Link className="btn-secondary" href={`/b/${businessId}/fiscal/backup`}>Blloku rezervë</Link>}
         {settings && (
           <span className={`rounded-full px-3 py-1 text-sm font-medium ${settings.environment === 'production' ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>

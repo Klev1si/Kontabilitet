@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { buildControlReport } from './control-report';
 import Decimal from 'decimal.js';
 import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -101,6 +102,21 @@ export function lineAmounts(qty1000: bigint, price4: bigint, discountPercent = '
 
 @Injectable()
 export class FiscalService {
+  controlReport(ctx: BusinessContext, from: string, to: string, env: FiscalEnv) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const c = fiscalCoupons;
+      const scope = and(eq(c.businessId, ctx.businessId), eq(c.environment, env));
+      const rows = await tx.select({
+        couponNo: c.couponNo, type: c.type, status: c.status, env: c.environment,
+        issuedAt: c.issuedAt, details: c.detailsB64, signature: c.signature, publicKey: fiscalDevices.publicKeyPem,
+      }).from(c).innerJoin(fiscalDevices, eq(c.deviceId, fiscalDevices.id))
+        .where(and(scope, gte(c.date, from), lte(c.date, to))).orderBy(asc(c.couponNo));
+      const all = await tx.select({ n: c.couponNo }).from(c).where(and(scope, lte(c.date, to)));
+      const [biz] = await tx.select({ name: businesses.name }).from(businesses).where(eq(businesses.id, ctx.businessId));
+      return { name: biz.name, report: buildControlReport(rows, { from, to, allNumbers: all.map(x => x.n), publicKeyPem: null }) };
+    });
+  }
+
   private readonly log = new Logger('Fiscal');
 
   constructor(
@@ -663,6 +679,13 @@ export class FiscalService {
       id: itemsTable.id, code: itemsTable.code, barcode: itemsTable.barcode, name: itemsTable.name, unit: itemsTable.unit,
       vatRate: itemsTable.vatRate, salePrice: itemsTable.salePrice,
     }).from(itemsTable).where(eq(itemsTable.active, true)).orderBy(asc(itemsTable.code)));
+  }
+
+  async recordPrint(ctx: BusinessContext, id: string) {
+    const coupon = await this.get(ctx, id);
+    await this.dbs.inBusiness(ctx.userId, ctx.businessId, tx =>
+      this.ledger.audit(tx, ctx, 'print_requested', 'fiscal_coupon', id, { couponNo: coupon.couponNo }));
+    return { ok: true };
   }
 
   get(ctx: BusinessContext, id: string) {

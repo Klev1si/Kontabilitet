@@ -36,6 +36,7 @@ const NAV: Entry[] = [
   {
     label: 'Banka & Arka',
     items: [
+      { href: 'payments', label: 'Pagesat e faturave', perm: 'invoices.read' },
       { href: 'bank', label: 'Banka', perm: 'bank.read' },
       { href: 'cash', label: 'Arka', perm: 'cash.read' },
     ],

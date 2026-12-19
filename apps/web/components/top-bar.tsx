@@ -23,7 +23,7 @@ export function TopBar({ me, title, children }: { me?: Me; title?: React.ReactNo
   return (
     <header className="border-b border-slate-200 bg-white print:hidden">
       <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:px-6">
-        <Link href="/" className="font-semibold text-blue-800">Kontabilist</Link>
+        <Link href="/" className="font-semibold text-blue-800">KM Kontabiliteti</Link>
         {title && (
           <>
             <span className="text-slate-300" aria-hidden>/</span>

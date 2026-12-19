@@ -59,7 +59,7 @@ export default function LoginPage() {
 
   return (
     <main className="mx-auto mt-24 max-w-sm">
-      <h1 className="mb-6 text-2xl font-semibold">Kyçu në Kontabilist</h1>
+      <h1 className="mb-6 text-2xl font-semibold">Kyçu në KM Kontabiliteti</h1>
       {!challenge ? (
         <form onSubmit={onSubmit} className="card space-y-4">
           <div>

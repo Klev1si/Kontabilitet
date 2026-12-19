@@ -284,3 +284,23 @@ export type CashBook = {
   closing: string;
 };
 export const CASH_KIND: Record<CashKind, string> = { receipt: 'Mandat arkëtimi', payment: 'Mandat pagese' };
+
+type ReportTotals = { count: number; total: number; tax: number; noTax: number };
+/** Raporti i kontrollit të SEF-it (shumat në euro) */
+export type ControlReport = {
+  from: string;
+  to: string;
+  timeZone: string;
+  generatedAt: string;
+  coupons: { count: number; firstNo: number | null; lastNo: number | null };
+  byType: { sale: ReportTotals; return: ReportTotals; cancel: ReportTotals };
+  net: { total: number; tax: number; noTax: number };
+  byTaxRate: { letter: string; base: number; tax: number }[];
+  byPayment: { type: string; amount: number }[];
+  byStatus: { sent: number; pending: number; rejected: number };
+  days: { date: string; sales: number; returns: number; cancels: number; net: number; count: number }[];
+  integrity: { checked: number; invalidSignatures: number[]; gaps: number[]; ok: boolean };
+};
+
+/** Verifikimi i zinxhirit hash të regjistrit të auditimit */
+export type AuditVerify = { ok: boolean; checked: number; lastSeq: number | null; brokenSeq: number | null; reason: string | null; verifiedAt: string };

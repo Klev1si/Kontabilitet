@@ -17,7 +17,7 @@ async function registerAgent(firmName: string, email: string) {
   return { agent, userId: r.body.userId as string, firmId: r.body.firmId as string };
 }
 
-describe('Kontabilist API', () => {
+describe('KM Kontabiliteti API', () => {
   let owner: Awaited<ReturnType<typeof registerAgent>>;
   let businessId: string;
   let acc: Record<string, string>;

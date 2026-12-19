@@ -101,8 +101,8 @@ export default function HomePage() {
               </select>
             </div>
             <div>
-              <label className="label" htmlFor="nui">NUI (9 shifra)</label>
-              <input className="input" id="nui" name="nui" pattern="\d{9}" inputMode="numeric" />
+              <label className="label" htmlFor="nui">NUI (9 shifra) ose numri personal (10 shifra)</label>
+              <input className="input" id="nui" name="nui" pattern="\d{9,10}" inputMode="numeric" />
             </div>
             <div>
               <label className="label" htmlFor="vatNumber">Numri i TVSH-së</label>

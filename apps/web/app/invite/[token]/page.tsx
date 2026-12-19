@@ -77,7 +77,7 @@ export default function InvitePage() {
 
   return (
     <main className="mx-auto mt-16 max-w-md px-4 pb-16">
-      <div className="mb-6 text-lg font-semibold text-blue-800">Kontabilist</div>
+      <div className="mb-6 text-lg font-semibold text-blue-800">KM Kontabiliteti</div>
 
       {notFound && (
         <div className="card space-y-3">

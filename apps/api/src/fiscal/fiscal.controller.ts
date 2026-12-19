@@ -1,13 +1,33 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { controlReportCsv } from './control-report';
+import { Header, StreamableFile, Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
 import { ZodPipe } from '../common/zod.pipe';
 import { CouponQuery, CouponSchema, DeviceSchema, DeviceUpdateSchema, FiscalService, ReturnSchema, SettingsSchema, type CouponInput, type ReturnInput } from './fiscal.service';
 
+const ControlQuery = z.object({
+  from: z.iso.date(), to: z.iso.date(),
+  env: z.enum(['simulation', 'test', 'production']).default('simulation'),
+}).refine(q => q.from <= q.to);
+
 @Controller('businesses/:businessId/fiscal')
 @UseGuards(BusinessGuard)
 export class FiscalController {
   constructor(private readonly fiscal: FiscalService) {}
+
+  @Get('reports/control')
+  @RequirePermission('fiscal.read')
+  async control(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(ControlQuery)) q: z.infer<typeof ControlQuery>) {
+    return (await this.fiscal.controlReport(ctx, q.from, q.to, q.env)).report;
+  }
+
+  @Get('reports/control.csv')
+  @RequirePermission('fiscal.read')
+  @Header('Content-Disposition', 'attachment; filename="control.csv"')
+  async csv(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(ControlQuery)) q: z.infer<typeof ControlQuery>) {
+    const { name, report } = await this.fiscal.controlReport(ctx, q.from, q.to, q.env);
+    return new StreamableFile(Buffer.from(controlReportCsv(report, name)), { type: 'text/csv; charset=utf-8' });
+  }
 
   @Get('settings')
   @RequirePermission('fiscal.read', 'fiscal.issue')
@@ -63,6 +83,12 @@ export class FiscalController {
   @RequirePermission('fiscal.read', 'fiscal.issue')
   get(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.fiscal.get(ctx, id);
+  }
+
+  @Post('coupons/:id/prints')
+  @RequirePermission('fiscal.read', 'fiscal.issue')
+  print(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.fiscal.recordPrint(ctx, id);
   }
 
   @Post('coupons/:id/cancel')
