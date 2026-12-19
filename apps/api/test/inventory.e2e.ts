@@ -57,6 +57,9 @@ describe('Inventari: artikujt, magazinat, kosto mesatare, faturat dhe kuponët',
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ stockAccountId: acc['1300'], revenueAccountId: acc['4100'], salePrice: '14.7500' });
     kafe = r.body.id;
+    await http.patch(`/businesses/${b}/inventory/items/${kafe}`).send({ minQuantity: '-1' }).expect(400);
+    await http.patch(`/businesses/${b}/inventory/items/${kafe}`).send({ minQuantity: '2.5' }).expect(200);
+    expect((await itemsBy()).K001.minQuantity).toBe('2.500');
     sheqer = (await http.post(`/businesses/${b}/inventory/items`).send({ code: 'S001', name: 'Sheqer 1kg', unit: 'kg', vatRate: 8, salePrice: '1.20' })).body.id;
     expect((await http.post(`/businesses/${b}/inventory/items`).send({ code: 'K001', name: 'XX', vatRate: 18 })).body.message).toContain('ekziston');
     expect((await http.post(`/businesses/${b}/inventory/items`).send({ code: 'X1', barcode: '3800000000011', name: 'XX', vatRate: 18 })).body.message).toContain('Barkodi');

@@ -74,6 +74,12 @@ describe('TVSH: librat dhe përmbledhja mujore', () => {
     expect(j.status).toBe(201);
   });
 
+  it('eksporton të dy librat në shabllonet XLSX', async () => {
+    for (const book of ['sales', 'purchase']) {
+      await http.get(`/businesses/${b}/vat/edi/book?book=${book}&year=2026&month=11`).expect(200).expect('Content-Type', /spreadsheetml/);
+    }
+  });
+
   afterAll(async () => {
     await app?.close();
   });

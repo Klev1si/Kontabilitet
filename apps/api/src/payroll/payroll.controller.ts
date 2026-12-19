@@ -6,6 +6,8 @@ import { ZodPipe } from '../common/zod.pipe';
 import { EmployeeSchema, EmployeeUpdateSchema, PayrollService, RunSchema, type RunInput } from './payroll.service';
 
 const CancelSchema = z.object({ date: z.iso.date().optional() });
+const BookQuery = z.object({ year: z.coerce.number().int().min(2000).max(2100) });
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const ListQuery = z.object({ year: z.coerce.number().int().optional() });
 
 @Controller('businesses/:businessId/payroll')
@@ -43,6 +45,21 @@ export class PayrollController {
   @RequirePermission('payroll.read')
   preview(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(RunSchema)) body: RunInput) {
     return this.payroll.preview(ctx, body);
+  }
+
+  @Get('book')
+  @RequirePermission('payroll.read')
+  book(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(BookQuery)) q: z.infer<typeof BookQuery>) {
+    return this.payroll.book(ctx, q.year);
+  }
+
+  @Get('book.xlsx')
+  @RequirePermission('payroll.read')
+  async bookXlsx(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(BookQuery)) q: z.infer<typeof BookQuery>, @Res() res: Response) {
+    const f = await this.payroll.bookXlsx(ctx, q.year);
+    res.setHeader('Content-Type', XLSX);
+    res.setHeader('Content-Disposition', `attachment; filename="${f.fileName}"`);
+    res.send(f.data);
   }
 
   @Get('runs')

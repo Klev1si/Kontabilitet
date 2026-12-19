@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { mentionsNumber } from './matcher';
 import Decimal from 'decimal.js';
 import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -118,7 +119,7 @@ export function suggest(tx: { amount: string; description: string; counterparty:
         reasons.push('totali');
       }
       const num = norm(i.number);
-      if (num.length >= 3 && hay.includes(num)) {
+      if (num.length >= 3 && mentionsNumber([tx.description, tx.reference, tx.counterparty].join(' '), i.number)) {
         score += 40;
         reasons.push('numri i faturës');
       }

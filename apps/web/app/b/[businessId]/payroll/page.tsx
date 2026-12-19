@@ -36,6 +36,7 @@ function Payroll() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Pagat</h1>
+          <Link className="btn-secondary" href={`/b/${businessId}/payroll/book`}>Libri i pagave</Link>
           <p className="text-sm text-slate-500">Pensioni 5% + 5%, tatimi në paga 0 / 8 / 10% (punëdhënësi sekondar 10%); deklarimi dhe pagesa deri më 15 të muajit pasues.</p>
         </div>
         {canManage && q.tab === 'runs' && !creating && (

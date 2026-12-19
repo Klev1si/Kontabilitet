@@ -110,7 +110,7 @@ export default function BankPage() {
         <div>
           <h1 className="text-2xl font-semibold">Banka</h1>
           <p className="text-sm text-slate-500">
-            Lidh llogarinë me bankën (Open Banking) ose importo ekstraktin (CSV, CAMT.053, MT940) dhe lidh çdo lëvizje me faturat ose me një llogari. Çdo përputhje bën regjistrimin kontabël vetë.
+            Lidh llogarinë me bankën (Open Banking) ose importo ekstraktin (Excel, CSV, CAMT.053, MT940) dhe lidh çdo lëvizje me faturat ose me një llogari. Çdo përputhje bën regjistrimin kontabël vetë.
           </p>
         </div>
         {can('bank.manage') && (

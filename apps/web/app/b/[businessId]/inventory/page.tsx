@@ -121,7 +121,10 @@ function Inventory() {
                       {i.barcode && <div className="text-xs text-slate-500">{i.barcode}</div>}
                     </td>
                     <td>{i.unit}</td>
-                    <td className={`num ${Number(i.quantity) === 0 ? 'text-slate-400' : ''}`}>{qty(i.quantity)}</td>
+                    <td className={`num ${Number(i.quantity) === 0 ? 'text-slate-400' : ''}`}>{qty(i.quantity)}
+                      {i.kind === 'stock' && i.minQuantity != null && Number(i.totalQuantity) < Number(i.minQuantity) &&
+                        <span className="block text-xs font-medium text-amber-800">Nën minimumin ({qty(i.minQuantity)})</span>}
+                    </td>
                     <td className="num">{i.avgCost ? eur(i.avgCost) : '—'}</td>
                     <td className="num">{q.wh ? '' : eur(i.totalValue)}</td>
                     <td className="num">{eur(i.salePrice)}</td>

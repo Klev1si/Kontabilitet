@@ -304,3 +304,23 @@ export type ControlReport = {
 
 /** Verifikimi i zinxhirit hash të regjistrit të auditimit */
 export type AuditVerify = { ok: boolean; checked: number; lastSeq: number | null; brokenSeq: number | null; reason: string | null; verifiedAt: string };
+
+export async function download(path: string, fallbackName = 'skedari.xlsx') {
+  const res = await fetch(`/api${path}`, { credentials: 'include' });
+  if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).message ?? 'Shkarkimi dështoi');
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+type BookSum = { gross: string; employeePension: string; employerPension: string; taxable: string; tax: string; net: string };
+export type PayrollBook = {
+  year: number;
+  employees: { employeeId: string; fullName: string; personalNo: string; months: Record<string, string>; sum: BookSum }[];
+  months: (BookSum & { month: number })[];
+  total: BookSum;
+};
+export const MONTHS = ['Janar', 'Shkurt', 'Mars', 'Prill', 'Maj', 'Qershor', 'Korrik', 'Gusht', 'Shtator', 'Tetor', 'Nëntor', 'Dhjetor'];

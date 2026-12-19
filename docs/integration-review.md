@@ -1,17 +1,15 @@
-# Kontrolli i bashkimit të KM Kontabiliteti
+# Bashkimi me main deri te 4323862
 
-Versioni lokal 6632ad0 bashkon 73d0a1f dhe 8015eea. Krahasimi me GitHub përfshin ndryshimet deri te 4323862.
+Kjo degë përdor historinë e migrimeve të versionit të unifikuar. Për bazat me 0064, migrimet 0065 dhe 0066 shtojnë detyrimet e pronarit dhe minimumin e stokut. Për një bazë nga dega e vjetër me 0020 duhet konvertim i veçantë ose instalim i ri. Mos i përziej dy ditarët e migrimeve.
 
-## Funksionet që duhen krahasuar para bashkimit në main
+| Ndryshimi | Zbatimi në program |
+| --- | --- |
+| #17 Pagat | Libri vjetor dhe eksporti Excel përdorin listat e postuara. Mbetet llogaritja ekzistuese për postimet. |
+| #18 Stoku | Pragu minimal i artikullit krahasohet me sasinë gjithsej në magazina. Fletëhyrjet, daljet dhe kartelat mbeten te Inventari. |
+| #19 Banka | Leximi i Excel-it përdor të njëjtën pamje paraprake si CSV. Krahasimi i numrave të faturave përdoret për sugjerime. Konfirmimi mbetet te përdoruesi. |
+| #20 TVSH | Eksportet Excel përdorin dy shabllonet e main dhe të dhënat e modulit ekzistues të TVSH-së. |
+| #21 Pronari | Detyrimet e pronarit, pagesat dhe anulimet lidhen me ditarin dhe auditimin e biznesit. |
 
-| Fusha | Versioni i bashkuar | Kontrolli i nevojshëm |
-| --- | --- | --- |
-| Faturat dhe fiskalizimi | Arka lëshon kuponë dhe raporti kontrollon nënshkrimet sipas pajisjes. | Rrjedha e vjetër e fiskalizimit nga fatura nuk ka më endpoint-in e vet. Verifiko lidhjen faturë–kupon, anulimin dhe kthimin pa postim të dyfishtë. |
-| Pagesat | Banka dhe arka shpërndajnë pagesat te faturat. Faqja e pagesave i bashkon këto shpërndarje. | Provo avansin e pashpërndarë, shpërndarjen e mëvonshme dhe anulimin kundrejt versionit të vjetër. |
-| Pagat, stoku dhe banka | Modulet përkatëse janë payroll, inventory dhe bank. | Krahaso rezultatet me testet e ndryshimeve #17, #18 dhe #19. Mos krijo tabela paralele për të njëjtin regjistrim. |
-| Librat e TVSH-së | Eksporti aktual përdor apps/api/src/vat/edi.ts. | Përshtat shabllonet XLSX të #20 dhe krahaso kolonat, formulat dhe totalet e skedarëve. |
-| Biznesi individual | Ekzistojnë parapagimet dhe deklarata vjetore. | Moduli i veçantë owner-tax i #21 mungon. Krahaso TAP, kontributet dhe PD para integrimit. |
+## Para prodhimit
 
-## Databaza
-
-Historitë e migrimeve ndryshojnë nga 0002. Në degën e bashkuar 0063 shton zinxhirin e auditimit. Në GitHub, 0013–0020 përdorin numra që janë zënë nga module të tjera në degën e bashkuar. Mos i zbato të dy ditarët në të njëjtën bazë. Provo përshtatjet në një bazë testimi, kontrollo postimet e dyfishta dhe krahaso bilancin provues.
+Kontrollo me kontabilistin llogaritjet e pagave, deklaratat e pronarit dhe pranimin e skedarëve në EDI. Kontrollo veçmas lidhjen e faturës me kuponin, avanset e pashpërndara dhe anulimet. Versioni ruan rrjedhën e punës së arkës dhe bankës të aplikacionit të unifikuar.

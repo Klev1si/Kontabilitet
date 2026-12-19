@@ -42,12 +42,32 @@ export function ImportPanel({ businessId, bank, onDone }: { businessId: string; 
     setError(undefined);
     if (!f) return setFile(undefined);
     if (f.size > 5_000_000) return setError('Skedari është më i madh se 5 MB. Ndaje ekstraktin në periudha më të shkurtra.');
-    const text = await readText(f);
+    setFile(undefined);
+    let text: string;
+    const excel = /\.xlsx$/i.test(f.name);
+    setBusy(true);
+    try {
+      if (excel) {
+        if (f.size > 4_000_000) throw new Error('Skedari Excel duhet të jetë deri në 4 MB.');
+        const content = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(',')[1]);
+          reader.onerror = () => reject(new Error('Leximi dështoi.'));
+          reader.readAsDataURL(f);
+        });
+        text = (await api<{ csv: string }>('/businesses/' + businessId + '/bank/preview-xlsx', { method: 'POST', json: { content } })).csv;
+      } else text = await readText(f);
+    } catch (e) {
+      setError((e as Error).message);
+      return;
+    } finally {
+      setBusy(false);
+    }
     const kind = /\.xml$/i.test(f.name) || text.trimStart().startsWith('<') ? 'camt053'
       : /\.(sta|mt940|940)$/i.test(f.name) || (/^:(20|25):/m.test(text) && /^:(60F|61):/m.test(text)) ? 'mt940' : 'csv';
     setFile({ name: f.name, text, kind });
     if (kind === 'csv') {
-      const d = detectDelimiter(text);
+      const d = excel ? ';' : detectDelimiter(text);
       setDelimiter(d);
       const first = splitCsv(text, d, 1)[0] ?? [];
       // Ka kokë nëse rreshti i parë nuk ka asnjë datë ose numër
@@ -94,7 +114,7 @@ export function ImportPanel({ businessId, bank, onDone }: { businessId: string; 
       <div className="flex flex-wrap items-end gap-4">
         <div>
           <label className="label" htmlFor="file">Ekstrakti për {bank.name}</label>
-          <input id="file" type="file" accept=".csv,.txt,.xml,.sta,.mt940,.940" className="block text-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-sm hover:file:bg-slate-200"
+          <input id="file" disabled={busy} type="file" accept=".xlsx,.csv,.txt,.xml,.sta,.mt940,.940" className="block text-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-sm hover:file:bg-slate-200"
             onChange={(e) => void pick(e.target.files?.[0])} />
         </div>
         <p className="max-w-xl text-xs text-slate-500">

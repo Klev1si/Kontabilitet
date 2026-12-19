@@ -1,4 +1,5 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { parseXlsx } from './statement-parser';
+import { BadRequestException, Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
 import { ZodPipe } from '../common/zod.pipe';
@@ -23,6 +24,22 @@ export class BankController {
   @RequirePermission('bank.manage')
   createAccount(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(BankAccountSchema)) body: z.infer<typeof BankAccountSchema>) {
     return this.bank.createAccount(ctx, body);
+  }
+
+  @Post('preview-xlsx')
+  @RequirePermission('bank.manage')
+  async previewXlsx(@Body(new ZodPipe(z.object({ content: z.base64().min(4).max(5_600_000) }))) body: { content: string }) {
+    try {
+      const rows = await parseXlsx(Buffer.from(body.content, 'base64'));
+      const csv = rows.filter(row => row.some(v => v !== null && v !== '')).map(row => row.map(v => {
+        const value = v instanceof Date ? v.toISOString().slice(0, 10) : String(v ?? '');
+        return '"' + value.replaceAll('"', '""') + '"';
+      }).join(';')).join('\n');
+      if (!csv || csv.length > 5_000_000) throw new Error();
+      return { csv };
+    } catch {
+      throw new BadRequestException('Skedari Excel është bosh, i pavlefshëm ose shumë i madh.');
+    }
   }
 
   @Post('accounts/:id/import')

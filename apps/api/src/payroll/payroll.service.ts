@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import ExcelJS from 'exceljs';
 import Decimal from 'decimal.js';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
@@ -240,4 +241,66 @@ export class PayrollService {
     ];
     return { name: `pagat-${run.year}-${String(run.month).padStart(2, '0')}.csv`, body: '﻿' + rows.join('\r\n') + '\r\n' };
   }
+
+  book(ctx: BusinessContext, year: number) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => this.loadBook(tx, year));
+  }
+
+  private async loadBook(tx: Tx, year: number) {
+    const rows = await tx
+      .select({ l: payrollLines, month: payrollRuns.month })
+      .from(payrollLines)
+      .innerJoin(payrollRuns, eq(payrollRuns.id, payrollLines.runId))
+      .where(and(eq(payrollRuns.year, year), eq(payrollRuns.status, 'posted')))
+      .orderBy(asc(payrollLines.employeeName), asc(payrollRuns.month));
+    type Sum = { gross: Decimal; employeePension: Decimal; employerPension: Decimal; taxable: Decimal; tax: Decimal; net: Decimal };
+    const zero = (): Sum => ({ gross: new Decimal(0), employeePension: new Decimal(0), employerPension: new Decimal(0), taxable: new Decimal(0), tax: new Decimal(0), net: new Decimal(0) });
+    const add = (s: Sum, l: typeof payrollLines.$inferSelect) => {
+      s.gross = s.gross.plus(l.gross); s.employeePension = s.employeePension.plus(l.pensionEmployee);
+      s.employerPension = s.employerPension.plus(l.pensionEmployer); s.taxable = s.taxable.plus(l.taxable);
+      s.tax = s.tax.plus(l.tax); s.net = s.net.plus(l.net);
+    };
+    const fmt = (s: Sum) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v.toFixed(2)])) as Record<keyof Sum, string>;
+    const byEmp = new Map<string, { employeeId: string; fullName: string; personalNo: string; months: Record<number, string>; sum: Sum }>();
+    const byMonth = new Map<number, Sum>();
+    const total = zero();
+    for (const { l, month } of rows) {
+      let e = byEmp.get(l.employeeId);
+      if (!e) byEmp.set(l.employeeId, (e = { employeeId: l.employeeId, fullName: l.employeeName, personalNo: l.personalNo, months: {}, sum: zero() }));
+      e.months[month] = new Decimal(e.months[month] ?? 0).plus(l.gross).toFixed(2);
+      add(e.sum, l);
+      if (!byMonth.has(month)) byMonth.set(month, zero());
+      add(byMonth.get(month)!, l);
+      add(total, l);
+    }
+    return {
+      year,
+      employees: [...byEmp.values()].map((e) => ({ ...e, sum: fmt(e.sum) })),
+      months: [...byMonth.entries()].sort((a, b) => a[0] - b[0]).map(([month, s]) => ({ month, ...fmt(s) })),
+      total: fmt(total),
+    };
+  }
+
+  async bookXlsx(ctx: BusinessContext, year: number) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const book = await this.loadBook(tx, year);
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet(`Libri i pagave ${year}`);
+      ws.addRow([`Libri i pagave ${year} (paga bruto sipas muajve)`]).font = { bold: true, size: 13 };
+      ws.addRow([]);
+      ws.addRow(['Numri personal', 'Emri dhe mbiemri', ...MONTHS, 'Bruto', 'Pensioni punonjësi', 'Pensioni punëdhënësi', 'Tatimi', 'Neto']).font = { bold: true };
+      for (const e of book.employees) {
+        ws.addRow([e.personalNo, e.fullName, ...MONTHS.map((_, i) => (e.months[i + 1] ? Number(e.months[i + 1]) : null)),
+          Number(e.sum.gross), Number(e.sum.employeePension), Number(e.sum.employerPension), Number(e.sum.tax), Number(e.sum.net)]);
+      }
+      const byMonth = new Map(book.months.map((m) => [m.month, m]));
+      ws.addRow(['', 'Totali', ...MONTHS.map((_, i) => (byMonth.get(i + 1) ? Number(byMonth.get(i + 1)!.gross) : null)),
+        Number(book.total.gross), Number(book.total.employeePension), Number(book.total.employerPension), Number(book.total.tax), Number(book.total.net)]).font = { bold: true };
+      for (let c = 3; c <= 19; c++) { ws.getColumn(c).numFmt = '#,##0.00'; ws.getColumn(c).width = 12; }
+      ws.getColumn(1).width = 15; ws.getColumn(2).width = 30;
+      return { fileName: `libri-i-pagave-${year}.xlsx`, data: Buffer.from(await wb.xlsx.writeBuffer()) };
+    });
+  }
 }
+
+export const MONTHS = ['Janar', 'Shkurt', 'Mars', 'Prill', 'Maj', 'Qershor', 'Korrik', 'Gusht', 'Shtator', 'Tetor', 'Nëntor', 'Dhjetor'];

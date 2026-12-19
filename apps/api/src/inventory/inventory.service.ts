@@ -20,6 +20,7 @@ export const ItemSchema = z.object({
   name: z.string().trim().min(2, 'Shëno emrin').max(200),
   unit: z.string().trim().min(1).max(20).default('copë'),
   vatRate: z.union([z.string(), z.number()]).transform((v) => String(Number(v))).refine((v) => ['0', '8', '18'].includes(v), 'TVSH: 18, 8 ose 0'),
+  minQuantity: decimal(3, 'Sasia minimale').nullish(),
   salePrice: decimal(4, 'Çmimi').default('0'),
   stockAccountId: z.uuid().optional(),
   revenueAccountId: z.uuid().optional(),
@@ -135,7 +136,7 @@ export class InventoryService {
   listItems(ctx: BusinessContext, warehouseId?: string) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const rows = await tx.execute<Record<string, string | boolean | null>>(sql`
-        select i.id, i.code, i.barcode, i.name, i.unit, i.vat_rate::text as "vatRate", i.sale_price::text as "salePrice",
+        select i.id, i.code, i.barcode, i.name, i.unit, i.vat_rate::text as "vatRate", i.sale_price::text as "salePrice", i.min_quantity::text as "minQuantity",
                i.stock_account_id as "stockAccountId", sa.code as "stockAccountCode", i.revenue_account_id as "revenueAccountId",
                ra.code as "revenueAccountCode", i.active, i.kind,
                (select count(*)::int from item_components c where c.item_id = i.id) as components,

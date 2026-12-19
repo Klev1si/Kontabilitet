@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import ExcelJS from 'exceljs';
 import type { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
@@ -67,6 +68,18 @@ describe('Banka: importi, përputhja dhe pagesat e faturave', () => {
     await mk('S2', { kind: 'sales', partnerId: lib, issueDate: '2026-11-02', lines: line(50) }); // 59
     await mk('S3', { kind: 'sales', partnerId: lib, issueDate: '2026-11-03', lines: line(100) }); // 118
     await mk('P1', { kind: 'purchase', partnerId: kek, issueDate: '2026-11-04', number: 'KEK-1', lines: line(200, '5400') }); // 236
+  });
+
+  it('paraqet paraprakisht ekstraktin Excel pa krijuar transaksione', async () => {
+    const wb = new ExcelJS.Workbook();
+    const sheet = wb.addWorksheet('Banka');
+    sheet.addRow(['Data', 'Shuma', 'Përshkrimi']);
+    sheet.addRow([new Date('2026-11-03T00:00:00Z'), 123.45, 'Test; "A"']);
+    const content = Buffer.from(await wb.xlsx.writeBuffer()).toString('base64');
+    const url = '/businesses/' + b + '/bank/preview-xlsx';
+    const r = await http.post(url).send({ content }).expect(201);
+    expect(r.body.csv).toContain('"2026-11-03";"123.45";"Test; ""A"""');
+    await http.post(url).send({ content: 'bad!' }).expect(400);
   });
 
   afterAll(async () => {

@@ -14,7 +14,7 @@ export function ItemForm({ businessId, accounts, item, onCancel, onSaved }: {
   const revenueAccounts = accounts.filter((a) => a.isPostable && a.isActive && a.type === 'revenue');
   const [f, setF] = useState({
     code: item?.code ?? '', barcode: item?.barcode ?? '', name: item?.name ?? '', unit: item?.unit ?? 'copë',
-    vatRate: item ? String(Number(item.vatRate)) : vatRegistered ? '18' : '0', salePrice: item ? String(Number(item.salePrice)) : '',
+    vatRate: item ? String(Number(item.vatRate)) : vatRegistered ? '18' : '0', minQuantity: item?.minQuantity ?? '', salePrice: item ? String(Number(item.salePrice)) : '',
     stockAccountId: item?.stockAccountId ?? stockAccounts.find((a) => a.code === '1300')?.id ?? '',
     revenueAccountId: item?.revenueAccountId ?? revenueAccounts.find((a) => a.code === '4100')?.id ?? '',
     active: item?.active ?? true,
@@ -30,7 +30,7 @@ export function ItemForm({ businessId, accounts, item, onCancel, onSaved }: {
     setBusy(true);
     setError(undefined);
     try {
-      const body = { ...f, salePrice: f.salePrice || '0', barcode: f.barcode || null, stockAccountId: f.stockAccountId || undefined, revenueAccountId: f.revenueAccountId || undefined };
+      const body = { ...f, minQuantity: f.kind === 'recipe' ? null : f.minQuantity || null, salePrice: f.salePrice || '0', barcode: f.barcode || null, stockAccountId: f.stockAccountId || undefined, revenueAccountId: f.revenueAccountId || undefined };
       const saved = item
         ? await api<Item>(`/businesses/${businessId}/inventory/items/${item.id}`, { method: 'PATCH', json: body })
         : await api<Item>(`/businesses/${businessId}/inventory/items`, { method: 'POST', json: body });
@@ -80,6 +80,10 @@ export function ItemForm({ businessId, accounts, item, onCancel, onSaved }: {
         <label className="label" htmlFor="it-barcode">Barkodi</label>
         <input id="it-barcode" className="input" value={f.barcode} onChange={(e) => set({ barcode: e.target.value })} />
       </div>
+      {f.kind !== 'recipe' && <div>
+        <label className="label" htmlFor="it-min">Sasia minimale</label>
+        <input id="it-min" className="input" inputMode="decimal" value={f.minQuantity} onChange={e => set({ minQuantity: e.target.value.replace(',', '.') })} />
+      </div>}
       <div>
         <label className="label" htmlFor="it-price">Çmimi i shitjes me TVSH</label>
         <input id="it-price" className="input text-right" inputMode="decimal" value={f.salePrice} placeholder="0,00" onChange={(e) => set({ salePrice: e.target.value.replace(',', '.') })} />

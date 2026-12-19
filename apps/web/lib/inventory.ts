@@ -1,7 +1,7 @@
 export type Warehouse = { id: string; name: string; isDefault: boolean; active: boolean };
 
 export type Item = {
-  id: string; code: string; barcode: string | null; name: string; unit: string; vatRate: string; salePrice: string;
+  id: string; code: string; barcode: string | null; name: string; unit: string; vatRate: string; salePrice: string; minQuantity?: string | null;
   stockAccountId: string; stockAccountCode: string; revenueAccountId: string; revenueAccountCode: string; active: boolean;
   totalQuantity: string; totalValue: string; avgCost: string | null;
   /** stock: me gjendje në magazinë; recipe: pjatë pa stok (në shitje dalin përbërësit) */

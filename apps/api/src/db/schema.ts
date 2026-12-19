@@ -841,6 +841,7 @@ export const items = pgTable('items', {
   name: text('name').notNull(),
   unit: text('unit').notNull().default('copë'),
   vatRate: numeric('vat_rate', { precision: 5, scale: 2 }).notNull().default('18'),
+  minQuantity: numeric('min_quantity', { precision: 18, scale: 3 }),
   salePrice: numeric('sale_price', { precision: 18, scale: 4 }).notNull().default('0'),
   stockAccountId: uuid('stock_account_id').notNull().references(() => accounts.id),
   revenueAccountId: uuid('revenue_account_id').notNull().references(() => accounts.id),
@@ -850,6 +851,7 @@ export const items = pgTable('items', {
 }, (t) => [
   uniqueIndex('items_code_uq').on(t.businessId, t.code),
   uniqueIndex('items_barcode_uq').on(t.businessId, t.barcode),
+  check('items_min_quantity_ck', sql`${t.minQuantity} >= 0`),
   check('items_vat_ck', sql`${t.vatRate} in (0, 8, 18)`),
   check('items_price_ck', sql`${t.salePrice} >= 0`),
 ]);
@@ -1632,4 +1634,47 @@ export const projectSituationLines = pgTable('project_situation_lines', {
 }, (t) => [
   primaryKey({ columns: [t.situationId, t.positionId] }),
   check('project_situation_lines_ck', sql`${t.quantity} > 0 and ${t.cumulative} >= ${t.quantity}`),
+]);
+
+export const ownerTaxRegime = pgEnum('owner_tax_regime', ['small', 'real']);
+export const ownerAdvanceMethod = pgEnum('owner_advance_method', ['estimate', 'prior_year']);
+export const ownerTaxPaymentKind = pgEnum('owner_tax_payment_kind', ['tax', 'pension']);
+
+/** Cilësimet e tatimit personal (TAP) dhe të kontributeve të pronarit, një rresht për biznes. */
+export const ownerTaxSettings = pgTable('owner_tax_settings', {
+  businessId: uuid('business_id').primaryKey().references(() => businesses.id, { onDelete: 'cascade' }),
+  /** small: IS, 3%/9% e të hyrave bruto; real: IL + PD, mbi fitimin */
+  regime: ownerTaxRegime('regime').notNull().default('small'),
+  ownerName: text('owner_name'),
+  /** Numri personal i pronarit (10 shifra) */
+  ownerPersonalNo: text('owner_personal_no'),
+  /** Kodet e llogarive të të hyrave që tatohen si shërbime (9%); të tjerat si tregti (3%) */
+  servicesAccountCodes: text('services_account_codes').array().notNull().default(sql`'{4200}'::text[]`),
+  advanceMethod: ownerAdvanceMethod('advance_method').notNull().default('estimate'),
+  /** Tatimi i vitit të kaluar, për metodën 110% */
+  priorYearTax: numeric('prior_year_tax', { precision: 18, scale: 2 }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Pagesat e TAP-it dhe të kontributeve pensionale të pronarit (Db 3150 tërheqjet e pronarit / Cr arka ose banka). */
+export const ownerTaxPayments = pgTable('owner_tax_payments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
+  year: integer('year').notNull(),
+  /** 1–4 për tremujorët; 0 për pagesën përfundimtare të deklaratës vjetore */
+  quarter: integer('quarter').notNull(),
+  kind: ownerTaxPaymentKind('kind').notNull(),
+  date: date('date').notNull(),
+  amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
+  moneyAccountId: uuid('money_account_id').notNull().references(() => accounts.id),
+  journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
+  reversalEntryId: uuid('reversal_entry_id').references(() => journalEntries.id),
+  note: text('note'),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  createdAt: createdAt(),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+}, (t) => [
+  index('owner_tax_payments_year_idx').on(t.businessId, t.year),
+  check('owner_tax_payments_quarter_ck', sql`${t.quarter} between 0 and 4`),
+  check('owner_tax_payments_amount_ck', sql`${t.amount} > 0`),
 ]);

@@ -3,7 +3,7 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
 import { ZodPipe } from '../common/zod.pipe';
-import ExcelJS from 'exceljs';
+import { ediXlsx } from '../reports/edi-book';
 import { ediSheet } from './edi';
 import { VatService } from './vat.service';
 
@@ -59,18 +59,14 @@ export class VatController {
       res.send('\ufeff' + [header, ...body].map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n');
       return;
     }
-    const wb = new ExcelJS.Workbook();
-    wb.creator = 'Kontabilist';
-    const ws = wb.addWorksheet(q.book === 'sales' ? 'Libri i Shitjes' : 'Libri i Blerjes');
-    ws.addRow(header).font = { bold: true };
-    for (const r of body) ws.addRow(r);
-    header.forEach((h, i) => {
-      const col = ws.getColumn(i + 1);
-      col.width = i < 5 ? [12, 18, 30, 14, 16][i] : 14;
-      if (i >= 5) col.numFmt = '0.00';
-    });
+    const rows = q.book === 'sales' ? e.sales.rows : e.purchases.rows;
+    const end = new Date(Date.UTC(q.year, q.month, 0)).toISOString().slice(0, 10);
+    const file = await ediXlsx(q.book === 'sales' ? 'sale' : 'purchase', end, rows.map((r, i) => ({
+      no: i + 1, date: r.date, number: r.number, partnerName: r.partnerName,
+      partnerId: r.nui, partnerVatNumber: r.vatNumber, values: r.boxes,
+    })));
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="${name}.xlsx"`);
-    res.send(Buffer.from(await wb.xlsx.writeBuffer()));
+    res.setHeader('Content-Disposition', 'attachment; filename="' + name + '.xlsx"');
+    res.send(file);
   }
 }

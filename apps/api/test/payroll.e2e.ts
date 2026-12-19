@@ -82,6 +82,9 @@ describe('Pagat: punonjësit, listëpagesa, regjistrimi, deklarata', () => {
     });
     expect(r.status).toBe(201);
     run = r.body.id;
+    const book = await http.get(`/businesses/${b}/payroll/book?year=2026`).expect(200);
+    expect(book.body.total).toMatchObject({ gross: '1720.00', employeePension: '86.00', net: '1527.58' });
+    await http.get(`/businesses/${b}/payroll/book.xlsx?year=2026`).expect(200).expect('Content-Type', /spreadsheetml/);
     expect(r.body).toMatchObject({ status: 'posted', employeeCount: 3, gross: '1720.00', tax: '106.42', net: '1527.58', payDate: '2026-12-05' });
     expect(r.body.lines[0]).toMatchObject({ employeeName: 'Besim Gashi', position: 'Inxhinier', iban: 'XK051212012345678906' });
     const t = await tb();
