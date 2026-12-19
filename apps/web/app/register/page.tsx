@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/lib/api';
 import { PasswordField } from '@/components/password-field';
+import { ThemePicker } from '@/components/theme';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -33,7 +34,10 @@ export default function RegisterPage() {
 
   return (
     <main className="mx-auto mt-10 max-w-sm px-4 sm:mt-16">
-      <h1 className="mb-6 text-2xl font-semibold">Regjistro zyrën e kontabilitetit</h1>
+      <div className="mb-6 flex items-center justify-between gap-2">
+        <h1 className="text-2xl font-semibold">Regjistro zyrën e kontabilitetit</h1>
+        <ThemePicker compact />
+      </div>
       <form onSubmit={onSubmit} className="card space-y-4">
         <div>
           <label className="label" htmlFor="firmName">Emri i zyrës</label>

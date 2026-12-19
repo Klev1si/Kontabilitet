@@ -46,7 +46,7 @@ export function ForecastChart({ start, weeks }: { start: string; weeks: Week[] }
           <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Paraja e parashikuar sipas javës" onMouseLeave={() => setHover(null)}>
             {ticks.map((v) => (
               <g key={v}>
-                <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke={v === 0 ? '#94a3b8' : '#e2e8f0'} />
+                <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke={v === 0 ? '#94a3b8' : 'var(--chart-grid)'} />
                 <text x={L - 8} y={y(v) + 4} textAnchor="end" className="fill-slate-500 text-[10px] tabular-nums">{compact(v)}</text>
               </g>
             ))}
@@ -56,7 +56,7 @@ export function ForecastChart({ start, weeks }: { start: string; weeks: Week[] }
               const y0 = y(0), y1 = y(v), h = Math.abs(y1 - y0);
               return (
                 <g key={w.start} onMouseEnter={() => setHover(i)}>
-                  <rect x={L + band * i} y={T} width={band} height={H - T - B} fill={hover === i ? '#f1f5f9' : 'transparent'} />
+                  <rect x={L + band * i} y={T} width={band} height={H - T - B} fill={hover === i ? 'var(--chart-hover)' : 'transparent'} />
                   {h > 0 && <path d={bar(cx - bw / 2, Math.min(y0, y1), bw, h, v >= 0)} fill={v < 0 ? NEG : BLUE} />}
                   {v < 0 && <text x={cx} y={y1 + 12} textAnchor="middle" className="fill-red-700 text-[10px] font-medium">nën 0</text>}
                   <text x={cx} y={H - 8} textAnchor="middle" className="fill-slate-500 text-[10px]">{fmtDate(w.start).slice(0, 5)}</text>

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api, type Me } from '@/lib/api';
 import { InstallApp } from '@/components/pwa';
+import { ThemePicker } from '@/components/theme';
 
 export function TopBar({ me, title, children }: { me?: Me; title?: React.ReactNode; children?: React.ReactNode }) {
   const router = useRouter();
@@ -31,8 +32,9 @@ export function TopBar({ me, title, children }: { me?: Me; title?: React.ReactNo
             <Link href="/" className="hidden whitespace-nowrap text-xs text-slate-500 sm:inline hover:text-slate-800 hover:underline">Ndrysho</Link>
           </>
         )}
-        <div className="ml-auto flex min-w-0 items-center gap-3 text-sm">
+        <div className="ml-auto flex min-w-0 items-center gap-1 text-sm sm:gap-3">
           <InstallApp className="hidden sm:inline" />
+          <ThemePicker compact />
           <Link href="/settings" className="truncate text-slate-600 hover:underline max-sm:py-3">{me ? me.fullName : 'Cilësimet'}</Link>
           <button onClick={logout} className="text-slate-600 hover:underline max-sm:size-11">Dil</button>
         </div>

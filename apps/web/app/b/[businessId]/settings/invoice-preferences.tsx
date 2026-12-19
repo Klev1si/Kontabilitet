@@ -79,7 +79,7 @@ export function InvoicePreferences({ businessId, name }: { businessId: string; n
     {prefs && <fieldset disabled={busy} className="grid min-w-0 gap-6 lg:grid-cols-2">
       <div className="min-w-0 space-y-2 lg:order-last">
       <p className="text-xs text-slate-500">Pamje paraprake me të dhëna shembull</p>
-      <div className="space-y-3 rounded-lg border bg-white p-4 text-xs text-slate-700 shadow-sm [overflow-wrap:anywhere]">
+      <div className="invoice-paper space-y-3 rounded-lg border bg-white p-4 text-xs text-slate-700 shadow-sm [overflow-wrap:anywhere]">
         {modern && <div className="h-1" style={{ backgroundColor: prefs.accent }} />}
         {prefs.logo && <img src={'data:image/png;base64,' + prefs.logo} alt="Logoja në PDF" className="mb-2 max-h-16 max-w-44" />}
         <div className="flex justify-between gap-3 text-sm" style={{ color: prefs.accent }}>
