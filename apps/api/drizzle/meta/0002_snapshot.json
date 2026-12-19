@@ -1,5 +1,5 @@
 {
-  "id": "a705c134-f857-4155-96b7-a091958b13ee",
+  "id": "39aee4a4-3d42-4542-8a86-3f805b527f4c",
   "prevId": "65eab2eb-b803-48e9-b9a9-1555905ddd3b",
   "version": "7",
   "dialect": "postgresql",
@@ -758,12 +758,11 @@
           "primaryKey": false,
           "notNull": true
         },
-        "unit": {
-          "name": "unit",
-          "type": "text",
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'copë'"
+          "notNull": true
         },
         "quantity": {
           "name": "quantity",
@@ -771,14 +770,20 @@
           "primaryKey": false,
           "notNull": true
         },
+        "unit": {
+          "name": "unit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "unit_price": {
           "name": "unit_price",
           "type": "numeric(18, 4)",
           "primaryKey": false,
           "notNull": true
         },
-        "discount_pct": {
-          "name": "discount_pct",
+        "discount_percent": {
+          "name": "discount_percent",
           "type": "numeric(5, 2)",
           "primaryKey": false,
           "notNull": true,
@@ -787,18 +792,6 @@
         "vat_rate": {
           "name": "vat_rate",
           "type": "numeric(5, 2)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "vat_exemption_reason": {
-          "name": "vat_exemption_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "account_id": {
-          "name": "account_id",
-          "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
@@ -814,8 +807,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "gross": {
-          "name": "gross",
+        "total": {
+          "name": "total",
           "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true
@@ -883,29 +876,21 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "invoice_lines_vat_rate_ck": {
+          "name": "invoice_lines_vat_rate_ck",
+          "value": "\"invoice_lines\".\"vat_rate\" in (0, 8, 18)"
+        },
         "invoice_lines_qty_ck": {
           "name": "invoice_lines_qty_ck",
           "value": "\"invoice_lines\".\"quantity\" > 0 and \"invoice_lines\".\"unit_price\" >= 0"
         },
         "invoice_lines_discount_ck": {
           "name": "invoice_lines_discount_ck",
-          "value": "\"invoice_lines\".\"discount_pct\" between 0 and 100"
+          "value": "\"invoice_lines\".\"discount_percent\" between 0 and 100"
         },
-        "invoice_lines_rate_ck": {
-          "name": "invoice_lines_rate_ck",
-          "value": "\"invoice_lines\".\"vat_rate\" in (0, 8, 18)"
-        },
-        "invoice_lines_net_ck": {
-          "name": "invoice_lines_net_ck",
-          "value": "\"invoice_lines\".\"net\" = round(\"invoice_lines\".\"quantity\" * \"invoice_lines\".\"unit_price\" * (100 - \"invoice_lines\".\"discount_pct\") / 100, 2)"
-        },
-        "invoice_lines_vat_ck": {
-          "name": "invoice_lines_vat_ck",
-          "value": "\"invoice_lines\".\"vat\" = round(\"invoice_lines\".\"net\" * \"invoice_lines\".\"vat_rate\" / 100, 2)"
-        },
-        "invoice_lines_gross_ck": {
-          "name": "invoice_lines_gross_ck",
-          "value": "\"invoice_lines\".\"gross\" = \"invoice_lines\".\"net\" + \"invoice_lines\".\"vat\""
+        "invoice_lines_total_ck": {
+          "name": "invoice_lines_total_ck",
+          "value": "\"invoice_lines\".\"total\" = \"invoice_lines\".\"net\" + \"invoice_lines\".\"vat\""
         }
       },
       "isRLSEnabled": false
@@ -948,14 +933,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "seq_year": {
-          "name": "seq_year",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "seq": {
-          "name": "seq",
+        "sequence": {
+          "name": "sequence",
           "type": "integer",
           "primaryKey": false,
           "notNull": false
@@ -991,8 +970,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "net_total": {
-          "name": "net_total",
+        "subtotal": {
+          "name": "subtotal",
           "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true,
@@ -1005,8 +984,8 @@
           "notNull": true,
           "default": "'0'"
         },
-        "gross_total": {
-          "name": "gross_total",
+        "total": {
+          "name": "total",
           "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true,
@@ -1018,53 +997,9 @@
           "primaryKey": false,
           "notNull": false
         },
-        "cancel_entry_id": {
-          "name": "cancel_entry_id",
+        "reversal_entry_id": {
+          "name": "reversal_entry_id",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cancel_reason": {
-          "name": "cancel_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fiscal_status": {
-          "name": "fiscal_status",
-          "type": "fiscal_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'not_required'"
-        },
-        "fiscal_provider": {
-          "name": "fiscal_provider",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fiscal_reference": {
-          "name": "fiscal_reference",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fiscal_qr_url": {
-          "name": "fiscal_qr_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fiscal_error": {
-          "name": "fiscal_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fiscalized_at": {
-          "name": "fiscalized_at",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -1095,8 +1030,8 @@
         }
       },
       "indexes": {
-        "invoices_business_date_idx": {
-          "name": "invoices_business_date_idx",
+        "invoices_list_idx": {
+          "name": "invoices_list_idx",
           "columns": [
             {
               "expression": "business_id",
@@ -1122,8 +1057,8 @@
           "method": "btree",
           "with": {}
         },
-        "invoices_sale_seq_uq": {
-          "name": "invoices_sale_seq_uq",
+        "invoices_sales_number_uq": {
+          "name": "invoices_sales_number_uq",
           "columns": [
             {
               "expression": "business_id",
@@ -1132,20 +1067,14 @@
               "nulls": "last"
             },
             {
-              "expression": "seq_year",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "seq",
+              "expression": "number",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "where": "\"invoices\".\"kind\" = 'sale'",
+          "where": "\"invoices\".\"kind\" = 'sales'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1219,12 +1148,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "invoices_cancel_entry_id_journal_entries_id_fk": {
-          "name": "invoices_cancel_entry_id_journal_entries_id_fk",
+        "invoices_reversal_entry_id_journal_entries_id_fk": {
+          "name": "invoices_reversal_entry_id_journal_entries_id_fk",
           "tableFrom": "invoices",
           "tableTo": "journal_entries",
           "columnsFrom": [
-            "cancel_entry_id"
+            "reversal_entry_id"
           ],
           "columnsTo": [
             "id"
@@ -1250,13 +1179,13 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "invoices_totals_ck": {
+          "name": "invoices_totals_ck",
+          "value": "\"invoices\".\"total\" = \"invoices\".\"subtotal\" + \"invoices\".\"vat_total\""
+        },
         "invoices_due_ck": {
           "name": "invoices_due_ck",
           "value": "\"invoices\".\"due_date\" is null or \"invoices\".\"due_date\" >= \"invoices\".\"issue_date\""
-        },
-        "invoices_totals_ck": {
-          "name": "invoices_totals_ck",
-          "value": "\"invoices\".\"gross_total\" = \"invoices\".\"net_total\" + \"invoices\".\"vat_total\""
         }
       },
       "isRLSEnabled": false
@@ -1578,14 +1507,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
-          "type": "partner_kind",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'both'"
-        },
         "name": {
           "name": "name",
           "type": "text",
@@ -1610,8 +1531,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "municipality": {
-          "name": "municipality",
+        "city": {
+          "name": "city",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -1628,12 +1549,19 @@
           "primaryKey": false,
           "notNull": false
         },
-        "is_active": {
-          "name": "is_active",
+        "is_customer": {
+          "name": "is_customer",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
           "default": true
+        },
+        "is_supplier": {
+          "name": "is_supplier",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",
@@ -1661,28 +1589,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "partners_business_nui_uq": {
-          "name": "partners_business_nui_uq",
-          "columns": [
-            {
-              "expression": "business_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "nui",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"partners\".\"nui\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1831,21 +1737,11 @@
         "member"
       ]
     },
-    "public.fiscal_status": {
-      "name": "fiscal_status",
-      "schema": "public",
-      "values": [
-        "not_required",
-        "pending",
-        "fiscalized",
-        "failed"
-      ]
-    },
     "public.invoice_kind": {
       "name": "invoice_kind",
       "schema": "public",
       "values": [
-        "sale",
+        "sales",
         "purchase"
       ]
     },
@@ -1856,15 +1752,6 @@
         "draft",
         "issued",
         "cancelled"
-      ]
-    },
-    "public.partner_kind": {
-      "name": "partner_kind",
-      "schema": "public",
-      "values": [
-        "customer",
-        "supplier",
-        "both"
       ]
     },
     "public.period_status": {

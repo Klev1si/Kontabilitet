@@ -1,14 +1,14 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
 import { ZodPipe } from '../common/zod.pipe';
-import {
-  BookQuery, CalculateSchema, CancelRunSchema, CreateRunSchema, EmployeeSchema, EmployeeUpdateSchema, PayRunSchema, PayrollService,
-  RunListQuery, UpdateRunSchema, type EmployeeInput,
-} from './payroll.service';
+import { EmployeeSchema, EmployeeUpdateSchema, PayrollService, RunSchema, type RunInput } from './payroll.service';
 
+const CancelSchema = z.object({ date: z.iso.date().optional() });
+const BookQuery = z.object({ year: z.coerce.number().int().min(2000).max(2100) });
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const ListQuery = z.object({ year: z.coerce.number().int().optional() });
 
 @Controller('businesses/:businessId/payroll')
 @UseGuards(BusinessGuard)
@@ -17,19 +17,13 @@ export class PayrollController {
 
   @Get('employees')
   @RequirePermission('payroll.read')
-  listEmployees(@Ctx() ctx: BusinessContext) {
+  employees(@Ctx() ctx: BusinessContext) {
     return this.payroll.listEmployees(ctx);
-  }
-
-  @Get('employees/:id')
-  @RequirePermission('payroll.read')
-  getEmployee(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
-    return this.payroll.getEmployee(ctx, id);
   }
 
   @Post('employees')
   @RequirePermission('payroll.manage')
-  createEmployee(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(EmployeeSchema)) body: EmployeeInput) {
+  createEmployee(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(EmployeeSchema)) body: z.infer<typeof EmployeeSchema>) {
     return this.payroll.createEmployee(ctx, body);
   }
 
@@ -46,11 +40,11 @@ export class PayrollController {
     return this.payroll.deleteEmployee(ctx, id);
   }
 
-  /** Llogaritësi bruto ↔ neto sipas rregullave të muajit. */
-  @Get('calculate')
+  @Post('preview')
+  @HttpCode(200)
   @RequirePermission('payroll.read')
-  calculate(@Query(new ZodPipe(CalculateSchema)) q: z.infer<typeof CalculateSchema>) {
-    return this.payroll.calculate(q);
+  preview(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(RunSchema)) body: RunInput) {
+    return this.payroll.preview(ctx, body);
   }
 
   @Get('book')
@@ -70,62 +64,34 @@ export class PayrollController {
 
   @Get('runs')
   @RequirePermission('payroll.read')
-  listRuns(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(RunListQuery)) q: z.infer<typeof RunListQuery>) {
-    return this.payroll.listRuns(ctx, q);
-  }
-
-  @Get('runs/:id')
-  @RequirePermission('payroll.read')
-  getRun(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
-    return this.payroll.getRun(ctx, id);
-  }
-
-  @Get('runs/:id/export.xlsx')
-  @RequirePermission('payroll.read')
-  async runXlsx(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
-    const f = await this.payroll.runXlsx(ctx, id);
-    res.setHeader('Content-Type', XLSX);
-    res.setHeader('Content-Disposition', `attachment; filename="${f.fileName}"`);
-    res.send(f.data);
+  runs(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(ListQuery)) q: z.infer<typeof ListQuery>) {
+    return this.payroll.listRuns(ctx, q.year);
   }
 
   @Post('runs')
   @RequirePermission('payroll.manage')
-  createRun(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(CreateRunSchema)) body: z.infer<typeof CreateRunSchema>) {
+  createRun(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(RunSchema)) body: RunInput) {
     return this.payroll.createRun(ctx, body);
   }
 
-  @Patch('runs/:id')
-  @RequirePermission('payroll.manage')
-  updateRun(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(UpdateRunSchema)) body: z.infer<typeof UpdateRunSchema>) {
-    return this.payroll.updateRun(ctx, id, body);
-  }
-
-  @Delete('runs/:id')
-  @HttpCode(204)
-  @RequirePermission('payroll.manage')
-  deleteRun(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
-    return this.payroll.deleteRun(ctx, id);
-  }
-
-  @Post('runs/:id/post')
-  @HttpCode(200)
-  @RequirePermission('payroll.post')
-  postRun(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
-    return this.payroll.postRun(ctx, id);
-  }
-
-  @Post('runs/:id/pay')
-  @HttpCode(200)
-  @RequirePermission('payroll.post')
-  payRun(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(PayRunSchema)) body: z.infer<typeof PayRunSchema>) {
-    return this.payroll.payRun(ctx, id, body);
+  @Get('runs/:id')
+  @RequirePermission('payroll.read')
+  run(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
+    return this.payroll.getRun(ctx, id);
   }
 
   @Post('runs/:id/cancel')
-  @HttpCode(200)
-  @RequirePermission('payroll.post')
-  cancelRun(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(CancelRunSchema)) body: z.infer<typeof CancelRunSchema>) {
-    return this.payroll.cancelRun(ctx, id, body);
+  @RequirePermission('payroll.manage')
+  cancel(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(CancelSchema)) body: z.infer<typeof CancelSchema>) {
+    return this.payroll.cancelRun(ctx, id, body.date);
+  }
+
+  @Get('runs/:id/declaration.csv')
+  @RequirePermission('payroll.read')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  async csv(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    const { name, body } = await this.payroll.declarationCsv(ctx, id);
+    res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
+    res.send(body);
   }
 }

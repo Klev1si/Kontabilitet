@@ -1,6 +1,6 @@
 {
-  "id": "325e5edf-3200-45dc-91d0-030a230e9b1a",
-  "prevId": "2d85d032-1034-4163-8c2f-3984b5c33d06",
+  "id": "e7058660-70cf-4e50-82fb-5b32c03b166a",
+  "prevId": "999aa0fa-f56d-400c-a4ce-12a5c0534943",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -86,24 +86,24 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "accounts_business_id_businesses_id_fk": {
           "name": "accounts_business_id_businesses_id_fk",
           "tableFrom": "accounts",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -165,27 +165,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "seq": {
-          "name": "seq",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "prev_hash": {
-          "name": "prev_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "hash": {
-          "name": "hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
         }
       },
       "indexes": {
@@ -206,58 +185,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
-        },
-        "audit_log_chain_uq": {
-          "name": "audit_log_chain_uq",
-          "columns": [
-            {
-              "expression": "business_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "seq",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "audit_log_business_id_businesses_id_fk": {
           "name": "audit_log_business_id_businesses_id_fk",
           "tableFrom": "audit_log",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "audit_log_user_id_users_id_fk": {
           "name": "audit_log_user_id_users_id_fk",
           "tableFrom": "audit_log",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -266,8 +224,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.auth_events": {
-      "name": "auth_events",
+    "public.bank_accounts": {
+      "name": "bank_accounts",
       "schema": "",
       "columns": {
         "id": {
@@ -277,38 +235,39 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "user_id": {
-          "name": "user_id",
+        "business_id": {
+          "name": "business_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "email": {
-          "name": "email",
+        "name": {
+          "name": "name",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
+        "iban": {
+          "name": "iban",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "currency": {
+          "name": "currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'EUR'"
+        },
+        "ledger_account_id": {
+          "name": "ledger_account_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "ip": {
-          "name": "ip",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "user_agent": {
-          "name": "user_agent",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "at": {
-          "name": "at",
+        "created_at": {
+          "name": "created_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
@@ -316,50 +275,397 @@
         }
       },
       "indexes": {
-        "auth_events_user_idx": {
-          "name": "auth_events_user_idx",
+        "bank_accounts_ledger_uq": {
+          "name": "bank_accounts_ledger_uq",
           "columns": [
             {
-              "expression": "user_id",
+              "expression": "business_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
             {
-              "expression": "at",
+              "expression": "ledger_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "bank_accounts_iban_uq": {
+          "name": "bank_accounts_iban_uq",
+          "columns": [
+            {
+              "expression": "business_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "iban",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "bank_accounts_business_id_businesses_id_fk": {
+          "name": "bank_accounts_business_id_businesses_id_fk",
+          "tableFrom": "bank_accounts",
+          "columnsFrom": [
+            "business_id"
+          ],
+          "tableTo": "businesses",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "bank_accounts_ledger_account_id_accounts_id_fk": {
+          "name": "bank_accounts_ledger_account_id_accounts_id_fk",
+          "tableFrom": "bank_accounts",
+          "columnsFrom": [
+            "ledger_account_id"
+          ],
+          "tableTo": "accounts",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.bank_imports": {
+      "name": "bank_imports",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "business_id": {
+          "name": "business_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bank_account_id": {
+          "name": "bank_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_name": {
+          "name": "file_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "format": {
+          "name": "format",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "imported": {
+          "name": "imported",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "skipped": {
+          "name": "skipped",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "bank_imports_business_id_businesses_id_fk": {
+          "name": "bank_imports_business_id_businesses_id_fk",
+          "tableFrom": "bank_imports",
+          "columnsFrom": [
+            "business_id"
+          ],
+          "tableTo": "businesses",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "bank_imports_bank_account_id_bank_accounts_id_fk": {
+          "name": "bank_imports_bank_account_id_bank_accounts_id_fk",
+          "tableFrom": "bank_imports",
+          "columnsFrom": [
+            "bank_account_id"
+          ],
+          "tableTo": "bank_accounts",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "bank_imports_created_by_users_id_fk": {
+          "name": "bank_imports_created_by_users_id_fk",
+          "tableFrom": "bank_imports",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.bank_transactions": {
+      "name": "bank_transactions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "business_id": {
+          "name": "business_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bank_account_id": {
+          "name": "bank_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "import_id": {
+          "name": "import_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "date": {
+          "name": "date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount": {
+          "name": "amount",
+          "type": "numeric(18, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "counterparty": {
+          "name": "counterparty",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reference": {
+          "name": "reference",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "bank_tx_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'unmatched'"
+        },
+        "journal_entry_id": {
+          "name": "journal_entry_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "bank_transactions_fingerprint_uq": {
+          "name": "bank_transactions_fingerprint_uq",
+          "columns": [
+            {
+              "expression": "bank_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "fingerprint",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "bank_transactions_list_idx": {
+          "name": "bank_transactions_list_idx",
+          "columns": [
+            {
+              "expression": "business_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "bank_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "date",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
-        "auth_events_user_id_users_id_fk": {
-          "name": "auth_events_user_id_users_id_fk",
-          "tableFrom": "auth_events",
-          "tableTo": "users",
+        "bank_transactions_business_id_businesses_id_fk": {
+          "name": "bank_transactions_business_id_businesses_id_fk",
+          "tableFrom": "bank_transactions",
           "columnsFrom": [
-            "user_id"
+            "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "bank_transactions_bank_account_id_bank_accounts_id_fk": {
+          "name": "bank_transactions_bank_account_id_bank_accounts_id_fk",
+          "tableFrom": "bank_transactions",
+          "columnsFrom": [
+            "bank_account_id"
+          ],
+          "tableTo": "bank_accounts",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "bank_transactions_import_id_bank_imports_id_fk": {
+          "name": "bank_transactions_import_id_bank_imports_id_fk",
+          "tableFrom": "bank_transactions",
+          "columnsFrom": [
+            "import_id"
+          ],
+          "tableTo": "bank_imports",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "bank_transactions_journal_entry_id_journal_entries_id_fk": {
+          "name": "bank_transactions_journal_entry_id_journal_entries_id_fk",
+          "tableFrom": "bank_transactions",
+          "columnsFrom": [
+            "journal_entry_id"
+          ],
+          "tableTo": "journal_entries",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "auth_events_kind_ck": {
-          "name": "auth_events_kind_ck",
-          "value": "\"auth_events\".\"kind\" in ('register', 'login', 'login_failed', 'logout', 'password_changed')"
+        "bank_transactions_amount_ck": {
+          "name": "bank_transactions_amount_ck",
+          "value": "\"bank_transactions\".\"amount\" <> 0"
         }
       },
       "isRLSEnabled": false
@@ -445,50 +751,50 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "business_members_business_id_businesses_id_fk": {
           "name": "business_members_business_id_businesses_id_fk",
           "tableFrom": "business_members",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "business_members_user_id_users_id_fk": {
           "name": "business_members_user_id_users_id_fk",
           "tableFrom": "business_members",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "business_members_role_key_roles_key_fk": {
           "name": "business_members_role_key_roles_key_fk",
           "tableFrom": "business_members",
-          "tableTo": "roles",
           "columnsFrom": [
             "role_key"
           ],
+          "tableTo": "roles",
           "columnsTo": [
             "key"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -598,43 +904,685 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "businesses_firm_id_firms_id_fk": {
           "name": "businesses_firm_id_firms_id_fk",
           "tableFrom": "businesses",
-          "tableTo": "firms",
           "columnsFrom": [
             "firm_id"
           ],
+          "tableTo": "firms",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "businesses_category_key_business_categories_key_fk": {
           "name": "businesses_category_key_business_categories_key_fk",
           "tableFrom": "businesses",
-          "tableTo": "business_categories",
           "columnsFrom": [
             "category_key"
           ],
+          "tableTo": "business_categories",
           "columnsTo": [
             "key"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.cash_documents": {
+      "name": "cash_documents",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "business_id": {
+          "name": "business_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cash_register_id": {
+          "name": "cash_register_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "cash_doc_kind",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "cash_doc_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'posted'"
+        },
+        "number": {
+          "name": "number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sequence": {
+          "name": "sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "date": {
+          "name": "date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "partner_id": {
+          "name": "partner_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "person": {
+          "name": "person",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount": {
+          "name": "amount",
+          "type": "numeric(18, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "journal_entry_id": {
+          "name": "journal_entry_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reversal_entry_id": {
+          "name": "reversal_entry_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cancelled_at": {
+          "name": "cancelled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "cash_documents_number_uq": {
+          "name": "cash_documents_number_uq",
+          "columns": [
+            {
+              "expression": "cash_register_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "number",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "cash_documents_list_idx": {
+          "name": "cash_documents_list_idx",
+          "columns": [
+            {
+              "expression": "business_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "cash_register_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "date",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "cash_documents_business_id_businesses_id_fk": {
+          "name": "cash_documents_business_id_businesses_id_fk",
+          "tableFrom": "cash_documents",
+          "columnsFrom": [
+            "business_id"
+          ],
+          "tableTo": "businesses",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "cash_documents_cash_register_id_cash_registers_id_fk": {
+          "name": "cash_documents_cash_register_id_cash_registers_id_fk",
+          "tableFrom": "cash_documents",
+          "columnsFrom": [
+            "cash_register_id"
+          ],
+          "tableTo": "cash_registers",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "cash_documents_partner_id_partners_id_fk": {
+          "name": "cash_documents_partner_id_partners_id_fk",
+          "tableFrom": "cash_documents",
+          "columnsFrom": [
+            "partner_id"
+          ],
+          "tableTo": "partners",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "cash_documents_journal_entry_id_journal_entries_id_fk": {
+          "name": "cash_documents_journal_entry_id_journal_entries_id_fk",
+          "tableFrom": "cash_documents",
+          "columnsFrom": [
+            "journal_entry_id"
+          ],
+          "tableTo": "journal_entries",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "cash_documents_reversal_entry_id_journal_entries_id_fk": {
+          "name": "cash_documents_reversal_entry_id_journal_entries_id_fk",
+          "tableFrom": "cash_documents",
+          "columnsFrom": [
+            "reversal_entry_id"
+          ],
+          "tableTo": "journal_entries",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "cash_documents_created_by_users_id_fk": {
+          "name": "cash_documents_created_by_users_id_fk",
+          "tableFrom": "cash_documents",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "cash_documents_amount_ck": {
+          "name": "cash_documents_amount_ck",
+          "value": "\"cash_documents\".\"amount\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.cash_registers": {
+      "name": "cash_registers",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "business_id": {
+          "name": "business_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ledger_account_id": {
+          "name": "ledger_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "cash_registers_ledger_uq": {
+          "name": "cash_registers_ledger_uq",
+          "columns": [
+            {
+              "expression": "ledger_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "cash_registers_business_id_businesses_id_fk": {
+          "name": "cash_registers_business_id_businesses_id_fk",
+          "tableFrom": "cash_registers",
+          "columnsFrom": [
+            "business_id"
+          ],
+          "tableTo": "businesses",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "cash_registers_ledger_account_id_accounts_id_fk": {
+          "name": "cash_registers_ledger_account_id_accounts_id_fk",
+          "tableFrom": "cash_registers",
+          "columnsFrom": [
+            "ledger_account_id"
+          ],
+          "tableTo": "accounts",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.customs_declarations": {
+      "name": "customs_declarations",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "business_id": {
+          "name": "business_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "customs_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'posted'"
+        },
+        "number": {
+          "name": "number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "date": {
+          "name": "date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "purchase_invoice_id": {
+          "name": "purchase_invoice_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "customs_value": {
+          "name": "customs_value",
+          "type": "numeric(18, 2)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0'"
+        },
+        "duty": {
+          "name": "duty",
+          "type": "numeric(18, 2)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0'"
+        },
+        "excise": {
+          "name": "excise",
+          "type": "numeric(18, 2)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0'"
+        },
+        "vat_base_18": {
+          "name": "vat_base_18",
+          "type": "numeric(18, 2)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0'"
+        },
+        "vat_18": {
+          "name": "vat_18",
+          "type": "numeric(18, 2)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0'"
+        },
+        "vat_base_8": {
+          "name": "vat_base_8",
+          "type": "numeric(18, 2)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0'"
+        },
+        "vat_8": {
+          "name": "vat_8",
+          "type": "numeric(18, 2)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0'"
+        },
+        "total": {
+          "name": "total",
+          "type": "numeric(18, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cost_account_id": {
+          "name": "cost_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "credit_account_id": {
+          "name": "credit_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "journal_entry_id": {
+          "name": "journal_entry_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reversal_entry_id": {
+          "name": "reversal_entry_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cancelled_at": {
+          "name": "cancelled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "customs_declarations_date_idx": {
+          "name": "customs_declarations_date_idx",
+          "columns": [
+            {
+              "expression": "business_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "date",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "customs_declarations_number_uq": {
+          "name": "customs_declarations_number_uq",
+          "columns": [
+            {
+              "expression": "business_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "number",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"customs_declarations\".\"status\" <> 'cancelled'",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "customs_declarations_business_id_businesses_id_fk": {
+          "name": "customs_declarations_business_id_businesses_id_fk",
+          "tableFrom": "customs_declarations",
+          "columnsFrom": [
+            "business_id"
+          ],
+          "tableTo": "businesses",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "customs_declarations_purchase_invoice_id_invoices_id_fk": {
+          "name": "customs_declarations_purchase_invoice_id_invoices_id_fk",
+          "tableFrom": "customs_declarations",
+          "columnsFrom": [
+            "purchase_invoice_id"
+          ],
+          "tableTo": "invoices",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "customs_declarations_cost_account_id_accounts_id_fk": {
+          "name": "customs_declarations_cost_account_id_accounts_id_fk",
+          "tableFrom": "customs_declarations",
+          "columnsFrom": [
+            "cost_account_id"
+          ],
+          "tableTo": "accounts",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "customs_declarations_credit_account_id_accounts_id_fk": {
+          "name": "customs_declarations_credit_account_id_accounts_id_fk",
+          "tableFrom": "customs_declarations",
+          "columnsFrom": [
+            "credit_account_id"
+          ],
+          "tableTo": "accounts",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "customs_declarations_journal_entry_id_journal_entries_id_fk": {
+          "name": "customs_declarations_journal_entry_id_journal_entries_id_fk",
+          "tableFrom": "customs_declarations",
+          "columnsFrom": [
+            "journal_entry_id"
+          ],
+          "tableTo": "journal_entries",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "customs_declarations_reversal_entry_id_journal_entries_id_fk": {
+          "name": "customs_declarations_reversal_entry_id_journal_entries_id_fk",
+          "tableFrom": "customs_declarations",
+          "columnsFrom": [
+            "reversal_entry_id"
+          ],
+          "tableTo": "journal_entries",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "customs_declarations_created_by_users_id_fk": {
+          "name": "customs_declarations_created_by_users_id_fk",
+          "tableFrom": "customs_declarations",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "customs_declarations_amounts_ck": {
+          "name": "customs_declarations_amounts_ck",
+          "value": "\"customs_declarations\".\"customs_value\" >= 0 and \"customs_declarations\".\"duty\" >= 0 and \"customs_declarations\".\"excise\" >= 0 and \"customs_declarations\".\"vat_base_18\" >= 0 and \"customs_declarations\".\"vat_18\" >= 0 and \"customs_declarations\".\"vat_base_8\" >= 0 and \"customs_declarations\".\"vat_8\" >= 0"
+        },
+        "customs_declarations_total_ck": {
+          "name": "customs_declarations_total_ck",
+          "value": "\"customs_declarations\".\"total\" = \"customs_declarations\".\"duty\" + \"customs_declarations\".\"excise\" + \"customs_declarations\".\"vat_18\" + \"customs_declarations\".\"vat_8\" and \"customs_declarations\".\"total\" > 0"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.firm_members": {
@@ -674,28 +1622,28 @@
         "firm_members_firm_id_firms_id_fk": {
           "name": "firm_members_firm_id_firms_id_fk",
           "tableFrom": "firm_members",
-          "tableTo": "firms",
           "columnsFrom": [
             "firm_id"
           ],
+          "tableTo": "firms",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "firm_members_user_id_users_id_fk": {
           "name": "firm_members_user_id_users_id_fk",
           "tableFrom": "firm_members",
-          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -739,686 +1687,6 @@
       },
       "indexes": {},
       "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.fiscal_coupon_prints": {
-      "name": "fiscal_coupon_prints",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "business_id": {
-          "name": "business_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "coupon_id": {
-          "name": "coupon_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "print_no": {
-          "name": "print_no",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "printed_by": {
-          "name": "printed_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "at": {
-          "name": "at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "fiscal_coupon_prints_no_uq": {
-          "name": "fiscal_coupon_prints_no_uq",
-          "columns": [
-            {
-              "expression": "coupon_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "print_no",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "fiscal_coupon_prints_business_id_businesses_id_fk": {
-          "name": "fiscal_coupon_prints_business_id_businesses_id_fk",
-          "tableFrom": "fiscal_coupon_prints",
-          "tableTo": "businesses",
-          "columnsFrom": [
-            "business_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "fiscal_coupon_prints_coupon_id_fiscal_coupons_id_fk": {
-          "name": "fiscal_coupon_prints_coupon_id_fiscal_coupons_id_fk",
-          "tableFrom": "fiscal_coupon_prints",
-          "tableTo": "fiscal_coupons",
-          "columnsFrom": [
-            "coupon_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "fiscal_coupon_prints_printed_by_users_id_fk": {
-          "name": "fiscal_coupon_prints_printed_by_users_id_fk",
-          "tableFrom": "fiscal_coupon_prints",
-          "tableTo": "users",
-          "columnsFrom": [
-            "printed_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.fiscal_coupons": {
-      "name": "fiscal_coupons",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "business_id": {
-          "name": "business_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "device_id": {
-          "name": "device_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "invoice_id": {
-          "name": "invoice_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "coupon_no": {
-          "name": "coupon_no",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "type": {
-          "name": "type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reference_coupon_no": {
-          "name": "reference_coupon_no",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "verification_no": {
-          "name": "verification_no",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "env": {
-          "name": "env",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "issued_at": {
-          "name": "issued_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "details": {
-          "name": "details",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "signature": {
-          "name": "signature",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "qr_code": {
-          "name": "qr_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "transaction_no": {
-          "name": "transaction_no",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "next_attempt_at": {
-          "name": "next_attempt_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sent_at": {
-          "name": "sent_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "fiscal_coupons_no_uq": {
-          "name": "fiscal_coupons_no_uq",
-          "columns": [
-            {
-              "expression": "business_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "coupon_no",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "fiscal_coupons_verification_uq": {
-          "name": "fiscal_coupons_verification_uq",
-          "columns": [
-            {
-              "expression": "verification_no",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "fiscal_coupons_invoice_type_uq": {
-          "name": "fiscal_coupons_invoice_type_uq",
-          "columns": [
-            {
-              "expression": "invoice_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "type",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "fiscal_coupons_due_idx": {
-          "name": "fiscal_coupons_due_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "next_attempt_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "fiscal_coupons_business_id_businesses_id_fk": {
-          "name": "fiscal_coupons_business_id_businesses_id_fk",
-          "tableFrom": "fiscal_coupons",
-          "tableTo": "businesses",
-          "columnsFrom": [
-            "business_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "fiscal_coupons_device_id_fiscal_devices_id_fk": {
-          "name": "fiscal_coupons_device_id_fiscal_devices_id_fk",
-          "tableFrom": "fiscal_coupons",
-          "tableTo": "fiscal_devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "fiscal_coupons_invoice_id_invoices_id_fk": {
-          "name": "fiscal_coupons_invoice_id_invoices_id_fk",
-          "tableFrom": "fiscal_coupons",
-          "tableTo": "invoices",
-          "columnsFrom": [
-            "invoice_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "fiscal_coupons_created_by_users_id_fk": {
-          "name": "fiscal_coupons_created_by_users_id_fk",
-          "tableFrom": "fiscal_coupons",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "fiscal_coupons_type_ck": {
-          "name": "fiscal_coupons_type_ck",
-          "value": "\"fiscal_coupons\".\"type\" in ('sale', 'cancel', 'return')"
-        },
-        "fiscal_coupons_status_ck": {
-          "name": "fiscal_coupons_status_ck",
-          "value": "\"fiscal_coupons\".\"status\" in ('pending', 'sent', 'rejected')"
-        },
-        "fiscal_coupons_ref_ck": {
-          "name": "fiscal_coupons_ref_ck",
-          "value": "(\"fiscal_coupons\".\"type\" = 'sale') = (\"fiscal_coupons\".\"reference_coupon_no\" is null)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.fiscal_devices": {
-      "name": "fiscal_devices",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "business_id": {
-          "name": "business_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "env": {
-          "name": "env",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'test'"
-        },
-        "fiscalization_no": {
-          "name": "fiscalization_no",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "branch_id": {
-          "name": "branch_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "pos_id": {
-          "name": "pos_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "application_id": {
-          "name": "application_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "location": {
-          "name": "location",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "item_type": {
-          "name": "item_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'TT'"
-        },
-        "atk_business_name": {
-          "name": "atk_business_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "public_key_pem": {
-          "name": "public_key_pem",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "private_key_enc": {
-          "name": "private_key_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "certificate_pem": {
-          "name": "certificate_pem",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "onboarded_at": {
-          "name": "onboarded_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "fiscal_devices_business_uq": {
-          "name": "fiscal_devices_business_uq",
-          "columns": [
-            {
-              "expression": "business_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "fiscal_devices_business_id_businesses_id_fk": {
-          "name": "fiscal_devices_business_id_businesses_id_fk",
-          "tableFrom": "fiscal_devices",
-          "tableTo": "businesses",
-          "columnsFrom": [
-            "business_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "fiscal_devices_env_ck": {
-          "name": "fiscal_devices_env_ck",
-          "value": "\"fiscal_devices\".\"env\" in ('test', 'prod')"
-        },
-        "fiscal_devices_ids_ck": {
-          "name": "fiscal_devices_ids_ck",
-          "value": "\"fiscal_devices\".\"branch_id\" ~ '^[0-9]{1,18}$' and \"fiscal_devices\".\"pos_id\" ~ '^[0-9]{1,18}$' and \"fiscal_devices\".\"application_id\" ~ '^[0-9]{1,18}$'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.fiscal_events": {
-      "name": "fiscal_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "business_id": {
-          "name": "business_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "device_id": {
-          "name": "device_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "coupon_id": {
-          "name": "coupon_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "detail": {
-          "name": "detail",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "at": {
-          "name": "at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "fiscal_events_business_idx": {
-          "name": "fiscal_events_business_idx",
-          "columns": [
-            {
-              "expression": "business_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "fiscal_events_business_id_businesses_id_fk": {
-          "name": "fiscal_events_business_id_businesses_id_fk",
-          "tableFrom": "fiscal_events",
-          "tableTo": "businesses",
-          "columnsFrom": [
-            "business_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "fiscal_events_device_id_fiscal_devices_id_fk": {
-          "name": "fiscal_events_device_id_fiscal_devices_id_fk",
-          "tableFrom": "fiscal_events",
-          "tableTo": "fiscal_devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "fiscal_events_coupon_id_fiscal_coupons_id_fk": {
-          "name": "fiscal_events_coupon_id_fiscal_coupons_id_fk",
-          "tableFrom": "fiscal_events",
-          "tableTo": "fiscal_coupons",
-          "columnsFrom": [
-            "coupon_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -1499,37 +1767,37 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "fiscal_periods_business_id_businesses_id_fk": {
           "name": "fiscal_periods_business_id_businesses_id_fk",
           "tableFrom": "fiscal_periods",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "fiscal_periods_closed_by_users_id_fk": {
           "name": "fiscal_periods_closed_by_users_id_fk",
           "tableFrom": "fiscal_periods",
-          "tableTo": "users",
           "columnsFrom": [
             "closed_by"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1578,12 +1846,11 @@
           "primaryKey": false,
           "notNull": true
         },
-        "unit": {
-          "name": "unit",
-          "type": "text",
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'copë'"
+          "notNull": true
         },
         "quantity": {
           "name": "quantity",
@@ -1591,14 +1858,20 @@
           "primaryKey": false,
           "notNull": true
         },
+        "unit": {
+          "name": "unit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "unit_price": {
           "name": "unit_price",
           "type": "numeric(18, 4)",
           "primaryKey": false,
           "notNull": true
         },
-        "discount_pct": {
-          "name": "discount_pct",
+        "discount_percent": {
+          "name": "discount_percent",
           "type": "numeric(5, 2)",
           "primaryKey": false,
           "notNull": true,
@@ -1607,24 +1880,6 @@
         "vat_rate": {
           "name": "vat_rate",
           "type": "numeric(5, 2)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "vat_exemption_reason": {
-          "name": "vat_exemption_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "edi_zero_code": {
-          "name": "edi_zero_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "account_id": {
-          "name": "account_id",
-          "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
@@ -1640,8 +1895,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "gross": {
-          "name": "gross",
+        "total": {
+          "name": "total",
           "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true
@@ -1659,83 +1914,242 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "invoice_lines_business_id_businesses_id_fk": {
           "name": "invoice_lines_business_id_businesses_id_fk",
           "tableFrom": "invoice_lines",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "invoice_lines_invoice_id_invoices_id_fk": {
           "name": "invoice_lines_invoice_id_invoices_id_fk",
           "tableFrom": "invoice_lines",
-          "tableTo": "invoices",
           "columnsFrom": [
             "invoice_id"
           ],
+          "tableTo": "invoices",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "invoice_lines_account_id_accounts_id_fk": {
           "name": "invoice_lines_account_id_accounts_id_fk",
           "tableFrom": "invoice_lines",
-          "tableTo": "accounts",
           "columnsFrom": [
             "account_id"
           ],
+          "tableTo": "accounts",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "invoice_lines_vat_rate_ck": {
+          "name": "invoice_lines_vat_rate_ck",
+          "value": "\"invoice_lines\".\"vat_rate\" in (0, 8, 18)"
+        },
         "invoice_lines_qty_ck": {
           "name": "invoice_lines_qty_ck",
           "value": "\"invoice_lines\".\"quantity\" > 0 and \"invoice_lines\".\"unit_price\" >= 0"
         },
         "invoice_lines_discount_ck": {
           "name": "invoice_lines_discount_ck",
-          "value": "\"invoice_lines\".\"discount_pct\" between 0 and 100"
+          "value": "\"invoice_lines\".\"discount_percent\" between 0 and 100"
         },
-        "invoice_lines_edi_zero_ck": {
-          "name": "invoice_lines_edi_zero_ck",
-          "value": "\"invoice_lines\".\"edi_zero_code\" is null or (\"invoice_lines\".\"vat_rate\" = 0 and \"invoice_lines\".\"edi_zero_code\" in ('9', '10a', '10b', '10c', '11'))"
+        "invoice_lines_total_ck": {
+          "name": "invoice_lines_total_ck",
+          "value": "\"invoice_lines\".\"total\" = \"invoice_lines\".\"net\" + \"invoice_lines\".\"vat\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.invoice_payments": {
+      "name": "invoice_payments",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
         },
-        "invoice_lines_rate_ck": {
-          "name": "invoice_lines_rate_ck",
-          "value": "\"invoice_lines\".\"vat_rate\" in (0, 8, 18)"
+        "business_id": {
+          "name": "business_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
         },
-        "invoice_lines_net_ck": {
-          "name": "invoice_lines_net_ck",
-          "value": "\"invoice_lines\".\"net\" = round(\"invoice_lines\".\"quantity\" * \"invoice_lines\".\"unit_price\" * (100 - \"invoice_lines\".\"discount_pct\") / 100, 2)"
+        "invoice_id": {
+          "name": "invoice_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
         },
-        "invoice_lines_vat_ck": {
-          "name": "invoice_lines_vat_ck",
-          "value": "\"invoice_lines\".\"vat\" = round(\"invoice_lines\".\"net\" * \"invoice_lines\".\"vat_rate\" / 100, 2)"
+        "bank_transaction_id": {
+          "name": "bank_transaction_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
-        "invoice_lines_gross_ck": {
-          "name": "invoice_lines_gross_ck",
-          "value": "\"invoice_lines\".\"gross\" = \"invoice_lines\".\"net\" + \"invoice_lines\".\"vat\""
+        "cash_document_id": {
+          "name": "cash_document_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "numeric(18, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "date": {
+          "name": "date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "invoice_payments_invoice_idx": {
+          "name": "invoice_payments_invoice_idx",
+          "columns": [
+            {
+              "expression": "invoice_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "invoice_payments_tx_idx": {
+          "name": "invoice_payments_tx_idx",
+          "columns": [
+            {
+              "expression": "bank_transaction_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "invoice_payments_cash_idx": {
+          "name": "invoice_payments_cash_idx",
+          "columns": [
+            {
+              "expression": "cash_document_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "invoice_payments_business_id_businesses_id_fk": {
+          "name": "invoice_payments_business_id_businesses_id_fk",
+          "tableFrom": "invoice_payments",
+          "columnsFrom": [
+            "business_id"
+          ],
+          "tableTo": "businesses",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "invoice_payments_invoice_id_invoices_id_fk": {
+          "name": "invoice_payments_invoice_id_invoices_id_fk",
+          "tableFrom": "invoice_payments",
+          "columnsFrom": [
+            "invoice_id"
+          ],
+          "tableTo": "invoices",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "invoice_payments_bank_transaction_id_bank_transactions_id_fk": {
+          "name": "invoice_payments_bank_transaction_id_bank_transactions_id_fk",
+          "tableFrom": "invoice_payments",
+          "columnsFrom": [
+            "bank_transaction_id"
+          ],
+          "tableTo": "bank_transactions",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "invoice_payments_cash_document_id_cash_documents_id_fk": {
+          "name": "invoice_payments_cash_document_id_cash_documents_id_fk",
+          "tableFrom": "invoice_payments",
+          "columnsFrom": [
+            "cash_document_id"
+          ],
+          "tableTo": "cash_documents",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "invoice_payments_amount_ck": {
+          "name": "invoice_payments_amount_ck",
+          "value": "\"invoice_payments\".\"amount\" > 0"
+        },
+        "invoice_payments_source_ck": {
+          "name": "invoice_payments_source_ck",
+          "value": "num_nonnulls(\"invoice_payments\".\"bank_transaction_id\", \"invoice_payments\".\"cash_document_id\") = 1"
         }
       },
       "isRLSEnabled": false
@@ -1772,33 +2186,14 @@
           "notNull": true,
           "default": "'draft'"
         },
-        "is_credit_note": {
-          "name": "is_credit_note",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "credit_note_of": {
-          "name": "credit_note_of",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "number": {
           "name": "number",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "seq_year": {
-          "name": "seq_year",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "seq": {
-          "name": "seq",
+        "sequence": {
+          "name": "sequence",
           "type": "integer",
           "primaryKey": false,
           "notNull": false
@@ -1834,8 +2229,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "net_total": {
-          "name": "net_total",
+        "subtotal": {
+          "name": "subtotal",
           "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true,
@@ -1848,8 +2243,8 @@
           "notNull": true,
           "default": "'0'"
         },
-        "gross_total": {
-          "name": "gross_total",
+        "total": {
+          "name": "total",
           "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true,
@@ -1861,62 +2256,11 @@
           "primaryKey": false,
           "notNull": false
         },
-        "cancel_entry_id": {
-          "name": "cancel_entry_id",
+        "reversal_entry_id": {
+          "name": "reversal_entry_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
-        },
-        "cancel_reason": {
-          "name": "cancel_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fiscal_status": {
-          "name": "fiscal_status",
-          "type": "fiscal_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'not_required'"
-        },
-        "fiscal_provider": {
-          "name": "fiscal_provider",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fiscal_reference": {
-          "name": "fiscal_reference",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fiscal_qr_url": {
-          "name": "fiscal_qr_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fiscal_error": {
-          "name": "fiscal_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fiscalized_at": {
-          "name": "fiscalized_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "payment_method": {
-          "name": "payment_method",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'other'"
         },
         "created_by": {
           "name": "created_by",
@@ -1936,6 +2280,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "opening": {
+          "name": "opening",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1945,8 +2296,8 @@
         }
       },
       "indexes": {
-        "invoices_business_date_idx": {
-          "name": "invoices_business_date_idx",
+        "invoices_list_idx": {
+          "name": "invoices_list_idx",
           "columns": [
             {
               "expression": "business_id",
@@ -1968,12 +2319,12 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
-        "invoices_sale_seq_uq": {
-          "name": "invoices_sale_seq_uq",
+        "invoices_sales_number_uq": {
+          "name": "invoices_sales_number_uq",
           "columns": [
             {
               "expression": "business_id",
@@ -1982,44 +2333,17 @@
               "nulls": "last"
             },
             {
-              "expression": "is_credit_note",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "seq_year",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "seq",
+              "expression": "number",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "where": "\"invoices\".\"kind\" = 'sale'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
-        },
-        "invoices_credit_note_of_idx": {
-          "name": "invoices_credit_note_of_idx",
-          "columns": [
-            {
-              "expression": "credit_note_of",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
+          "where": "\"invoices\".\"kind\" = 'sales' and not (\"invoices\".\"opening\" and \"invoices\".\"status\" = 'cancelled')",
+          "concurrently": false
         },
         "invoices_purchase_number_uq": {
           "name": "invoices_purchase_number_uq",
@@ -2044,98 +2368,90 @@
             }
           ],
           "isUnique": true,
-          "where": "\"invoices\".\"kind\" = 'purchase' and \"invoices\".\"status\" <> 'cancelled'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"invoices\".\"kind\" = 'purchase' and \"invoices\".\"status\" <> 'cancelled'",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "invoices_business_id_businesses_id_fk": {
           "name": "invoices_business_id_businesses_id_fk",
           "tableFrom": "invoices",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "invoices_partner_id_partners_id_fk": {
           "name": "invoices_partner_id_partners_id_fk",
           "tableFrom": "invoices",
-          "tableTo": "partners",
           "columnsFrom": [
             "partner_id"
           ],
+          "tableTo": "partners",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "invoices_journal_entry_id_journal_entries_id_fk": {
           "name": "invoices_journal_entry_id_journal_entries_id_fk",
           "tableFrom": "invoices",
-          "tableTo": "journal_entries",
           "columnsFrom": [
             "journal_entry_id"
           ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "invoices_cancel_entry_id_journal_entries_id_fk": {
-          "name": "invoices_cancel_entry_id_journal_entries_id_fk",
-          "tableFrom": "invoices",
           "tableTo": "journal_entries",
-          "columnsFrom": [
-            "cancel_entry_id"
-          ],
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "invoices_reversal_entry_id_journal_entries_id_fk": {
+          "name": "invoices_reversal_entry_id_journal_entries_id_fk",
+          "tableFrom": "invoices",
+          "columnsFrom": [
+            "reversal_entry_id"
+          ],
+          "tableTo": "journal_entries",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
         },
         "invoices_created_by_users_id_fk": {
           "name": "invoices_created_by_users_id_fk",
           "tableFrom": "invoices",
-          "tableTo": "users",
           "columnsFrom": [
             "created_by"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "invoices_credit_note_ck": {
-          "name": "invoices_credit_note_ck",
-          "value": "\"invoices\".\"is_credit_note\" = (\"invoices\".\"credit_note_of\" is not null)"
+        "invoices_totals_ck": {
+          "name": "invoices_totals_ck",
+          "value": "\"invoices\".\"total\" = \"invoices\".\"subtotal\" + \"invoices\".\"vat_total\""
         },
         "invoices_due_ck": {
           "name": "invoices_due_ck",
           "value": "\"invoices\".\"due_date\" is null or \"invoices\".\"due_date\" >= \"invoices\".\"issue_date\""
-        },
-        "invoices_totals_ck": {
-          "name": "invoices_totals_ck",
-          "value": "\"invoices\".\"gross_total\" = \"invoices\".\"net_total\" + \"invoices\".\"vat_total\""
-        },
-        "invoices_payment_method_ck": {
-          "name": "invoices_payment_method_ck",
-          "value": "\"invoices\".\"payment_method\" in ('cash', 'card', 'voucher', 'cheque', 'other')"
         }
       },
       "isRLSEnabled": false
@@ -2234,9 +2550,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "journal_entries_date_idx": {
           "name": "journal_entries_date_idx",
@@ -2255,37 +2571,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "journal_entries_business_id_businesses_id_fk": {
           "name": "journal_entries_business_id_businesses_id_fk",
           "tableFrom": "journal_entries",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "journal_entries_created_by_users_id_fk": {
           "name": "journal_entries_created_by_users_id_fk",
           "tableFrom": "journal_entries",
-          "tableTo": "users",
           "columnsFrom": [
             "created_by"
           ],
+          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2362,9 +2678,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "journal_lines_account_idx": {
           "name": "journal_lines_account_idx",
@@ -2383,50 +2699,50 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "journal_lines_business_id_businesses_id_fk": {
           "name": "journal_lines_business_id_businesses_id_fk",
           "tableFrom": "journal_lines",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "journal_lines_entry_id_journal_entries_id_fk": {
           "name": "journal_lines_entry_id_journal_entries_id_fk",
           "tableFrom": "journal_lines",
-          "tableTo": "journal_entries",
           "columnsFrom": [
             "entry_id"
           ],
+          "tableTo": "journal_entries",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "journal_lines_account_id_accounts_id_fk": {
           "name": "journal_lines_account_id_accounts_id_fk",
           "tableFrom": "journal_lines",
-          "tableTo": "accounts",
           "columnsFrom": [
             "account_id"
           ],
+          "tableTo": "accounts",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2438,6 +2754,142 @@
           "value": "\"journal_lines\".\"debit\" >= 0 and \"journal_lines\".\"credit\" >= 0 and (\"journal_lines\".\"debit\" = 0) <> (\"journal_lines\".\"credit\" = 0)"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.opening_balances": {
+      "name": "opening_balances",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "business_id": {
+          "name": "business_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "date": {
+          "name": "date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "opening_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'draft'"
+        },
+        "lines": {
+          "name": "lines",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "invoices": {
+          "name": "invoices",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "journal_entry_id": {
+          "name": "journal_entry_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "opening_balances_business_uq": {
+          "name": "opening_balances_business_uq",
+          "columns": [
+            {
+              "expression": "business_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "opening_balances_business_id_businesses_id_fk": {
+          "name": "opening_balances_business_id_businesses_id_fk",
+          "tableFrom": "opening_balances",
+          "columnsFrom": [
+            "business_id"
+          ],
+          "tableTo": "businesses",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "opening_balances_journal_entry_id_journal_entries_id_fk": {
+          "name": "opening_balances_journal_entry_id_journal_entries_id_fk",
+          "tableFrom": "opening_balances",
+          "columnsFrom": [
+            "journal_entry_id"
+          ],
+          "tableTo": "journal_entries",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "opening_balances_updated_by_users_id_fk": {
+          "name": "opening_balances_updated_by_users_id_fk",
+          "tableFrom": "opening_balances",
+          "columnsFrom": [
+            "updated_by"
+          ],
+          "tableTo": "users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.partners": {
@@ -2456,14 +2908,6 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "partner_kind",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'both'"
         },
         "name": {
           "name": "name",
@@ -2489,8 +2933,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "municipality": {
-          "name": "municipality",
+        "city": {
+          "name": "city",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -2507,12 +2951,19 @@
           "primaryKey": false,
           "notNull": false
         },
-        "is_active": {
-          "name": "is_active",
+        "is_customer": {
+          "name": "is_customer",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
           "default": true
+        },
+        "is_supplier": {
+          "name": "is_supplier",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",
@@ -2540,398 +2991,30 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
-        },
-        "partners_business_nui_uq": {
-          "name": "partners_business_nui_uq",
-          "columns": [
-            {
-              "expression": "business_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "nui",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"partners\".\"nui\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "partners_business_id_businesses_id_fk": {
           "name": "partners_business_id_businesses_id_fk",
           "tableFrom": "partners",
-          "tableTo": "businesses",
           "columnsFrom": [
             "business_id"
           ],
+          "tableTo": "businesses",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.payment_allocations": {
-      "name": "payment_allocations",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "business_id": {
-          "name": "business_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payment_id": {
-          "name": "payment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "invoice_id": {
-          "name": "invoice_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount": {
-          "name": "amount",
-          "type": "numeric(18, 2)",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "payment_allocations_invoice_idx": {
-          "name": "payment_allocations_invoice_idx",
-          "columns": [
-            {
-              "expression": "invoice_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "payment_allocations_payment_idx": {
-          "name": "payment_allocations_payment_idx",
-          "columns": [
-            {
-              "expression": "payment_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "payment_allocations_business_id_businesses_id_fk": {
-          "name": "payment_allocations_business_id_businesses_id_fk",
-          "tableFrom": "payment_allocations",
-          "tableTo": "businesses",
-          "columnsFrom": [
-            "business_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "payment_allocations_payment_id_payments_id_fk": {
-          "name": "payment_allocations_payment_id_payments_id_fk",
-          "tableFrom": "payment_allocations",
-          "tableTo": "payments",
-          "columnsFrom": [
-            "payment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "payment_allocations_invoice_id_invoices_id_fk": {
-          "name": "payment_allocations_invoice_id_invoices_id_fk",
-          "tableFrom": "payment_allocations",
-          "tableTo": "invoices",
-          "columnsFrom": [
-            "invoice_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "payment_allocations_amount_ck": {
-          "name": "payment_allocations_amount_ck",
-          "value": "\"payment_allocations\".\"amount\" > 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.payments": {
-      "name": "payments",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "business_id": {
-          "name": "business_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "payment_kind",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "payment_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'posted'"
-        },
-        "partner_id": {
-          "name": "partner_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "date": {
-          "name": "date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount": {
-          "name": "amount",
-          "type": "numeric(18, 2)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "money_account_id": {
-          "name": "money_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reference": {
-          "name": "reference",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "notes": {
-          "name": "notes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "journal_entry_id": {
-          "name": "journal_entry_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cancel_entry_id": {
-          "name": "cancel_entry_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cancel_reason": {
-          "name": "cancel_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "cancelled_at": {
-          "name": "cancelled_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "payments_business_date_idx": {
-          "name": "payments_business_date_idx",
-          "columns": [
-            {
-              "expression": "business_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "date",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "payments_business_id_businesses_id_fk": {
-          "name": "payments_business_id_businesses_id_fk",
-          "tableFrom": "payments",
-          "tableTo": "businesses",
-          "columnsFrom": [
-            "business_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "payments_partner_id_partners_id_fk": {
-          "name": "payments_partner_id_partners_id_fk",
-          "tableFrom": "payments",
-          "tableTo": "partners",
-          "columnsFrom": [
-            "partner_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "payments_money_account_id_accounts_id_fk": {
-          "name": "payments_money_account_id_accounts_id_fk",
-          "tableFrom": "payments",
-          "tableTo": "accounts",
-          "columnsFrom": [
-            "money_account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "payments_journal_entry_id_journal_entries_id_fk": {
-          "name": "payments_journal_entry_id_journal_entries_id_fk",
-          "tableFrom": "payments",
-          "tableTo": "journal_entries",
-          "columnsFrom": [
-            "journal_entry_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "payments_cancel_entry_id_journal_entries_id_fk": {
-          "name": "payments_cancel_entry_id_journal_entries_id_fk",
-          "tableFrom": "payments",
-          "tableTo": "journal_entries",
-          "columnsFrom": [
-            "cancel_entry_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "payments_created_by_users_id_fk": {
-          "name": "payments_created_by_users_id_fk",
-          "tableFrom": "payments",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "payments_amount_ck": {
-          "name": "payments_amount_ck",
-          "value": "\"payments\".\"amount\" > 0"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.roles": {
@@ -3008,117 +3091,19 @@
           "columns": [
             {
               "expression": "lower(\"email\")",
-              "asc": true,
               "isExpression": true,
+              "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.year_closings": {
-      "name": "year_closings",
-      "schema": "",
-      "columns": {
-        "business_id": {
-          "name": "business_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "year": {
-          "name": "year",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "entry_id": {
-          "name": "entry_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "net_result": {
-          "name": "net_result",
-          "type": "numeric(18, 2)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "closed_by": {
-          "name": "closed_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "closed_at": {
-          "name": "closed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "year_closings_business_id_businesses_id_fk": {
-          "name": "year_closings_business_id_businesses_id_fk",
-          "tableFrom": "year_closings",
-          "tableTo": "businesses",
-          "columnsFrom": [
-            "business_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "year_closings_entry_id_journal_entries_id_fk": {
-          "name": "year_closings_entry_id_journal_entries_id_fk",
-          "tableFrom": "year_closings",
-          "tableTo": "journal_entries",
-          "columnsFrom": [
-            "entry_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "year_closings_closed_by_users_id_fk": {
-          "name": "year_closings_closed_by_users_id_fk",
-          "tableFrom": "year_closings",
-          "tableTo": "users",
-          "columnsFrom": [
-            "closed_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "year_closings_business_id_year_pk": {
-          "name": "year_closings_business_id_year_pk",
-          "columns": [
-            "business_id",
-            "year"
-          ]
-        }
-      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -3135,6 +3120,39 @@
         "equity",
         "revenue",
         "expense"
+      ]
+    },
+    "public.bank_tx_status": {
+      "name": "bank_tx_status",
+      "schema": "public",
+      "values": [
+        "unmatched",
+        "matched",
+        "ignored"
+      ]
+    },
+    "public.cash_doc_kind": {
+      "name": "cash_doc_kind",
+      "schema": "public",
+      "values": [
+        "receipt",
+        "payment"
+      ]
+    },
+    "public.cash_doc_status": {
+      "name": "cash_doc_status",
+      "schema": "public",
+      "values": [
+        "posted",
+        "cancelled"
+      ]
+    },
+    "public.customs_status": {
+      "name": "customs_status",
+      "schema": "public",
+      "values": [
+        "posted",
+        "cancelled"
       ]
     },
     "public.entry_status": {
@@ -3154,21 +3172,11 @@
         "member"
       ]
     },
-    "public.fiscal_status": {
-      "name": "fiscal_status",
-      "schema": "public",
-      "values": [
-        "not_required",
-        "pending",
-        "fiscalized",
-        "failed"
-      ]
-    },
     "public.invoice_kind": {
       "name": "invoice_kind",
       "schema": "public",
       "values": [
-        "sale",
+        "sales",
         "purchase"
       ]
     },
@@ -3181,29 +3189,12 @@
         "cancelled"
       ]
     },
-    "public.partner_kind": {
-      "name": "partner_kind",
+    "public.opening_status": {
+      "name": "opening_status",
       "schema": "public",
       "values": [
-        "customer",
-        "supplier",
-        "both"
-      ]
-    },
-    "public.payment_kind": {
-      "name": "payment_kind",
-      "schema": "public",
-      "values": [
-        "receipt",
-        "disbursement"
-      ]
-    },
-    "public.payment_status": {
-      "name": "payment_status",
-      "schema": "public",
-      "values": [
-        "posted",
-        "cancelled"
+        "draft",
+        "posted"
       ]
     },
     "public.period_status": {
@@ -3216,10 +3207,10 @@
     }
   },
   "schemas": {},
+  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
-  "views": {},
   "_meta": {
     "columns": {},
     "schemas": {},

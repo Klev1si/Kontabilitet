@@ -266,7 +266,7 @@ function formulaFor(kind: EdiKind, key: string, r: number, col: (k: string) => s
  * titujt në rreshtat 1–3 mbeten siç janë, të dhënat nisin te rreshti 4 dhe kolonat e llogaritura kanë
  * formulat e shabllonit. Kur nuk ka asnjë faturë, del një rresht me kodin 0 ("libër pa transaksione").
  */
-export async function ediXlsx(kind: EdiKind, to: string, rows: EdiRow[]): Promise<Buffer> {
+export async function ediXlsx(kind: EdiKind, to: string, rows: Pick<EdiRow, 'no' | 'date' | 'number' | 'partnerName' | 'partnerId' | 'partnerVatNumber' | 'values'>[]): Promise<Buffer> {
   const cols = columnsFor(kind);
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.readFile(templateFile(kind));
@@ -299,7 +299,7 @@ export async function ediXlsx(kind: EdiKind, to: string, rows: EdiRow[]): Promis
     row.getCell(6).numFmt = '@';
     cols.forEach((c, j) => {
       const cell = row.getCell(FIRST_AMOUNT_COL + j);
-      const v = Number(r.values[c.key]);
+      const v = Number(r.values[c.key] ?? 0);
       const f = formulaFor(kind, c.key, n, colOf);
       cell.value = f ? { formula: f, result: v } : v === 0 ? null : v;
       cell.numFmt = '0.00';

@@ -1,15 +1,11 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
 import { ZodPipe } from '../common/zod.pipe';
-import {
-  CancelSchema, InvoiceListQuery, InvoiceSchema, InvoicesService, PartnerSchema, UpdateInvoiceSchema,
-  type InvoiceInput, type PartnerInput, type UpdateInvoiceInput,
-} from './invoices.service';
+import { InvoiceSchema, InvoicesService, ListInvoicesSchema, PartnerSchema, type InvoiceInput, type PartnerInput } from './invoices.service';
 
-const PartnerQuery = z.object({ kind: z.enum(['customer', 'supplier']).optional() });
-const DateRange = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() });
-const PartnerPatch = PartnerSchema.partial();
+const PartnerQuery = z.object({ role: z.enum(['customer', 'supplier']).optional(), q: z.string().trim().max(100).optional() });
+const CancelSchema = z.object({ date: z.iso.date().optional() });
 
 @Controller('businesses/:businessId')
 @UseGuards(BusinessGuard)
@@ -19,7 +15,7 @@ export class InvoicesController {
   @Get('partners')
   @RequirePermission('invoices.read')
   partners(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(PartnerQuery)) q: z.infer<typeof PartnerQuery>) {
-    return this.invoices.listPartners(ctx, q.kind);
+    return this.invoices.listPartners(ctx, q.role, q.q);
   }
 
   @Post('partners')
@@ -28,15 +24,21 @@ export class InvoicesController {
     return this.invoices.createPartner(ctx, body);
   }
 
-  @Patch('partners/:id')
+  @Put('partners/:id')
   @RequirePermission('partners.manage')
-  updatePartner(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(PartnerPatch)) body: Partial<PartnerInput>) {
+  updatePartner(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(PartnerSchema)) body: PartnerInput) {
     return this.invoices.updatePartner(ctx, id, body);
+  }
+
+  @Get('payments')
+  @RequirePermission('invoices.read')
+  payments(@Ctx() ctx: BusinessContext, @Query('page', new ZodPipe(z.coerce.number().int().min(1).max(100000).default(1))) page: number) {
+    return this.invoices.payments(ctx, page);
   }
 
   @Get('invoices')
   @RequirePermission('invoices.read')
-  list(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(InvoiceListQuery)) q: z.infer<typeof InvoiceListQuery>) {
+  list(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(ListInvoicesSchema)) q: z.infer<typeof ListInvoicesSchema>) {
     return this.invoices.list(ctx, q);
   }
 
@@ -49,14 +51,12 @@ export class InvoicesController {
   @Post('invoices')
   @RequirePermission('invoices.create')
   create(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(InvoiceSchema)) body: InvoiceInput) {
-    if (body.issue && !ctx.permissions.includes('invoices.issue')) body.issue = false;
     return this.invoices.create(ctx, body);
   }
 
   @Put('invoices/:id')
   @RequirePermission('invoices.create')
-  update(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(UpdateInvoiceSchema)) body: UpdateInvoiceInput) {
-    if (body.issue && !ctx.permissions.includes('invoices.issue')) body.issue = false;
+  update(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(InvoiceSchema)) body: InvoiceInput) {
     return this.invoices.update(ctx, id, body);
   }
 
@@ -64,7 +64,7 @@ export class InvoicesController {
   @HttpCode(204)
   @RequirePermission('invoices.create')
   remove(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
-    return this.invoices.deleteDraft(ctx, id);
+    return this.invoices.remove(ctx, id);
   }
 
   @Post('invoices/:id/issue')
@@ -76,21 +76,8 @@ export class InvoicesController {
 
   @Post('invoices/:id/cancel')
   @HttpCode(200)
-  @RequirePermission('invoices.cancel')
-  cancel(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(CancelSchema)) body: z.infer<typeof CancelSchema>) {
-    return this.invoices.cancel(ctx, id, body);
-  }
-
-  @Post('invoices/:id/fiscalize')
-  @HttpCode(200)
   @RequirePermission('invoices.issue')
-  fiscalize(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
-    return this.invoices.fiscalize(ctx, id);
-  }
-
-  @Get('reports/vat')
-  @RequirePermission('reports.read')
-  vat(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(DateRange)) q: z.infer<typeof DateRange>) {
-    return this.invoices.vatReport(ctx, q.from, q.to);
+  cancel(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(CancelSchema)) body: z.infer<typeof CancelSchema>) {
+    return this.invoices.cancel(ctx, id, body.date);
   }
 }

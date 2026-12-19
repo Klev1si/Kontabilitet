@@ -1,169 +1,185 @@
 import 'reflect-metadata';
 import type { INestApplication } from '@nestjs/common';
-import ExcelJS from 'exceljs';
+import { Client } from 'pg';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 let app: INestApplication;
 
-async function registerAgent(firmName: string, email: string) {
-  const agent = request.agent(app.getHttpServer());
-  const r = await agent.post('/auth/register').send({ firmName, fullName: 'Test User', email, password: 'fjalekalim-i-gjate' });
-  expect(r.status).toBe(201);
-  return { agent, userId: r.body.userId as string, firmId: r.body.firmId as string };
-}
-
-const binary = (res: request.Response, cb: (err: Error | null, body: Buffer) => void) => {
-  const chunks: Buffer[] = [];
-  res.on('data', (c: Buffer) => chunks.push(c));
-  res.on('end', () => cb(null, Buffer.concat(chunks)));
-};
-
-describe('Pagat', () => {
+describe('Pagat: punonjësit, listëpagesa, regjistrimi, deklarata', () => {
   let http: ReturnType<typeof request.agent>;
-  let biz: string;
+  let b: string;
   let acc: Record<string, string>;
-  let ana: string;
-  let besa: string;
-  let runId: string;
-  const base = () => `/businesses/${biz}/payroll`;
-  const tb = async () => {
-    const r = await http.get(`/businesses/${biz}/reports/trial-balance`);
-    return Object.fromEntries(r.body.lines.map((l: { code: string; debit: string; credit: string }) => [l.code, { d: l.debit, c: l.credit }]));
+  const e: Record<string, string> = {};
+  let run: string;
+
+  const tb = async (to = '2026-12-31') => {
+    const r = await http.get(`/businesses/${b}/reports/trial-balance?to=${to}`);
+    return Object.fromEntries(r.body.lines.map((l: { code: string; debit: string; credit: string }) => [l.code, [l.debit, l.credit]]));
   };
+  const employee = (body: object) => http.post(`/businesses/${b}/payroll/employees`).send({ startDate: '2025-01-01', ...body });
 
   beforeAll(async () => {
     const { createApp } = await import('../src/app.factory');
     app = await createApp();
     await app.init();
-    const owner = await registerAgent('Zyra Pagat', 'pagat@test.ks');
-    http = owner.agent;
-    const b = await http.post('/businesses').send({ firmId: owner.firmId, name: 'Punëtoria', categoryKey: 'construction', nui: '811000999' });
-    biz = b.body.id;
-    const accounts = await http.get(`/businesses/${biz}/accounts`);
-    acc = Object.fromEntries(accounts.body.map((a: { code: string; id: string }) => [a.code, a.id]));
+    http = request.agent(app.getHttpServer());
+    const reg = await http.post('/auth/register').send({ firmName: 'Zyra Paga', fullName: 'Arta Krasniqi', email: 'paga@test.ks', password: 'fjalekalim-i-gjate' });
+    b = (await http.post('/businesses').send({ firmId: reg.body.firmId, name: 'Ndërtimi Sh.p.k.', nui: '811000111', categoryKey: 'construction', vatRegistered: true })).body.id;
+    acc = Object.fromEntries((await http.get(`/businesses/${b}/accounts`)).body.map((a: { code: string; id: string }) => [a.code, a.id]));
   });
 
   afterAll(async () => {
     await app?.close();
   });
 
-  it('regjistron punonjësit dhe kontrollon numrin personal dhe normat e pensionit', async () => {
-    const a = await http.post(`${base()}/employees`).send({
-      firstName: 'Ana', lastName: 'Krasniqi', personalNo: '1234567890', startDate: '2025-03-01', grossSalary: '1000', iban: 'XK051212012345678906',
+  it('punonjësit: numri personal 10 shifra dhe unik, IBAN, data e largimit', async () => {
+    const a = await employee({ firstName: 'Besim', lastName: 'Gashi', personalNo: '1234567890', position: 'Inxhinier', grossSalary: '1000', iban: 'XK05 1212 0123 4567 8906' });
+    expect(a.status).toBe(201);
+    expect(a.body).toMatchObject({ iban: 'XK051212012345678906', primaryEmployer: true, grossSalary: '1000.00' });
+    e.besim = a.body.id;
+    e.drita = (await employee({ firstName: 'Drita', lastName: 'Hoxha', personalNo: '1234567891', grossSalary: '420' })).body.id;
+    e.ilir = (await employee({ firstName: 'Ilir', lastName: 'Berisha', personalNo: '1234567892', grossSalary: '300', primaryEmployer: false })).body.id;
+    e.vjeter = (await employee({ firstName: 'Agim', lastName: 'Krasniqi', personalNo: '1234567893', grossSalary: '500', endDate: '2026-10-15' })).body.id;
+    expect((await employee({ firstName: 'X', lastName: 'Y', personalNo: '1234567890', grossSalary: '1' })).body.message).toContain('ekziston');
+    expect((await employee({ firstName: 'X', lastName: 'Y', personalNo: '12345', grossSalary: '1' })).status).toBe(400);
+    expect((await employee({ firstName: 'X', lastName: 'Y', personalNo: '1234567899', grossSalary: '1', iban: 'jo-iban' })).status).toBe(400);
+    expect((await http.get(`/businesses/${b}/payroll/employees`)).body.map((x: { lastName: string }) => x.lastName)).toEqual(['Berisha', 'Gashi', 'Hoxha', 'Krasniqi']);
+  });
+
+  it('parapamja: pensioni 5+5%, tatimi 0/8/10% te primari, 10% te sekondari, afati 15 i muajit pasues', async () => {
+    const r = await http.post(`/businesses/${b}/payroll/preview`).send({
+      year: 2026, month: 11, lines: [{ employeeId: e.besim, gross: '1000' }, { employeeId: e.drita, gross: '420' }, { employeeId: e.ilir, gross: '300' }],
     });
-    expect(a.status, JSON.stringify(a.body)).toBe(201);
-    expect(a.body).toMatchObject({ employmentType: 'primary', employeePensionRate: '5.00', employerPensionRate: '5.00', isActive: true });
-    ana = a.body.id;
-    const b = await http.post(`${base()}/employees`).send({
-      firstName: 'Besa', lastName: 'Gashi', personalNo: '1234567891', startDate: '2026-11-15', grossSalary: '600', employmentType: 'secondary',
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ payDate: '2026-11-30', entryDate: '2026-11-30', rulesFrom: '2024-08-23', due: '2026-12-15' });
+    expect(r.body.lines.map((l: Record<string, string>) => [l.employeeName, l.pensionEmployee, l.taxable, l.tax, l.net])).toEqual([
+      ['Besim Gashi', '50.00', '950.00', '66.00', '884.00'],
+      // 420 − 21 = 399: (399 − 250) × 8% = 11.92
+      ['Drita Hoxha', '21.00', '399.00', '11.92', '387.08'],
+      // sekondar: 285 × 10% = 28.50
+      ['Ilir Berisha', '15.00', '285.00', '28.50', '256.50'],
+    ]);
+    expect(r.body.totals).toMatchObject({ gross: '1720.00', pensionEmployee: '86.00', pensionEmployer: '86.00', tax: '106.42', net: '1527.58' });
+    expect(r.body.payable).toEqual({ tax: '106.42', pension: '172.00', net: '1527.58' });
+    expect(r.body.employerCost).toBe('1806.00');
+  });
+
+  it('refuzon: punonjës që ka ikur para muajit, i dyfishtë, paga zero', async () => {
+    const post = (lines: object[]) => http.post(`/businesses/${b}/payroll/preview`).send({ year: 2026, month: 11, lines });
+    expect((await post([{ employeeId: e.vjeter, gross: '500' }])).body.message).toContain('Agim Krasniqi nuk ka qenë në punë në 11/2026');
+    expect((await post([{ employeeId: e.besim, gross: '1' }, { employeeId: e.besim, gross: '2' }])).body.message).toContain('dy herë');
+    expect((await post([{ employeeId: e.besim, gross: '0' }])).body.message).toContain('pozitive');
+    // tetori: Agim ishte ende në punë
+    expect((await post([])).status).toBe(400);
+    expect((await http.post(`/businesses/${b}/payroll/preview`).send({ year: 2026, month: 10, lines: [{ employeeId: e.vjeter, gross: '250' }] })).status).toBe(200);
+  });
+
+  it('listëpagesa postohet: 5200/5210 në debi, 2300/2310/2320 në kredi; një për muaj', async () => {
+    const r = await http.post(`/businesses/${b}/payroll/runs`).send({
+      year: 2026, month: 11, payDate: '2026-12-05',
+      lines: [{ employeeId: e.besim, gross: '1000' }, { employeeId: e.drita, gross: '420' }, { employeeId: e.ilir, gross: '300' }],
     });
-    besa = b.body.id;
-    // larguar para dhjetorit: nuk hyn në listë
-    await http.post(`${base()}/employees`).send({ firstName: 'Dren', lastName: 'Hoxha', personalNo: '1234567892', startDate: '2025-01-01', endDate: '2026-10-31', grossSalary: '800' });
-    expect((await http.post(`${base()}/employees`).send({ firstName: 'X', lastName: 'Y', personalNo: '12345', startDate: '2026-01-01', grossSalary: '500' })).status).toBe(400);
-    expect((await http.post(`${base()}/employees`).send({ firstName: 'X', lastName: 'Y', personalNo: '1234567893', startDate: '2026-01-01', grossSalary: '500', employeePensionRate: '4' })).status).toBe(400);
-    const dup = await http.post(`${base()}/employees`).send({ firstName: 'X', lastName: 'Y', personalNo: '1234567890', startDate: '2026-01-01', grossSalary: '500' });
-    expect(dup.status).toBe(409);
-  });
-
-  it('llogaritësi bruto ↔ neto', async () => {
-    const g = await http.get(`${base()}/calculate?year=2026&month=12&gross=1000`);
-    expect(g.body).toMatchObject({ tax: '66.00', net: '884.00', employerCost: '1050.00' });
-    const n = await http.get(`${base()}/calculate?year=2026&month=12&net=884`);
-    expect(n.body.gross).toBe('1000.00');
-  });
-
-  it('krijon listën e dhjetorit me punonjësit që punojnë në atë muaj', async () => {
-    const r = await http.post(`${base()}/runs`).send({ year: 2026, month: 12 });
-    expect(r.status, JSON.stringify(r.body)).toBe(201);
-    runId = r.body.id;
-    expect(r.body).toMatchObject({ status: 'draft', postingDate: '2026-12-31', gross: '1600.00', employeePension: '80.00', employerPension: '80.00', tax: '123.00', net: '1397.00' });
-    expect(r.body.lines.map((l: { fullName: string }) => l.fullName)).toEqual(['Ana Krasniqi', 'Besa Gashi']);
-    expect((await http.post(`${base()}/runs`).send({ year: 2026, month: 12 })).status).toBe(400);
-  });
-
-  it('ndryshon pagën bruto në draft dhe rillogarit', async () => {
-    const r = await http.patch(`${base()}/runs/${runId}`).send({ lines: [{ employeeId: ana, gross: '1200' }, { employeeId: besa, gross: '300' }] });
-    expect(r.status, JSON.stringify(r.body)).toBe(200);
-    // Ana: 1200 → pension 60, tatueshme 1140, tatim 16 + 69 = 85, neto 1055. Besa: 300 → 15, 285, 28.50, 256.50
-    expect(r.body).toMatchObject({ gross: '1500.00', employeePension: '75.00', tax: '113.50', net: '1311.50', dueToAtk: '263.50' });
-  });
-
-  it('postimi krijon regjistrimin e pagave', async () => {
-    const r = await http.post(`${base()}/runs/${runId}/post`);
-    expect(r.status, JSON.stringify(r.body)).toBe(200);
-    expect(r.body.status).toBe('posted');
+    expect(r.status).toBe(201);
+    run = r.body.id;
+    const book = await http.get(`/businesses/${b}/payroll/book?year=2026`).expect(200);
+    expect(book.body.total).toMatchObject({ gross: '1720.00', employeePension: '86.00', net: '1527.58' });
+    await http.get(`/businesses/${b}/payroll/book.xlsx?year=2026`).expect(200).expect('Content-Type', /spreadsheetml/);
+    expect(r.body).toMatchObject({ status: 'posted', employeeCount: 3, gross: '1720.00', tax: '106.42', net: '1527.58', payDate: '2026-12-05' });
+    expect(r.body.lines[0]).toMatchObject({ employeeName: 'Besim Gashi', position: 'Inxhinier', iban: 'XK051212012345678906' });
     const t = await tb();
-    expect(t['5200']).toEqual({ d: '1500.00', c: '0.00' });
-    expect(t['5210']).toEqual({ d: '75.00', c: '0.00' });
-    expect(t['2300']).toEqual({ d: '0.00', c: '1311.50' });
-    expect(t['2310']).toEqual({ d: '0.00', c: '113.50' });
-    expect(t['2320']).toEqual({ d: '0.00', c: '150.00' });
-    expect((await http.patch(`${base()}/runs/${runId}`).send({ notes: 'x' })).status).toBe(400);
-    expect((await http.delete(`${base()}/runs/${runId}`)).status).toBe(400);
-    const entry = await http.get(`/businesses/${biz}/journal-entries/${r.body.journalEntryId}`);
-    if (entry.status === 200) expect(entry.body.source).toBe('payroll');
+    expect(t['5200']).toEqual(['1720.00', '0.00']);
+    expect(t['5210']).toEqual(['86.00', '0.00']);
+    expect(t['2300']).toEqual(['0.00', '1527.58']);
+    expect(t['2310']).toEqual(['0.00', '106.42']);
+    expect(t['2320']).toEqual(['0.00', '172.00']);
+    const again = await http.post(`/businesses/${b}/payroll/runs`).send({ year: 2026, month: 11, lines: [{ employeeId: e.besim, gross: '1000' }] });
+    expect(again.body.message).toContain('janë llogaritur tashmë');
+    const entries = (await http.get(`/businesses/${b}/journal`)).body as { id: string; source: string; date: string }[];
+    const pe = entries.find((x) => x.source === 'payroll')!;
+    expect(pe.date).toBe('2026-11-30');
+    expect((await http.post(`/businesses/${b}/journal/${pe.id}/reverse`).send({})).body.message).toContain('Pagat');
   });
 
-  it('pagesat e neto-s dhe të ATK-së mbyllin detyrimet', async () => {
-    const n = await http.post(`${base()}/runs/${runId}/pay`).send({ what: 'net', date: '2027-01-05', moneyAccountId: acc['1110'] });
-    expect(n.status, JSON.stringify(n.body)).toBe(200);
-    expect((await http.post(`${base()}/runs/${runId}/pay`).send({ what: 'net', date: '2027-01-05', moneyAccountId: acc['1110'] })).status).toBe(400);
-    expect((await http.post(`${base()}/runs/${runId}/pay`).send({ what: 'taxes', date: '2027-01-15', moneyAccountId: acc['5200'] })).status).toBe(400);
-    const t1 = await http.post(`${base()}/runs/${runId}/pay`).send({ what: 'taxes', date: '2027-01-15', moneyAccountId: acc['1110'] });
-    expect(t1.status).toBe(200);
-    const t = await tb();
-    for (const c of ['2300', '2310', '2320']) expect(t[c].d).toBe(t[c].c);
-    expect(t['1110']).toEqual({ d: '0.00', c: '1575.00' });
-    const list = await http.get(`${base()}/runs?year=2026`);
-    expect(list.body[0]).toMatchObject({ netPaid: true, taxesPaid: true, employeeCount: 2 });
+  it('pagesa e neto-s nga arka mbyll 2300; punonjësi me paga nuk fshihet', async () => {
+    const arka = (await http.post(`/businesses/${b}/cash/registers`).send({ name: 'Arka' })).body.id;
+    await http.post(`/businesses/${b}/cash/documents`).send({ cashRegisterId: arka, kind: 'receipt', date: '2026-12-01', description: 'Kapital', lines: [{ accountId: acc['3100'], amount: '2000' }] });
+    const p = await http.post(`/businesses/${b}/cash/documents`).send({ cashRegisterId: arka, kind: 'payment', date: '2026-12-05', description: 'Pagat 11/2026', lines: [{ accountId: acc['2300'], amount: '1527.58' }] });
+    expect(p.status).toBe(201);
+    expect((await tb())['2300']).toEqual(['1527.58', '1527.58']);
+    expect((await http.delete(`/businesses/${b}/payroll/employees/${e.besim}`)).body.message).toContain('nuk fshihet');
+    expect((await http.patch(`/businesses/${b}/payroll/employees/${e.besim}`).send({ grossSalary: '1100', endDate: '2026-12-31' })).body).toMatchObject({ grossSalary: '1100.00', endDate: '2026-12-31' });
+    const tmp = (await employee({ firstName: 'Provë', lastName: 'Gabim', personalNo: '9999999999', grossSalary: '100' })).body.id;
+    expect((await http.delete(`/businesses/${b}/payroll/employees/${tmp}`)).status).toBe(204);
   });
 
-  it('libri i pagave dhe eksporti Excel', async () => {
-    const book = await http.get(`${base()}/book?year=2026`);
-    expect(book.body.total).toMatchObject({ gross: '1500.00', tax: '113.50' });
-    expect(book.body.employees[0]).toMatchObject({ fullName: 'Ana Krasniqi', months: { 12: '1200.00' } });
-    const x = await http.get(`${base()}/runs/${runId}/export.xlsx`).buffer(true).parse(binary);
-    expect(x.status).toBe(200);
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(x.body);
-    const ws = wb.worksheets[0];
-    expect(ws.getRow(6).getCell(3).value).toBe('Ana Krasniqi');
-    expect(ws.getRow(6).getCell(11).value).toBe(85);
-    const y = await http.get(`${base()}/book.xlsx?year=2026`).buffer(true).parse(binary);
-    expect(y.status).toBe(200);
+  it('deklarata CSV me numrat personalë, kontributet dhe tatimin', async () => {
+    const r = await http.get(`/businesses/${b}/payroll/runs/${run}/declaration.csv`);
+    expect(r.headers['content-disposition']).toContain('pagat-2026-11.csv');
+    const lines = r.text.replace('﻿', '').trim().split('\r\n');
+    expect(lines[0]).toBe('Punëdhënësi: Ndërtimi Sh.p.k.;NUI: 811000111;Periudha: 11/2026;Afati: 2026-12-15');
+    expect(lines[2]).toBe('1;1234567890;Besim Gashi;Primar;1000,00;50,00;50,00;100,00;950,00;66,00;884,00');
+    expect(lines[4]).toContain(';Sekondar;300,00;');
+    expect(lines[5]).toBe(';;Gjithsej;;1720,00;86,00;86,00;172,00;1634,00;106,42;1527,58');
   });
 
-  it('anulimi stornon pagat dhe pagesat; muaji mund të llogaritet sërish', async () => {
-    const c = await http.post(`${base()}/runs/${runId}/cancel`).send({ reason: 'Gabim në pagë' });
-    expect(c.status, JSON.stringify(c.body)).toBe(200);
-    expect(c.body.status).toBe('cancelled');
-    const t = await tb();
-    for (const code of ['5200', '5210', '2300', '2310', '2320', '1110']) expect(t[code].d).toBe(t[code].c);
-    const again = await http.post(`${base()}/runs`).send({ year: 2026, month: 12 });
-    expect(again.status).toBe(201);
-    expect((await http.delete(`${base()}/runs/${again.body.id}`)).status).toBe(204);
+  it('anulimi: storno, muaji rillogaritet; muaj i mbyllur kërkon datë të hapur', async () => {
+    const c = await http.post(`/businesses/${b}/payroll/runs/${run}/cancel`).send({});
+    expect(c.body).toMatchObject({ status: 'cancelled' });
+    expect((await tb())['5200']).toEqual(['1720.00', '1720.00']);
+    expect((await http.post(`/businesses/${b}/payroll/runs/${run}/cancel`).send({})).body.message).toContain('anuluar tashmë');
+    expect((await http.get(`/businesses/${b}/payroll/runs/${run}/declaration.csv`)).status).toBe(400);
+
+    const r2 = await http.post(`/businesses/${b}/payroll/runs`).send({ year: 2026, month: 10, lines: [{ employeeId: e.vjeter, gross: '250' }, { employeeId: e.besim, gross: '1000' }] });
+    expect(r2.status).toBe(201);
+    expect((await http.post(`/businesses/${b}/periods/2026/10/close`)).status).toBe(200);
+    const blocked = await http.post(`/businesses/${b}/payroll/runs/${r2.body.id}/cancel`).send({});
+    expect(blocked.status).toBe(400);
+    const ok = await http.post(`/businesses/${b}/payroll/runs/${r2.body.id}/cancel`).send({ date: '2026-11-30' });
+    expect(ok.body.status).toBe('cancelled');
+
+    const runs = (await http.get(`/businesses/${b}/payroll/runs?year=2026`)).body;
+    expect(runs.map((x: { month: number; status: string }) => `${x.month}:${x.status}`)).toEqual(['11:cancelled', '10:cancelled']);
+    const re = await http.post(`/businesses/${b}/payroll/runs`).send({ year: 2026, month: 11, lines: [{ employeeId: e.drita, gross: '420' }] });
+    expect(re.status).toBe(201);
   });
 
-  it('punonjësi me paga nuk fshihet; pa paga fshihet', async () => {
-    expect((await http.delete(`${base()}/employees/${ana}`)).status).toBe(400);
-    const x = await http.post(`${base()}/employees`).send({ firstName: 'Fshi', lastName: 'Mua', personalNo: '1234567899', startDate: '2026-01-01', grossSalary: '500' });
-    expect((await http.delete(`${base()}/employees/${x.body.id}`)).status).toBe(204);
+  it('baza: listëpagesa nuk ndryshon e nuk fshihet; rreshtat nuk shtohen më vonë', async () => {
+    const pg = new Client({ connectionString: process.env.DATABASE_URL });
+    await pg.connect();
+    try {
+      const runs = (await http.get(`/businesses/${b}/payroll/runs`)).body as { id: string; status: string }[];
+      const live = runs.find((x) => x.status === 'posted')!.id;
+      for (const q of [
+        `update payroll_runs set net = net where id = '${live}'`,
+        `update payroll_runs set gross = 1, net = 1 - pension_employee - tax where id = '${live}'`,
+        `delete from payroll_runs where id = '${live}'`,
+        `insert into payroll_lines (business_id, run_id, employee_id, line_no, employee_name, personal_no, primary_employer, gross, pension_employee, pension_employer, taxable, tax, net)
+           values ('${b}', '${live}', '${e.besim}', 9, 'X', '1234567890', true, 100, 5, 5, 95, 0, 95)`,
+        `update employees set personal_no = '5555555555' where id = '${e.besim}'`,
+      ]) {
+        await pg.query('begin');
+        await pg.query(`select set_config('app.business_id', $1, true)`, [b]);
+        await expect(pg.query(q)).rejects.toThrow(/nuk ndryshon|nuk fshihet|bashkë me listëpagesën|check constraint/);
+        await pg.query('rollback');
+      }
+    } finally {
+      await pg.end();
+    }
   });
 
-  it('pagat janë të fshehura për rolet pa leje dhe për bizneset e tjera', async () => {
-    const cashier = await registerAgent('Arka P', 'arka-p@test.ks');
-    await http.post(`/businesses/${biz}/members`).send({ userId: cashier.userId, roleKey: 'cashier' });
-    expect((await cashier.agent.get(`${base()}/employees`)).status).toBe(403);
-    const payroll = await registerAgent('Pagat P', 'pagat-p@test.ks');
-    await http.post(`/businesses/${biz}/members`).send({ userId: payroll.userId, roleKey: 'payroll' });
-    expect((await payroll.agent.get(`${base()}/employees`)).status).toBe(200);
-    const owner = await registerAgent('Pronari P', 'pronari-p@test.ks');
-    await http.post(`/businesses/${biz}/members`).send({ userId: owner.userId, roleKey: 'client_owner' });
-    expect((await owner.agent.get(`${base()}/runs`)).status).toBe(200);
-    expect((await owner.agent.post(`${base()}/runs`).send({ year: 2026, month: 11 })).status).toBe(403);
-    const other = await registerAgent('Zyra Tjetër P', 'tjeter-p@test.ks');
-    expect((await other.agent.get(`${base()}/employees`)).status).toBe(404);
+  it('lejet: llogaritësi i pagave bën pagat, por nuk sheh librin; arkëtari nuk sheh pagat', async () => {
+    const member = async (email: string, roleKey: string) => {
+      const agent = request.agent(app.getHttpServer());
+      const r = await agent.post('/auth/register').send({ firmName: `Firma ${roleKey}`, fullName: `Përdorues ${roleKey}`, email, password: 'fjalekalim-i-gjate' });
+      await http.post(`/businesses/${b}/members`).send({ userId: r.body.userId, roleKey });
+      return agent;
+    };
+    const payroll = await member('llogaritesi@test.ks', 'payroll');
+    expect((await payroll.get(`/businesses/${b}/payroll/employees`)).status).toBe(200);
+    expect((await payroll.post(`/businesses/${b}/payroll/preview`).send({ year: 2026, month: 12, lines: [{ employeeId: e.besim, gross: '1100' }] })).status).toBe(200);
+    expect((await payroll.get(`/businesses/${b}/journal`)).status).toBe(403);
+    const cashier = await member('arketari-paga@test.ks', 'cashier');
+    expect((await cashier.get(`/businesses/${b}/payroll/employees`)).status).toBe(403);
   });
 });

@@ -1,214 +1,241 @@
 import 'reflect-metadata';
+import ExcelJS from 'exceljs';
 import type { INestApplication } from '@nestjs/common';
+import { Client } from 'pg';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { onboardMockDevice } from './fiscal-helper';
 
 process.env.DATABASE_URL ??= 'postgres://kontabilist_app:kontabilist_app@localhost:5432/kontabilist_test';
 process.env.JWT_SECRET ??= 'test-secret-test-secret-test-secret-123';
-process.env.FISCAL_PROVIDER ??= 'mock';
 
 let app: INestApplication;
 
-const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64');
+const CSV = [
+  'Data;Përshkrimi;Pala;Referenca;Debi;Kredi',
+  ';Saldo fillestare;;;;0,00',
+  '05.11.2026;Pagesa e fatures 2026-0001;Hotel Prishtina;R1;;118,00',
+  '06.11.2026;Pagese e pjesshme 2026-0002;Restorant Liburnia;R2;;30,00',
+  '07.11.2026;Fatura KEK-1;KEK SH.A.;R3;236,00;',
+  '08.11.2026;Tarifë mirëmbajtjeje;;;2,50;',
+  '08.11.2026;Tarifë mirëmbajtjeje;;;2,50;',
+  '09.11.2026;Pagese per dy fatura;Restorant Liburnia;R6;;147,00',
+].join('\n');
+const csvBody = (content: string) => ({
+  format: 'csv', fileName: 'nentor.csv', content, hasHeader: true, dateFormat: 'DD.MM.YYYY', decimal: ',',
+  mapping: { date: 0, description: [1], counterparty: 2, reference: 3, debit: 4, credit: 5 },
+});
 
-describe('Importi i ekstrakteve bankare dhe barazimi', () => {
+describe('Banka: importi, përputhja dhe pagesat e faturave', () => {
   let http: ReturnType<typeof request.agent>;
-  let biz: string;
+  let b: string;
   let acc: Record<string, string>;
-  let customer: string;
-  let supplier: string;
-  let sale1: { id: string; number: string };
-  let sale2: { id: string; number: string };
-  let purchase: { id: string };
-  let manualPayment: string;
-  let statementId: string;
-  const base = () => `/businesses/${biz}`;
+  let bankId: string;
+  const inv: Record<string, string> = {};
+  let tx: Record<string, { id: string; amount: string; suggestions: { invoiceId: string }[] }> = {};
+
   const tb = async () => {
-    const r = await http.get(`${base()}/reports/trial-balance`);
-    return Object.fromEntries(r.body.lines.map((l: { code: string; debit: string; credit: string }) => [l.code, { d: l.debit, c: l.credit }]));
+    const r = await http.get(`/businesses/${b}/reports/trial-balance?to=2026-12-31`);
+    return Object.fromEntries(r.body.lines.map((l: { code: string; debit: string; credit: string }) => [l.code, [l.debit, l.credit]]));
   };
-  const csv = () =>
-    [
-      'Ekstrakti i llogarisë;;;;;;;',
-      'Data;Data e valutës;Përshkrimi;Pala;IBAN;Referenca;Debi;Kredi;Bilanci',
-      `05.11.2026;05.11.2026;Pagesë për faturën ${sale1.number};Klienti A SH.P.K.;XK05 1212 0123 4567 8906;TRF-1;;118,00;1.118,00`,
-      '06.11.2026;06.11.2026;Pagesë fatura B-1;Furnitori B;XK05 1301 0000 0000 0001;OUT-7;236,00;;882,00',
-      '07.11.2026;07.11.2026;Provizion për transfer;;;;1,50;;880,50',
-      '08.11.2026;08.11.2026;Transfer i paidentifikuar;Dikush;;;;40,00;920,50',
-      '09.11.2026;09.11.2026;Pagesë;KLIENTI A SHPK;XK05 1212 0123 4567 8906;TRF-2;;59,00;979,50',
-    ].join('\n');
+  const invoice = (id: string) => http.get(`/businesses/${b}/invoices/${id}`).then((r) => r.body);
+  const loadTx = async () => {
+    const r = await http.get(`/businesses/${b}/bank/transactions?bankAccountId=${bankId}`);
+    tx = Object.fromEntries(r.body.map((t: { reference: string | null; id: string; description: string }, i: number) => [t.reference ?? `fee${i}`, t]));
+    return r.body;
+  };
+  const match = (id: string, body: object) => http.post(`/businesses/${b}/bank/transactions/${id}/match`).send(body);
 
   beforeAll(async () => {
     const { createApp } = await import('../src/app.factory');
     app = await createApp();
     await app.init();
     http = request.agent(app.getHttpServer());
-    const reg = await http.post('/auth/register').send({ firmName: 'Zyra', fullName: 'Pronari', email: 'banka@test.ks', password: 'fjalekalim-i-gjate' });
-    const b = await http.post('/businesses').send({ firmId: reg.body.firmId, name: 'Dyqani', categoryKey: 'retail', nui: '811999333', vatRegistered: true });
-    biz = b.body.id;
-    await onboardMockDevice(http, biz);
-    const accounts = await http.get(`${base()}/accounts`);
-    acc = Object.fromEntries(accounts.body.map((a: { code: string; id: string }) => [a.code, a.id]));
-    customer = (await http.post(`${base()}/partners`).send({ kind: 'customer', name: 'Klienti A SH.P.K.' })).body.id;
-    supplier = (await http.post(`${base()}/partners`).send({ kind: 'supplier', name: 'Furnitori B' })).body.id;
-    const sale = (price: string) =>
-      http.post(`${base()}/invoices`).send({
-        kind: 'sale', partnerId: customer, issueDate: '2026-11-01', issue: true,
-        lines: [{ description: 'Mall', quantity: '1', unitPrice: price, vatRate: '18', accountId: acc['4100'] }],
-      });
-    sale1 = (await sale('100')).body; // 118.00
-    sale2 = (await sale('50')).body; // 59.00
-    purchase = (
-      await http.post(`${base()}/invoices`).send({
-        kind: 'purchase', partnerId: supplier, issueDate: '2026-11-02', number: 'B-1', issue: true,
-        lines: [{ description: 'Mallra', quantity: '1', unitPrice: '200', vatRate: '18', accountId: acc['1300'] }],
-      })
-    ).body; // 236.00
-    // Pagesa te furnitori është regjistruar me dorë para importit: nuk duhet të dyfishohet.
-    const pay = await http.post(`${base()}/payments`).send({
-      kind: 'disbursement', partnerId: supplier, date: '2026-11-06', amount: '236', moneyAccountId: acc['1110'],
-      allocations: [{ invoiceId: purchase.id, amount: '236' }],
-    });
-    expect(pay.status, JSON.stringify(pay.body)).toBe(201);
-    manualPayment = pay.body.id;
-    // Bilanci fillestar i bankës 1000 (kapitali)
-    const e = await http.post(`${base()}/journal`).send({
-      date: '2026-11-01', description: 'Kapitali fillestar', post: true,
-      lines: [{ accountId: acc['1110'], debit: '1000', credit: '0' }, { accountId: acc['3100'], debit: '0', credit: '1000' }],
-    });
-    expect(e.status, JSON.stringify(e.body)).toBe(201);
+    const reg = await http.post('/auth/register').send({ firmName: 'Zyra Banka', fullName: 'Test', email: 'banka@test.ks', password: 'fjalekalim-i-gjate' });
+    b = (await http.post('/businesses').send({ firmId: reg.body.firmId, name: 'Biznesi Banka', categoryKey: 'retail', vatRegistered: true })).body.id;
+    acc = Object.fromEntries((await http.get(`/businesses/${b}/accounts`)).body.map((a: { code: string; id: string }) => [a.code, a.id]));
+    const p = async (name: string, supplier = false) =>
+      (await http.post(`/businesses/${b}/partners`).send({ name, isCustomer: !supplier, isSupplier: supplier })).body.id;
+    const hotel = await p('Hotel Prishtina SH.A.');
+    const lib = await p('Restorant Liburnia');
+    const kek = await p('KEK SH.A.', true);
+    const mk = async (key: string, body: object) => {
+      const d = await http.post(`/businesses/${b}/invoices`).send(body);
+      inv[key] = d.body.id;
+      expect((await http.post(`/businesses/${b}/invoices/${d.body.id}/issue`)).status).toBe(200);
+    };
+    const line = (price: number, account = '4100') => [{ description: 'x', accountId: acc[account], quantity: 1, unitPrice: price, vatRate: 18 }];
+    await mk('S1', { kind: 'sales', partnerId: hotel, issueDate: '2026-11-01', lines: line(100) }); // 118
+    await mk('S2', { kind: 'sales', partnerId: lib, issueDate: '2026-11-02', lines: line(50) }); // 59
+    await mk('S3', { kind: 'sales', partnerId: lib, issueDate: '2026-11-03', lines: line(100) }); // 118
+    await mk('P1', { kind: 'purchase', partnerId: kek, issueDate: '2026-11-04', number: 'KEK-1', lines: line(200, '5400') }); // 236
+  });
+
+  it('paraqet paraprakisht ekstraktin Excel pa krijuar transaksione', async () => {
+    const wb = new ExcelJS.Workbook();
+    const sheet = wb.addWorksheet('Banka');
+    sheet.addRow(['Data', 'Shuma', 'Përshkrimi']);
+    sheet.addRow([new Date('2026-11-03T00:00:00Z'), 123.45, 'Test; "A"']);
+    const content = Buffer.from(await wb.xlsx.writeBuffer()).toString('base64');
+    const url = '/businesses/' + b + '/bank/preview-xlsx';
+    const r = await http.post(url).send({ content }).expect(201);
+    expect(r.body.csv).toContain('"2026-11-03";"123.45";"Test; ""A"""');
+    await http.post(url).send({ content: 'bad!' }).expect(400);
   });
 
   afterAll(async () => {
     await app?.close();
   });
 
-  it('parapamja gjen kolonat dhe rreshtat', async () => {
-    const r = await http.post(`${base()}/bank/preview`).send({ fileName: 'nentor.csv', content: b64(csv()), moneyAccountId: acc['1110'] });
-    expect(r.status, JSON.stringify(r.body)).toBe(200);
-    expect(r.body.format).toBe('csv');
-    expect(r.body.lines).toHaveLength(5);
-    expect(r.body.duplicates).toBe(0);
-    expect(r.body.openingBalance).toBe('1000.00');
-    expect(r.body.closingBalance).toBe('979.50');
+  it('llogaria e parë bankare përdor 1110, e dyta krijon 1111', async () => {
+    const r = await http.post(`/businesses/${b}/bank/accounts`).send({ name: 'ProCredit', iban: 'XK05 1212 0123 4567 8906' });
+    expect(r.status).toBe(201);
+    bankId = r.body.id;
+    expect(r.body).toMatchObject({ iban: 'XK051212012345678906', ledgerAccountId: acc['1110'] });
+    const r2 = await http.post(`/businesses/${b}/bank/accounts`).send({ name: 'Raiffeisen' });
+    const accounts = await http.get(`/businesses/${b}/accounts`);
+    const a1111 = accounts.body.find((a: { code: string }) => a.code === '1111');
+    expect(a1111).toMatchObject({ name: 'Banka · Raiffeisen', type: 'asset' });
+    expect(r2.body.ledgerAccountId).toBe(a1111.id);
+    expect((await http.post(`/businesses/${b}/bank/accounts`).send({ name: 'X', ledgerAccountId: acc['5300'] })).status).toBe(400);
   });
 
-  it('importon dhe sugjeron barazimet', async () => {
-    const r = await http.post(`${base()}/bank/statements`).send({ fileName: 'nentor.csv', content: b64(csv()), moneyAccountId: acc['1110'] });
-    expect(r.status, JSON.stringify(r.body)).toBe(201);
-    statementId = r.body.id;
-    expect(r.body).toMatchObject({ lineCount: 5, dateFrom: '2026-11-05', dateTo: '2026-11-09', closingBalance: '979.50' });
-    const [l1, l2, l3, l4] = r.body.lines;
-    expect(l1.suggestions[0]).toMatchObject({ type: 'new_payment', partnerId: customer, allocations: [{ invoiceId: sale1.id, amount: '118.00' }] });
-    expect(l2.suggestions[0]).toMatchObject({ type: 'payment', paymentId: manualPayment });
-    expect(l3.suggestions[0]).toMatchObject({ type: 'entry', accountCode: '5600' });
-    expect(l4.suggestions).toEqual([]);
-    expect(r.body.autoCount).toBe(4);
+  it('importon CSV; i njëjti ekstrakt nuk importohet dy herë; dy tarifa identike mbeten dy', async () => {
+    const r = await http.post(`/businesses/${b}/bank/accounts/${bankId}/import`).send(csvBody(CSV));
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ imported: 6, skipped: 0, from: '2026-11-05', to: '2026-11-09' });
+    const again = await http.post(`/businesses/${b}/bank/accounts/${bankId}/import`).send(csvBody(CSV));
+    expect(again.body).toMatchObject({ imported: 0, skipped: 6 });
+    // Ekstrakt që mbivendoset: vetëm rreshti i ri hyn
+    const overlap = CSV + '\n10.11.2026;Komision transferi;;R7;1,20;';
+    expect((await http.post(`/businesses/${b}/bank/accounts/${bankId}/import`).send(csvBody(overlap))).body).toMatchObject({ imported: 1, skipped: 6 });
+    const all = await loadTx();
+    expect(all).toHaveLength(7);
+    expect(all.filter((t: { description: string }) => t.description === 'Tarifë mirëmbajtjeje')).toHaveLength(2);
   });
 
-  it('i njëjti skedar ose të njëjtat rreshta nuk importohen dy herë', async () => {
-    const again = await http.post(`${base()}/bank/statements`).send({ fileName: 'nentor.csv', content: b64(csv()), moneyAccountId: acc['1110'] });
-    expect(again.status).toBe(409);
-    const overlap = await http.post(`${base()}/bank/statements`).send({ fileName: 'nentor2.csv', content: b64(csv() + '\n'), moneyAccountId: acc['1110'] });
-    expect(overlap.status).toBe(409);
-    expect(overlap.body.message).toMatch(/importuar më parë/);
+  it('sugjeron faturën e duhur', async () => {
+    expect(tx.R1.suggestions[0].invoiceId).toBe(inv.S1);
+    expect(tx.R3.suggestions[0].invoiceId).toBe(inv.P1);
   });
 
-  it('konfirmon të sigurtat: pagesa të reja, lidhje me pagesën ekzistuese, provizioni', async () => {
-    const r = await http.post(`${base()}/bank/statements/${statementId}/auto-reconcile`).send({});
-    expect(r.status, JSON.stringify(r.body)).toBe(200);
-    expect(r.body.reconciled).toBe(4);
-    const lines = r.body.statement.lines;
-    expect(lines.map((l: { status: string }) => l.status)).toEqual(['reconciled', 'reconciled', 'reconciled', 'open', 'reconciled']);
-    expect(lines[1]).toMatchObject({ paymentId: manualPayment, createdPayment: false });
-    expect(lines[0].createdPayment).toBe(true);
-    const i1 = await http.get(`${base()}/invoices/${sale1.id}`);
-    expect(i1.body).toMatchObject({ balance: '0.00' });
-    const i2 = await http.get(`${base()}/invoices/${sale2.id}`);
-    expect(i2.body).toMatchObject({ balance: '0.00' });
+  it('pagesë e plotë: Dt banka / Kr 1200; fatura del e paguar', async () => {
+    const r = await match(tx.R1.id, { allocations: [{ invoiceId: inv.S1, amount: '118.00' }] });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ status: 'matched', payments: [expect.objectContaining({ number: '2026-0001', amount: '118.00' })] });
+    expect(await invoice(inv.S1)).toMatchObject({ paid: '118.00', remaining: '0.00' });
     const t = await tb();
-    // 1000 + 118 − 236 − 1.50 + 59 = 939.50 (40 € e paidentifikuar ende e hapur)
-    expect(t['1110']).toEqual({ d: '1177.00', c: '237.50' });
-    expect(t['5600']).toEqual({ d: '1.50', c: '0.00' });
-    expect(r.body.statement.ledgerBalance).toBe('939.50');
-    expect(r.body.statement.difference).toBe('40.00');
+    expect(t['1110']).toEqual(['118.00', '0.00']);
+    expect(t['1200']).toEqual(['295.00', '118.00']);
+    expect((await match(tx.R1.id, { allocations: [{ invoiceId: inv.S1, amount: '118.00' }] })).status).toBe(400);
   });
 
-  it('rreshti i paidentifikuar postohet si avans dhe IBAN-i mësohet', async () => {
-    const st = await http.get(`${base()}/bank/statements/${statementId}`);
-    const open = st.body.lines.find((l: { status: string }) => l.status === 'open');
-    const r = await http.post(`${base()}/bank/lines/${open.id}/reconcile`).send({ type: 'new_payment', partnerId: customer, allocations: [] });
-    expect(r.status, JSON.stringify(r.body)).toBe(200);
-    expect(r.body.status).toBe('reconciled');
-    const pay = await http.get(`${base()}/payments/${r.body.paymentId}`);
-    expect(pay.body).toMatchObject({ kind: 'receipt', amount: '40.00', unallocated: '40.00', date: '2026-11-08' });
-    const after = await http.get(`${base()}/bank/statements/${statementId}`);
-    expect(after.body.difference).toBe('0.00');
+  it('pagesë e pjesshme, pastaj një pagesë për dy fatura; nuk lejon të paguash më shumë se mbetet', async () => {
+    expect((await match(tx.R2.id, { allocations: [{ invoiceId: inv.S2, amount: '30' }] })).status).toBe(200);
+    expect(await invoice(inv.S2)).toMatchObject({ paid: '30.00', remaining: '29.00' });
+    const over = await match(tx.R6.id, { allocations: [{ invoiceId: inv.S2, amount: '30' }, { invoiceId: inv.S3, amount: '117' }] });
+    expect(over.status).toBe(400);
+    expect(over.body.message).toContain('mbeten për pagesë vetëm 29.00');
+    const wrongSum = await match(tx.R6.id, { allocations: [{ invoiceId: inv.S3, amount: '118' }] });
+    expect(wrongSum.status).toBe(400);
+    expect(wrongSum.body.message).toContain('duhet të jetë sa transaksioni (147.00)');
+    const ok = await match(tx.R6.id, { allocations: [{ invoiceId: inv.S2, amount: '29' }, { invoiceId: inv.S3, amount: '118' }] });
+    expect(ok.status).toBe(200);
+    expect(await invoice(inv.S2)).toMatchObject({ remaining: '0.00' });
+    expect(await invoice(inv.S3)).toMatchObject({ remaining: '0.00' });
   });
 
-  it('nuk lejon barazim të gabuar', async () => {
-    const st = await http.get(`${base()}/bank/statements/${statementId}`);
-    const rec = st.body.lines[0];
-    const twice = await http.post(`${base()}/bank/lines/${rec.id}/reconcile`).send({ type: 'entry', accountId: acc['5900'] });
-    expect(twice.status).toBe(400);
-  });
-
-  it('zhbërja anulon pagesën e krijuar, kurse pagesën ekzistuese vetëm e shkëput', async () => {
-    const st = await http.get(`${base()}/bank/statements/${statementId}`);
-    const [l1, l2, l3] = st.body.lines;
-    const u1 = await http.post(`${base()}/bank/lines/${l1.id}/reopen`);
-    expect(u1.status, JSON.stringify(u1.body)).toBe(200);
-    expect(u1.body).toMatchObject({ status: 'open', paymentId: null });
-    const p1 = await http.get(`${base()}/payments/${l1.paymentId}`);
-    expect(p1.body.status).toBe('cancelled');
-    const u2 = await http.post(`${base()}/bank/lines/${l2.id}/reopen`);
-    expect(u2.status).toBe(200);
-    const p2 = await http.get(`${base()}/payments/${manualPayment}`);
-    expect(p2.body.status).toBe('posted');
-    const u3 = await http.post(`${base()}/bank/lines/${l3.id}/reopen`);
-    expect(u3.status).toBe(200);
+  it('dalja paguan faturë blerjeje (Dt 2100), jo shitjeje; tarifat në 5600', async () => {
+    const wrong = await match(tx.R3.id, { allocations: [{ invoiceId: inv.S1, amount: '236' }] });
+    expect(wrong.status).toBe(400);
+    expect((await match(tx.R3.id, { allocations: [{ invoiceId: inv.P1, amount: '236' }] })).status).toBe(200);
+    const fees = (await loadTx()).filter((t: { description: string }) => t.description === 'Tarifë mirëmbajtjeje');
+    expect((await match(fees[0].id, { lines: [{ accountId: acc['5600'], amount: '2.50' }] })).status).toBe(200);
+    // Llogaria e vetë bankës nuk lejohet si kundërpalë
+    expect((await match(fees[1].id, { lines: [{ accountId: acc['1110'], amount: '2.50' }] })).status).toBe(400);
     const t = await tb();
-    expect(t['5600']).toEqual({ d: '1.50', c: '1.50' });
-    // Barazimi manual me pagesën ekzistuese
-    const again = await http.post(`${base()}/bank/lines/${l2.id}/reconcile`).send({ type: 'payment', paymentId: manualPayment });
-    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(t['2100']).toEqual(['236.00', '236.00']);
+    expect(t['5600']).toEqual(['2.50', '0.00']);
+    expect(t['1110']).toEqual(['295.00', '238.50']);
   });
 
-  it('anulimi i pagesës nga Pagesat e rihap rreshtin e bankës', async () => {
-    const st = await http.get(`${base()}/bank/statements/${statementId}`);
-    const l2 = st.body.lines[1];
-    const c = await http.post(`${base()}/payments/${manualPayment}/cancel`).send({ reason: 'Gabim' });
-    expect(c.status).toBe(200);
-    const after = await http.get(`${base()}/bank/statements/${statementId}`);
-    expect(after.body.lines[1]).toMatchObject({ id: l2.id, status: 'open', paymentId: null });
+  it('shpërfillja kërkon arsye dhe kthehet', async () => {
+    const fee = (await loadTx()).find((t: { description: string; status: string }) => t.description === 'Tarifë mirëmbajtjeje' && t.status === 'unmatched');
+    expect((await http.post(`/businesses/${b}/bank/transactions/${fee.id}/ignore`).send({ ignored: true })).status).toBe(400);
+    const r = await http.post(`/businesses/${b}/bank/transactions/${fee.id}/ignore`).send({ ignored: true, note: 'E kthyer nga banka' });
+    expect(r.body).toMatchObject({ status: 'ignored', note: 'E kthyer nga banka' });
+    expect((await http.post(`/businesses/${b}/bank/transactions/${fee.id}/ignore`).send({ ignored: false })).body.status).toBe('unmatched');
   });
 
-  it('injorimi kërkon arsye; ekstrakti me barazime nuk fshihet', async () => {
-    const st = await http.get(`${base()}/bank/statements/${statementId}`);
-    const open = st.body.lines.find((l: { status: string }) => l.status === 'open');
-    expect((await http.post(`${base()}/bank/lines/${open.id}/ignore`).send({ reason: '' })).status).toBe(400);
-    const ig = await http.post(`${base()}/bank/lines/${open.id}/ignore`).send({ reason: 'Transfer mes llogarive' });
-    expect(ig.body.status).toBe('ignored');
-    const del = await http.delete(`${base()}/bank/statements/${statementId}`);
-    expect(del.status).toBe(400);
-    const list = await http.get(`${base()}/bank/statements`);
-    expect(list.body[0]).toMatchObject({ id: statementId, ignored: 1 });
+  it('fatura me pagesa nuk anulohet; heqja e përputhjes e kthen borxhin', async () => {
+    const c = await http.post(`/businesses/${b}/invoices/${inv.S1}/cancel`).send({});
+    expect(c.status).toBe(400);
+    expect(c.body.message).toContain('ka pagesa');
+    // Regjistrimi bankar nuk stornohet nga faqja e regjistrimeve
+    const t1 = (await loadTx()).find((t: { reference: string }) => t.reference === 'R1');
+    expect((await http.post(`/businesses/${b}/journal/${t1.journalEntryId}/reverse`).send({})).status).toBe(400);
+    const u = await http.post(`/businesses/${b}/bank/transactions/${t1.id}/unmatch`).send({});
+    expect(u.status).toBe(200);
+    expect(u.body).toMatchObject({ status: 'unmatched', journalEntryId: null, payments: [] });
+    expect(await invoice(inv.S1)).toMatchObject({ paid: '0.00', remaining: '118.00' });
+    const t = await tb();
+    expect(t['1110']).toEqual(['295.00', '356.50']); // storno kreditoi bankën me 118
+    // Tani mund të përputhet sërish
+    expect((await match(t1.id, { allocations: [{ invoiceId: inv.S1, amount: '118' }] })).status).toBe(200);
   });
 
-  it('regjistrimi i bankës nuk stornohet nga Regjistrimet', async () => {
-    const st = await http.get(`${base()}/bank/statements/${statementId}`);
-    const fee = st.body.lines[2];
-    const r = await http.post(`${base()}/bank/lines/${fee.id}/reconcile`).send({ type: 'entry', accountId: acc['5600'] });
-    expect(r.status, JSON.stringify(r.body)).toBe(200);
-    const rev = await http.post(`${base()}/journal/${r.body.journalEntryId}/reverse`).send({});
-    expect(rev.status).toBe(400);
+  it('lista e faturave tregon sa është paguar', async () => {
+    const r = await http.get(`/businesses/${b}/invoices?kind=sales`);
+    expect(r.body.map((i: { number: string; paid: string }) => [i.number, i.paid]).sort()).toEqual([
+      ['2026-0001', '118.00'], ['2026-0002', '59.00'], ['2026-0003', '118.00'],
+    ]);
   });
 
-  it('biznesi tjetër nuk e sheh ekstraktin', async () => {
-    const other = request.agent(app.getHttpServer());
-    const reg = await other.post('/auth/register').send({ firmName: 'Zyra Tjetër', fullName: 'Tjetri', email: 'tjeter-banka@test.ks', password: 'fjalekalim-i-gjate' });
-    expect(reg.status, JSON.stringify(reg.body)).toBe(201);
-    expect((await other.get(`${base()}/bank/statements/${statementId}`)).status).toBe(404);
+  it('baza: të dhënat nga banka nuk ndryshohen; pagesat nuk kalojnë totalin', async () => {
+    const c = new Client({ connectionString: process.env.DATABASE_URL });
+    await c.connect();
+    try {
+      await c.query('begin');
+      await c.query(`select set_config('app.business_id', $1, true)`, [b]);
+      await expect(c.query(`update bank_transactions set amount = 1 where id = $1`, [tx.R2.id])).rejects.toThrow(/nuk ndryshohen/);
+      await c.query('rollback');
+      await c.query('begin');
+      await c.query(`select set_config('app.business_id', $1, true)`, [b]);
+      await expect(c.query(
+        `insert into invoice_payments (business_id, invoice_id, bank_transaction_id, amount, date) values ($1, $2, $3, 1, '2026-11-06')`,
+        [b, inv.S2, tx.R2.id],
+      )).rejects.toThrow(/kalojnë totalin/);
+      await c.query('rollback');
+    } finally {
+      await c.end();
+    }
+  });
+
+  it('CAMT.053 me IBAN tjetër refuzohet; me IBAN-in e duhur importohet', async () => {
+    const camt = (iban: string) => `<?xml version="1.0"?><Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt><Stmt>
+      <Acct><Id><IBAN>${iban}</IBAN></Id></Acct>
+      <Ntry><Amt Ccy="EUR">50.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>2026-11-20</Dt></BookgDt><AcctSvcrRef>C1</AcctSvcrRef>
+      <NtryDtls><TxDtls><RltdPties><Dbtr><Nm>Klient</Nm></Dbtr></RltdPties><RmtInf><Ustrd>Parapagim</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>
+    </Stmt></BkToCstmrStmt></Document>`;
+    const bad = await http.post(`/businesses/${b}/bank/accounts/${bankId}/import`).send({ format: 'camt053', content: camt('XK050000000000000000') });
+    expect(bad.status).toBe(400);
+    expect(bad.body.message).toContain('IBAN');
+    const ok = await http.post(`/businesses/${b}/bank/accounts/${bankId}/import`).send({ format: 'camt053', content: camt('XK051212012345678906') });
+    expect(ok.body).toMatchObject({ imported: 1, skipped: 0 });
+  });
+
+  it('lista e llogarive: saldo nga libri dhe numri i të papërputhurave', async () => {
+    const r = await http.get(`/businesses/${b}/bank/accounts`);
+    const pc = r.body.find((a: { name: string }) => a.name === 'ProCredit');
+    // 118 + 30 + 147 - 236 - 2,50 = 56,50
+    expect(pc).toMatchObject({ ledgerCode: '1110', balance: '56.50', unmatched: 3, lastDate: '2026-11-20' });
+  });
+
+  it('klienti sheh bankën, por nuk importon e nuk përputh', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const reg = await agent.post('/auth/register').send({ firmName: 'Klient Banka', fullName: 'Klienti Banka', email: 'klient-banka@test.ks', password: 'fjalekalim-i-gjate' });
+    await http.post(`/businesses/${b}/members`).send({ userId: reg.body.userId, roleKey: 'client_owner' });
+    expect((await agent.get(`/businesses/${b}/bank/transactions`)).status).toBe(200);
+    expect((await agent.post(`/businesses/${b}/bank/accounts/${bankId}/import`).send(csvBody(CSV))).status).toBe(403);
+    expect((await agent.post(`/businesses/${b}/bank/transactions/${tx.R2.id}/unmatch`).send({})).status).toBe(403);
   });
 });

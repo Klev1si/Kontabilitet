@@ -7,3 +7,5 @@ coverage
 next-env.d.ts
 .turbo
 *.tsbuildinfo
+backups
+storage

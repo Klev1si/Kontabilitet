@@ -18,6 +18,7 @@ export type ReportCouponRow = {
   issuedAt: Date;
   details: string;
   signature: string;
+  publicKey?: string;
 };
 
 type Totals = { count: number; total: number; tax: number; noTax: number };
@@ -75,7 +76,8 @@ export function buildControlReport(
 
   for (const r of rows) {
     const c = decodePosCoupon(Buffer.from(r.details, 'base64'));
-    if (opts.publicKeyPem && !verifyBase64Payload(r.details, r.signature, opts.publicKeyPem)) invalidSignatures.push(r.couponNo);
+    const key = r.publicKey ?? opts.publicKeyPem;
+    if (key && !verifyBase64Payload(r.details, r.signature, key)) invalidSignatures.push(r.couponNo);
     byStatus[r.status] += 1;
     // Shitja shton; kthimi dhe anulimi zbresin.
     const sign = c.Type === CouponType.Sale ? 1 : -1;
@@ -102,7 +104,7 @@ export function buildControlReport(
 
   const gaps: number[] = [];
   const have = new Set(opts.allNumbers);
-  const max = opts.allNumbers.length ? Math.max(...opts.allNumbers) : 0;
+  const max = opts.allNumbers.length ? opts.allNumbers.reduce((a,b) => Math.max(a,b), 0) : 0;
   for (let n = 1; n <= max; n++) if (!have.has(n)) gaps.push(n);
 
   const net = {
@@ -130,7 +132,7 @@ export function buildControlReport(
     days: [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, d]) => ({
       date, count: d.count, sales: round2(d.sales), returns: round2(d.returns), cancels: round2(d.cancels), net: round2(d.sales - d.returns - d.cancels),
     })),
-    integrity: { checked: opts.publicKeyPem ? rows.length : 0, invalidSignatures, gaps, ok: invalidSignatures.length === 0 && gaps.length === 0 },
+    integrity: { checked: rows.filter(r => r.publicKey || opts.publicKeyPem).length, invalidSignatures, gaps, ok: invalidSignatures.length === 0 && gaps.length === 0 },
   };
 }
 

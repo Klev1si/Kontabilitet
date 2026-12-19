@@ -13,6 +13,7 @@ const RATE: Record<string, string> = { A: 'A · pa TVSH', C: 'C · 0%', D: 'D ·
 export default function ControlReportPage() {
   const { businessId } = useParams<{ businessId: string }>();
   const business = useBusiness();
+  const [env, setEnv] = useState("simulation");
   const [from, setFrom] = useState(kosovoToday());
   const [to, setTo] = useState(kosovoToday());
   const [rep, setRep] = useState<ControlReport>();
@@ -20,16 +21,19 @@ export default function ControlReportPage() {
   const [audit, setAudit] = useState<AuditVerify>();
 
   useEffect(() => {
-    api<AuditVerify>(`/businesses/${businessId}/audit/verify`).then(setAudit, () => undefined);
+    api<AuditVerify>(`/businesses/${businessId}/audit-log/verify`).then(setAudit, () => undefined);
   }, [businessId]);
 
   useEffect(() => {
+    let active = true;
+    setRep(undefined);
     setError(undefined);
-    api<ControlReport>(`/businesses/${businessId}/fiscal/reports/control?from=${from}&to=${to}`).then(setRep, (e) => setError(e.message));
-  }, [businessId, from, to]);
+    api<ControlReport>(`/businesses/${businessId}/fiscal/reports/control?env=${env}&from=${from}&to=${to}`).then(data => { if (active) setRep(data); }, e => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [businessId, env, from, to]);
 
   async function downloadCsv() {
-    const res = await fetch(`/api/businesses/${businessId}/fiscal/reports/control.csv?from=${from}&to=${to}`, { credentials: 'include' });
+    const res = await fetch(`/api/businesses/${businessId}/fiscal/reports/control.csv?env=${env}&from=${from}&to=${to}`, { credentials: 'include' });
     if (!res.ok) {
       setError((await res.json().catch(() => ({}))).message ?? 'Shkarkimi dështoi');
       return;
@@ -53,6 +57,9 @@ export default function ControlReportPage() {
           <p className="text-sm text-slate-600">Nga kuponët e nënshkruar, sipas orës së Kosovës. Për raportin ditor zgjidh të njëjtën datë.</p>
         </div>
         <div className="flex items-end gap-3">
+          <label className="label">Mjedisi<select className="input" value={env} onChange={e => setEnv(e.target.value)}>
+            <option value="simulation">Simulim</option><option value="test">Test</option><option value="production">Prodhim</option>
+          </select></label>
           <div><label className="label" htmlFor="from">Nga</label><input className="input" id="from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
           <div><label className="label" htmlFor="to">Deri</label><input className="input" id="to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
           <button className="btn-secondary" onClick={() => { const t = kosovoToday(); setFrom(t); setTo(t); }}>Sot</button>

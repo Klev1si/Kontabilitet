@@ -340,6 +340,7 @@ export async function parseXlsx(buf: Buffer): Promise<Cell[][]> {
   // Fleta me më shumë rreshta (disa banka shtojnë fletë me përmbledhje).
   const sheet = [...wb.worksheets].sort((a, b) => b.actualRowCount - a.actualRowCount)[0];
   if (!sheet) return [];
+  if (sheet.rowCount > 20000 || sheet.columnCount > 100 || sheet.rowCount * sheet.columnCount > 500000) throw new Error('Skedari është shumë i madh');
   const rows: Cell[][] = [];
   for (let r = 1; r <= sheet.rowCount; r++) {
     const row = sheet.getRow(r);

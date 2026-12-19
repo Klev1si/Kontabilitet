@@ -76,4 +76,3 @@ message CitizenCoupon {
   int64 TotalTax = 10;
   int64 TotalNoTax = 11;
 }
-

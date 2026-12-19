@@ -1,127 +1,95 @@
 'use client';
 
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, type Partner } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
-
-const KIND_LABEL: Record<Partner['kind'], string> = { customer: 'Klient', supplier: 'Furnitor', both: 'Klient dhe furnitor' };
-const empty = { kind: 'customer' as Partner['kind'], name: '', nui: '', vatNumber: '', address: '', municipality: '', email: '', phone: '' };
+import { PartnerForm } from '@/components/partner-form';
 
 export default function PartnersPage() {
   const { businessId } = useParams<{ businessId: string }>();
   const business = useBusiness();
   const canManage = business?.access?.permissions.includes('partners.manage') ?? false;
-  const [partners, setPartners] = useState<Partner[]>([]);
-  const [form, setForm] = useState(empty);
-  const [showForm, setShowForm] = useState(false);
+  const canReports = business?.access?.permissions.includes('reports.read') ?? false;
+
+  const [rows, setRows] = useState<Partner[]>();
+  const [role, setRole] = useState<'' | 'customer' | 'supplier'>('');
+  const [q, setQ] = useState('');
+  const [editing, setEditing] = useState<Partner | 'new'>();
   const [error, setError] = useState<string>();
-  const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => api<Partner[]>(`/businesses/${businessId}/partners`).then(setPartners), [businessId]);
+  async function load() {
+    const p = new URLSearchParams();
+    if (role) p.set('role', role);
+    if (q.trim()) p.set('q', q.trim());
+    setRows(await api<Partner[]>(`/businesses/${businessId}/partners?${p}`));
+  }
+
   useEffect(() => {
-    load().catch((e) => setError(e.message));
-  }, [load]);
-
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(undefined);
-    try {
-      const body = Object.fromEntries(Object.entries(form).filter(([, v]) => v !== ''));
-      await api(`/businesses/${businessId}/partners`, { method: 'POST', json: body });
-      setForm(empty);
-      setShowForm(false);
-      await load();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function toggleActive(p: Partner) {
-    setError(undefined);
-    try {
-      await api(`/businesses/${businessId}/partners/${p.id}`, { method: 'PATCH', json: { isActive: !p.isActive } });
-      await load();
-    } catch (err) {
-      setError((err as Error).message);
-    }
-  }
-
-  const set = (k: keyof typeof empty) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
+    const t = setTimeout(() => load().catch((e) => setError(e.message)), 200);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [businessId, role, q]);
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Partnerët</h1>
-        {canManage && <button className="btn" onClick={() => setShowForm((s) => !s)}>{showForm ? 'Mbyll' : 'Partner i ri'}</button>}
+        {canManage && <button className="btn" onClick={() => setEditing(editing === 'new' ? undefined : 'new')}>Partner i ri</button>}
       </div>
+
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
 
-      {showForm && (
-        <form className="card grid gap-4 sm:grid-cols-2" onSubmit={save}>
-          <div>
-            <label className="label" htmlFor="p-name">Emri</label>
-            <input className="input" id="p-name" required value={form.name} onChange={set('name')} />
-          </div>
-          <div>
-            <label className="label" htmlFor="p-kind">Lloji</label>
-            <select className="input" id="p-kind" value={form.kind} onChange={set('kind')}>
-              {Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="label" htmlFor="p-nui">NUI (9 shifra)</label>
-            <input className="input" id="p-nui" inputMode="numeric" value={form.nui} onChange={set('nui')} />
-          </div>
-          <div>
-            <label className="label" htmlFor="p-vat">Numri i TVSH-së</label>
-            <input className="input" id="p-vat" value={form.vatNumber} onChange={set('vatNumber')} />
-          </div>
-          <div>
-            <label className="label" htmlFor="p-addr">Adresa</label>
-            <input className="input" id="p-addr" value={form.address} onChange={set('address')} />
-          </div>
-          <div>
-            <label className="label" htmlFor="p-mun">Komuna</label>
-            <input className="input" id="p-mun" value={form.municipality} onChange={set('municipality')} />
-          </div>
-          <div>
-            <label className="label" htmlFor="p-email">Email</label>
-            <input className="input" id="p-email" type="email" value={form.email} onChange={set('email')} />
-          </div>
-          <div>
-            <label className="label" htmlFor="p-phone">Telefoni</label>
-            <input className="input" id="p-phone" value={form.phone} onChange={set('phone')} />
-          </div>
-          <div className="sm:col-span-2">
-            <button className="btn" disabled={busy}>Ruaj partnerin</button>
-          </div>
-        </form>
+      {editing && (
+        <div className="card">
+          <PartnerForm
+            key={editing === 'new' ? 'new' : editing.id}
+            businessId={businessId}
+            partner={editing === 'new' ? undefined : editing}
+            onCancel={() => setEditing(undefined)}
+            onSaved={async () => {
+              setEditing(undefined);
+              await load();
+            }}
+          />
+        </div>
       )}
 
-      <div className="card p-0">
+      <div className="flex flex-wrap gap-3">
+        <input className="input max-w-xs" placeholder="Kërko emrin ose NUI…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Kërko" />
+        <select className="input w-44" value={role} onChange={(e) => setRole(e.target.value as typeof role)} aria-label="Lloji">
+          <option value="">Të gjithë</option>
+          <option value="customer">Klientët</option>
+          <option value="supplier">Furnitorët</option>
+        </select>
+      </div>
+
+      <div className="card overflow-x-auto p-0">
         <table className="table">
           <thead>
-            <tr><th>Emri</th><th className="w-40">Lloji</th><th className="w-32">NUI</th><th>Adresa</th><th className="w-28">Statusi</th></tr>
+            <tr><th>Emri</th><th className="w-32">NUI</th><th>Adresa</th><th>Kontakti</th><th className="w-40">Roli</th>{canReports && <th className="w-20" />}</tr>
           </thead>
           <tbody>
-            {partners.map((p) => (
-              <tr key={p.id} className={p.isActive ? '' : 'text-slate-400'}>
+            {rows?.map((p) => (
+              <tr key={p.id} className={canManage ? 'cursor-pointer hover:bg-slate-50' : ''} onClick={() => canManage && setEditing(p)}>
                 <td className="font-medium">{p.name}</td>
-                <td>{KIND_LABEL[p.kind]}</td>
                 <td className="tabular-nums">{p.nui ?? '—'}</td>
-                <td>{[p.address, p.municipality].filter(Boolean).join(', ') || '—'}</td>
-                <td>
-                  {canManage ? (
-                    <button className="text-sm text-blue-700 hover:underline" onClick={() => toggleActive(p)}>{p.isActive ? 'Aktiv' : 'Joaktiv'}</button>
-                  ) : p.isActive ? 'Aktiv' : 'Joaktiv'}
+                <td>{[p.address, p.city].filter(Boolean).join(', ') || '—'}</td>
+                <td className="text-slate-600">{[p.email, p.phone].filter(Boolean).join(' · ') || '—'}</td>
+                <td className="space-x-1">
+                  {p.isCustomer && <span className="rounded bg-blue-50 px-2 py-0.5 text-xs text-blue-800">Klient</span>}
+                  {p.isSupplier && <span className="rounded bg-violet-50 px-2 py-0.5 text-xs text-violet-800">Furnitor</span>}
                 </td>
+                {canReports && (
+                  <td>
+                    <Link className="text-sm text-blue-700 hover:underline" onClick={(e) => e.stopPropagation()}
+                      href={`/b/${businessId}/reports/partner?partner=${p.id}&kind=${!p.isCustomer && p.isSupplier ? 'purchase' : 'sales'}`}>Kartela</Link>
+                  </td>
+                )}
               </tr>
             ))}
-            {partners.length === 0 && <tr><td colSpan={5} className="text-center text-slate-500">Nuk ka ende partnerë. Shto klientët dhe furnitorët për t’i përdorur te faturat.</td></tr>}
+            {rows?.length === 0 && <tr><td colSpan={canReports ? 6 : 5} className="text-center text-slate-500">Nuk ka partnerë.</td></tr>}
           </tbody>
         </table>
       </div>

@@ -39,3 +39,81 @@ body {
 .table th.num {
   @apply text-right;
 }
+
+@media screen {
+  body {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  html:has(.business-menu[open]) { overflow: hidden; }
+  .business-menu { overscroll-behavior: contain; }
+  .mobile-install > span { position: static; width: 100%; }
+}
+
+@media screen and (width < 48rem) {
+  .input, .btn, .btn-secondary { min-height: 44px; }
+  .input { min-width: 0; max-width: 100%; font-size: 1rem; }
+  .card { min-width: 0; padding: 1rem; }
+  .card.p-0 { padding: 0; }
+  .card:has(> .table) { overflow-x: auto; }
+  .table th, .table td { padding: 0.65rem 0.5rem; }
+
+  /* Fushat mbeten në të njëjtin formular edhe pas rrotullimit të telefonit. */
+  .invoice-lines { display: block; min-width: 0 !important; }
+  .invoice-lines thead { display: none; }
+  .invoice-lines tbody { display: block; counter-reset: line; }
+  .invoice-lines tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+    padding: 1rem;
+    border-bottom: 1px solid #cbd5e1;
+    counter-increment: line;
+  }
+  .invoice-lines tr::before {
+    content: 'Rreshti ' counter(line);
+    grid-column: 1 / -1;
+    font-weight: 600;
+    color: #1e40af;
+  }
+  .invoice-lines td {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .invoice-lines [data-wide] { grid-column: 1 / -1; }
+  .invoice-lines [data-field]::before {
+    display: block;
+    margin-bottom: 0.25rem;
+    content: attr(data-field);
+    font-weight: 500;
+    color: #475569;
+  }
+  .invoice-lines td.num { text-align: left; font-weight: 600; white-space: normal; }
+  .invoice-lines td:last-child { text-align: right; }
+  .access-list, .access-list tbody { display: block; }
+  .access-list thead, .access-list td:empty { display: none; }
+  .access-list tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.4rem;
+    border-top: 1px solid #e2e8f0;
+    padding: 1rem;
+  }
+  .access-list td { padding: 0; border: 0; overflow-wrap: anywhere; }
+  .access-list td[data-field] {
+    display: grid;
+    grid-template-columns: 4.5rem minmax(0, 1fr);
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .access-list td[data-field]::before { content: attr(data-field); color: #475569; }
+  .access-list button { min-height: 44px; }
+}
+
+/* Printohet vetëm ky element (p.sh. kuponi i përkohshëm i arkës pa lidhje) */
+@media print {
+  body:has(.print-solo) * { visibility: hidden; }
+  body:has(.print-solo) .print-solo, body:has(.print-solo) .print-solo * { visibility: visible; }
+  body:has(.print-solo) .print-solo { position: absolute; left: 0; top: 0; }
+}

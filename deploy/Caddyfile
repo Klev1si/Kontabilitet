@@ -1,0 +1,16 @@
+# HTTPS automatik (Let's Encrypt) për domenin; pa domen përdor p.sh. 203.0.113.10.sslip.io
+{$DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+		-Server
+	}
+	# Ngarkimet (ekstraktet, bashkëngjitjet) deri në 25 MB
+	request_body {
+		max_size 25MB
+	}
+	reverse_proxy web:3000
+}

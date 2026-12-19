@@ -61,7 +61,7 @@ export class OwnerTaxService {
   constructor(private readonly dbs: DbService, private readonly ledger: LedgerService) {}
 
   getSettings(ctx: BusinessContext) {
-    return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => this.loadSettings(tx));
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => this.loadSettings(tx, ctx.permissions.includes('business.manage')));
   }
 
   saveSettings(ctx: BusinessContext, input: SettingsInput) {
@@ -77,15 +77,15 @@ export class OwnerTaxService {
       };
       await tx.insert(ownerTaxSettings).values({ businessId: ctx.businessId, ...values })
         .onConflictDoUpdate({ target: ownerTaxSettings.businessId, set: values });
-      await this.ledger.audit(tx, ctx, 'update', 'owner_tax_settings', ctx.businessId, values);
-      return this.loadSettings(tx);
+      await this.ledger.audit(tx, ctx, 'update', 'owner_tax_settings', ctx.businessId, { ...values, ownerPersonalNo: undefined });
+      return this.loadSettings(tx, ctx.permissions.includes('business.manage'));
     });
   }
 
   /** Pasqyra e vitit: tremujorët (IS ose IL), kontributet, deklarata vjetore (PD) dhe afatet. */
   overview(ctx: BusinessContext, year: number, today = new Date().toISOString().slice(0, 10)) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
-      const settings = await this.loadSettings(tx);
+      const settings = await this.loadSettings(tx, ctx.permissions.includes('business.manage'));
       const [biz] = await tx.select({ vatRegistered: businesses.vatRegistered }).from(businesses).where(eq(businesses.id, ctx.businessId));
       const services = new Set(settings.servicesAccountCodes);
 
@@ -97,7 +97,7 @@ export class OwnerTaxService {
           join accounts a on a.id = l.account_id
          where a.type in ('revenue', 'expense')
            and e.date >= ${`${year}-01-01`}::date and e.date <= ${`${year}-12-31`}::date
-           and e.source not in ('year_close', 'year_close_reversal')
+           and e.source <> 'closing' and not exists (select 1 from journal_entries orig where orig.id=e.reversal_of and orig.source='closing')
          group by 1, a.code, a.type`);
 
       const payments = await tx.select().from(ownerTaxPayments)
@@ -208,14 +208,13 @@ export class OwnerTaxService {
       const drawings = await this.drawingsAccount(tx, ctx);
       const label = input.quarter === 0 ? `deklarata vjetore PD ${input.year}` : `TM${input.quarter} ${input.year}`;
       const description = input.kind === 'tax' ? `Tatimi në të ardhura personale i pronarit, ${label}` : `Kontributet pensionale të pronarit, ${label}`;
-      const entryId = await this.ledger.insertDraftInTx(tx, ctx, {
+      const entryId = await this.ledger.insertEntry(tx, ctx, { post: true,
         date: input.date, description, source: 'owner_tax',
         lines: [
           { accountId: drawings, debit: input.amount, credit: '0', memo: description },
           { accountId: input.moneyAccountId, debit: '0', credit: input.amount },
         ],
       });
-      await this.ledger.postInTx(tx, ctx, entryId);
       const id = randomUUID();
       await tx.insert(ownerTaxPayments).values({
         id, businessId: ctx.businessId, year: input.year, quarter: input.quarter, kind: input.kind, date: input.date, amount: input.amount,
@@ -229,10 +228,10 @@ export class OwnerTaxService {
 
   cancelPayment(ctx: BusinessContext, id: string, input: z.infer<typeof CancelPaymentSchema>) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
-      const [p] = await tx.select().from(ownerTaxPayments).where(eq(ownerTaxPayments.id, id));
+      const [p] = await tx.select().from(ownerTaxPayments).where(eq(ownerTaxPayments.id, id)).for('update');
       if (!p) throw new NotFoundException('Pagesa nuk u gjet');
       if (p.cancelledAt) throw new BadRequestException('Pagesa është anuluar tashmë');
-      const reversal = p.journalEntryId ? await this.ledger.insertReversal(tx, ctx, p.journalEntryId, input.date ?? p.date, 'owner_tax') : null;
+      const reversal = p.journalEntryId ? await this.ledger.reverseInTx(tx, ctx, p.journalEntryId, input.date ?? p.date) : null;
       await tx.update(ownerTaxPayments).set({ cancelledAt: new Date(), reversalEntryId: reversal }).where(eq(ownerTaxPayments.id, id));
       await this.ledger.audit(tx, ctx, 'cancel', 'owner_tax_payment', id, input);
       const [out] = await tx.select().from(ownerTaxPayments).where(eq(ownerTaxPayments.id, id));
@@ -242,11 +241,11 @@ export class OwnerTaxService {
 
   // ---------- Brendshme ----------
 
-  private async loadSettings(tx: Tx): Promise<Settings> {
+  private async loadSettings(tx: Tx, includePersonalNo: boolean): Promise<Settings> {
     const [s] = await tx.select().from(ownerTaxSettings);
     if (!s) return { ...DEFAULT_SETTINGS };
     return {
-      regime: s.regime, ownerName: s.ownerName, ownerPersonalNo: s.ownerPersonalNo, servicesAccountCodes: s.servicesAccountCodes,
+      regime: s.regime, ownerName: s.ownerName, ownerPersonalNo: includePersonalNo ? s.ownerPersonalNo : null, servicesAccountCodes: s.servicesAccountCodes,
       advanceMethod: s.advanceMethod, priorYearTax: s.priorYearTax,
     };
   }

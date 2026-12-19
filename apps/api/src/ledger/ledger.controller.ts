@@ -5,7 +5,6 @@ import { ZodPipe } from '../common/zod.pipe';
 import { CreateAccountSchema, CreateEntrySchema, LedgerService, type CreateEntryInput } from './ledger.service';
 
 const DateRange = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() });
-const YearQuery = z.object({ year: z.coerce.number().int().min(2000).max(2100) });
 const ReverseSchema = z.object({ date: z.iso.date().optional() });
 
 @Controller('businesses/:businessId')
@@ -76,19 +75,6 @@ export class LedgerController {
     return this.ledger.listPeriods(ctx);
   }
 
-  @Get('periods/overview')
-  @RequirePermission('journal.read')
-  overview(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(YearQuery)) q: z.infer<typeof YearQuery>) {
-    return this.ledger.periodOverview(ctx, q.year);
-  }
-
-  @Post('periods/:year/:month/reopen')
-  @HttpCode(200)
-  @RequirePermission('period.reopen')
-  reopen(@Ctx() ctx: BusinessContext, @Param('year', ParseIntPipe) year: number, @Param('month', ParseIntPipe) month: number) {
-    return this.ledger.reopenPeriod(ctx, year, month);
-  }
-
   @Post('periods/:year/:month/close')
   @HttpCode(200)
   @RequirePermission('period.close')
@@ -96,31 +82,10 @@ export class LedgerController {
     return this.ledger.closePeriod(ctx, year, month);
   }
 
-  @Get('year-closings/:year')
-  @RequirePermission('journal.read')
-  yearClose(@Ctx() ctx: BusinessContext, @Param('year', ParseIntPipe) year: number) {
-    return this.ledger.yearCloseOverview(ctx, year);
-  }
-
-  @Post('year-closings/:year/close')
+  @Post('periods/:year/:month/reopen')
   @HttpCode(200)
   @RequirePermission('period.close')
-  closeYear(@Ctx() ctx: BusinessContext, @Param('year', ParseIntPipe) year: number) {
-    return this.ledger.closeYear(ctx, year);
+  reopen(@Ctx() ctx: BusinessContext, @Param('year', ParseIntPipe) year: number, @Param('month', ParseIntPipe) month: number) {
+    return this.ledger.reopenPeriod(ctx, year, month);
   }
-
-  @Post('year-closings/:year/reopen')
-  @HttpCode(200)
-  @RequirePermission('period.reopen')
-  reopenYear(@Ctx() ctx: BusinessContext, @Param('year', ParseIntPipe) year: number) {
-    return this.ledger.reopenYear(ctx, year);
-  }
-
-  /** Kontrolli i integritetit të regjistrit të auditimit (zinxhiri hash). */
-  @Get('audit/verify')
-  @RequirePermission('reports.read')
-  verifyAudit(@Ctx() ctx: BusinessContext) {
-    return this.ledger.verifyAudit(ctx);
-  }
-
 }

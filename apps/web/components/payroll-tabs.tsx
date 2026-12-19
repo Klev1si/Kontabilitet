@@ -5,7 +5,6 @@ import { useParams, usePathname } from 'next/navigation';
 
 const TABS = [
   { href: 'payroll', label: 'Listat mujore', exact: true },
-  { href: 'payroll/employees', label: 'Punonjësit' },
   { href: 'payroll/book', label: 'Libri i pagave' },
 ];
 

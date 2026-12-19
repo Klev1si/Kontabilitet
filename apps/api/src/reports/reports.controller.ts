@@ -1,13 +1,13 @@
-import { Controller, Get, Query, Res, UseGuards } from '@nestjs/common';
-import type { Response } from 'express';
+import { Controller, Get, ParseUUIDPipe, Param, Query, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
 import { ZodPipe } from '../common/zod.pipe';
 import { ReportsService } from './reports.service';
 
-const DateRange = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() });
-const AsOf = z.object({ asOf: z.iso.date() });
-const BookQuery = z.object({ kind: z.enum(['sale', 'purchase']), from: z.iso.date(), to: z.iso.date() });
+const Range = z.object({ from: z.iso.date(), to: z.iso.date() });
+const IncomeQuery = Range.extend({ compare: z.enum(['0', '1']).optional() });
+const AtDate = z.object({ date: z.iso.date() });
+const Kind = z.enum(['sales', 'purchase']);
 
 @Controller('businesses/:businessId/reports')
 @UseGuards(BusinessGuard)
@@ -16,29 +16,47 @@ export class ReportsController {
 
   @Get('income-statement')
   @RequirePermission('reports.read')
-  income(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(DateRange)) q: z.infer<typeof DateRange>) {
-    return this.reports.incomeStatement(ctx, q.from, q.to);
+  income(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(IncomeQuery)) q: z.infer<typeof IncomeQuery>) {
+    return this.reports.incomeStatement(ctx, q.from, q.to, q.compare === '1');
+  }
+
+  @Get('cash-flow')
+  @RequirePermission('reports.read')
+  cashFlow(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(Range)) q: z.infer<typeof Range>) {
+    return this.reports.cashFlow(ctx, q.from, q.to);
+  }
+
+  @Get('equity-changes')
+  @RequirePermission('reports.read')
+  equity(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(Range)) q: z.infer<typeof Range>) {
+    return this.reports.equityChanges(ctx, q.from, q.to);
   }
 
   @Get('balance-sheet')
   @RequirePermission('reports.read')
-  balance(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(AsOf)) q: z.infer<typeof AsOf>) {
-    return this.reports.balanceSheet(ctx, q.asOf);
+  balanceSheet(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(AtDate)) q: z.infer<typeof AtDate>) {
+    return this.reports.balanceSheet(ctx, q.date);
   }
 
-  @Get('vat-book')
+  @Get('accounts/:accountId/ledger')
   @RequirePermission('reports.read')
-  vatBook(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(BookQuery)) q: z.infer<typeof BookQuery>) {
-    return this.reports.vatBook(ctx, q.kind, q.from, q.to);
+  ledger(@Ctx() ctx: BusinessContext, @Param('accountId', ParseUUIDPipe) accountId: string, @Query(new ZodPipe(Range)) q: z.infer<typeof Range>) {
+    return this.reports.accountLedger(ctx, accountId, q.from, q.to);
   }
 
-  /** Skedari Excel për ngarkim te EDI (Shërbimet → Libri i Shitjes / Libri i Blerjes → Ngarko Librin). */
-  @Get('vat-book/edi.xlsx')
+  @Get('partners/:partnerId/statement')
   @RequirePermission('reports.read')
-  async vatBookXlsx(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(BookQuery)) q: z.infer<typeof BookQuery>, @Res() res: Response) {
-    const f = await this.reports.vatBookXlsx(ctx, q.kind, q.from, q.to);
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="${f.fileName}"`);
-    res.send(f.data);
+  statement(
+    @Ctx() ctx: BusinessContext,
+    @Param('partnerId', ParseUUIDPipe) partnerId: string,
+    @Query(new ZodPipe(Range.extend({ kind: Kind }))) q: z.infer<typeof Range> & { kind: z.infer<typeof Kind> },
+  ) {
+    return this.reports.partnerStatement(ctx, partnerId, q.kind, q.from, q.to);
+  }
+
+  @Get('aging')
+  @RequirePermission('reports.read')
+  aging(@Ctx() ctx: BusinessContext, @Query(new ZodPipe(AtDate.extend({ kind: Kind }))) q: z.infer<typeof AtDate> & { kind: z.infer<typeof Kind> }) {
+    return this.reports.aging(ctx, q.kind, q.date);
   }
 }
