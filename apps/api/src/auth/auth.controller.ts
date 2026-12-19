@@ -1,7 +1,7 @@
 import { Body, ConflictException, Controller, Get, HttpCode, Logger, Param, ParseUUIDPipe, Post, Put, Req, Res, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { hash, verify } from '@node-rs/argon2';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -24,6 +24,10 @@ const VerifySchema = CodeSchema.extend({ challenge: z.string().min(10) });
 const PasswordSchema = z.object({ password: z.string().min(1, 'Shkruaj fjalëkalimin') });
 const DisableSchema = PasswordSchema.extend({ code: z.string().trim().min(6, 'Shkruaj kodin').max(20) });
 const RequireSchema = z.object({ requireTwoFactor: z.boolean() });
+const ChangePassword = z.object({
+  currentPassword: z.string().min(1).max(200),
+  newPassword: z.string().min(12, 'Përdor të paktën 12 karaktere').max(200),
+}).refine(v => v.currentPassword !== v.newPassword, 'Zgjidh një fjalëkalim të ri');
 
 type LoginResult = 'success' | 'bad_password' | 'unknown_user' | 'two_factor_required' | 'two_factor_failed' | 'two_factor_success';
 
@@ -59,7 +63,7 @@ export class AuthController {
   @HttpCode(200)
   async login(@Body(new ZodPipe(LoginSchema)) body: z.infer<typeof LoginSchema>, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const [u] = await this.dbs.db
-      .select({ id: users.id, passwordHash: users.passwordHash, twoFactor: users.twoFactorEnabledAt })
+      .select({ id: users.id, passwordHash: users.passwordHash, twoFactor: users.twoFactorEnabledAt, version: users.sessionVersion })
       .from(users)
       .where(eq(sql`lower(${users.email})`, body.email.toLowerCase()));
     // Verifikojmë edhe kur përdoruesi nuk ekziston, që koha e përgjigjes të mos tregojë asgjë.
@@ -71,10 +75,10 @@ export class AuthController {
     // Me verifikim me dy hapa: ende pa sesion, vetëm një token i shkurtër për hapin e dytë.
     if (u.twoFactor) {
       await this.record(req, body.email, 'two_factor_required', u.id);
-      return { twoFactorRequired: true, challenge: await this.twoFactor.challenge(u.id) };
+      return { twoFactorRequired: true, challenge: await this.twoFactor.challenge(u.id, u.version) };
     }
     await this.record(req, body.email, 'success', u.id);
-    return { userId: u.id, ...(await this.startSession(res, u.id)) };
+    return { userId: u.id, ...(await this.startSession(res, u.id, u.version)) };
   }
 
   /** Hapi i dytë i kyçjes: kodi nga aplikacioni ose një kod rezervë. */
@@ -82,7 +86,7 @@ export class AuthController {
   @Post('login/verify')
   @HttpCode(200)
   async verifyLogin(@Body(new ZodPipe(VerifySchema)) body: z.infer<typeof VerifySchema>, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const userId = await this.twoFactor.userFromChallenge(body.challenge);
+    const { userId, version } = await this.twoFactor.userFromChallenge(body.challenge);
     const [u] = await this.dbs.db.select({ email: users.email }).from(users).where(eq(users.id, userId));
     let method: Awaited<ReturnType<TwoFactorService['verifyCode']>>;
     try {
@@ -92,7 +96,7 @@ export class AuthController {
       throw e;
     }
     await this.record(req, u?.email ?? '', 'two_factor_success', userId);
-    await this.setSession(res, userId);
+    await setSession(this.jwt, res, userId, false, version);
     const recoveryCodesLeft = method === 'recovery' ? (await this.twoFactor.status(userId)).recoveryCodesLeft : undefined;
     return { userId, method, recoveryCodesLeft };
   }
@@ -116,7 +120,7 @@ export class AuthController {
   @HttpCode(200)
   async twoFactorEnable(@Req() req: AuthedRequest, @Body(new ZodPipe(CodeSchema)) body: z.infer<typeof CodeSchema>, @Res({ passthrough: true }) res: Response) {
     const r = await this.twoFactor.enable(req.userId, body.code);
-    await this.setSession(res, req.userId);
+    await setSession(this.jwt, res, req.userId, false, req.sessionVersion);
     return r;
   }
 
@@ -141,6 +145,24 @@ export class AuthController {
   @Put('firms/:firmId/two-factor')
   setFirmTwoFactor(@Req() req: AuthedRequest, @Param('firmId', ParseUUIDPipe) firmId: string, @Body(new ZodPipe(RequireSchema)) body: z.infer<typeof RequireSchema>) {
     return this.twoFactor.setFirmRequirement(req.userId, firmId, body.requireTwoFactor);
+  }
+
+  @Post('password')
+  @HttpCode(204)
+  async changePassword(
+    @Req() req: AuthedRequest, @Res({ passthrough: true }) res: Response,
+    @Body(new ZodPipe(ChangePassword)) input: z.infer<typeof ChangePassword>,
+  ) {
+    const [account] = await this.dbs.db.select({ hash: users.passwordHash }).from(users).where(eq(users.id, req.userId));
+    if (!account || !(await verify(account.hash, input.currentPassword))) {
+      throw new UnauthorizedException('Fjalëkalimi aktual është i gabuar.');
+    }
+    const [updated] = await this.dbs.db.update(users)
+      .set({ passwordHash: await hash(input.newPassword), sessionVersion: req.sessionVersion + 1 })
+      .where(and(eq(users.id, req.userId), eq(users.sessionVersion, req.sessionVersion), eq(users.passwordHash, account.hash)))
+      .returning({ version: users.sessionVersion });
+    if (!updated) throw new ConflictException('Llogaria ka ndryshuar. Kyçu përsëri.');
+    await setSession(this.jwt, res, req.userId, false, updated.version);
   }
 
   @AllowDuringSetup()
@@ -181,9 +203,9 @@ export class AuthController {
   }
 
   /** Pa verifikim me dy hapa, por në një zyrë që e kërkon: sesion i kufizuar vetëm për aktivizimin. */
-  private async startSession(res: Response, userId: string) {
+  private async startSession(res: Response, userId: string, version: number) {
     const setup = (await this.twoFactor.requiredBy(userId)).length > 0;
-    await setSession(this.jwt, res, userId, setup);
+    await setSession(this.jwt, res, userId, setup, version);
     return setup ? { twoFactorSetupRequired: true } : {};
   }
 }

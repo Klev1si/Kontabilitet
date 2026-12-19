@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/lib/api';
+import { PasswordField } from '@/components/password-field';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -13,6 +14,11 @@ export default function RegisterPage() {
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.currentTarget));
+    if (f.password !== f.confirmPassword) {
+      setError('Fjalëkalimet nuk përputhen.');
+      return;
+    }
+    delete f.confirmPassword;
     setBusy(true);
     setError(undefined);
     try {
@@ -41,10 +47,8 @@ export default function RegisterPage() {
           <label className="label" htmlFor="email">Email</label>
           <input className="input" id="email" name="email" type="email" required />
         </div>
-        <div>
-          <label className="label" htmlFor="password">Fjalëkalimi (të paktën 12 karaktere)</label>
-          <input className="input" id="password" name="password" type="password" minLength={12} required autoComplete="new-password" />
-        </div>
+        <PasswordField name="password" label="Fjalëkalimi (të paktën 12 karaktere)" fresh />
+        <PasswordField name="confirmPassword" label="Konfirmo fjalëkalimin" fresh />
         {error && <p className="text-sm text-red-700">{error}</p>}
         <button className="btn w-full" disabled={busy}>Krijo llogarinë</button>
       </form>

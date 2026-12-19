@@ -2,6 +2,9 @@ import { CanActivate, ExecutionContext, ForbiddenException, Injectable, SetMetad
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
+import { eq } from 'drizzle-orm';
+import { DbService } from '../db/db.service';
+import { users } from '../db/schema';
 
 export const SESSION_COOKIE = 'kt_session';
 export const IS_PUBLIC = 'isPublic';
@@ -11,15 +14,16 @@ export const ALLOW_SETUP = 'allowTwoFactorSetup';
 export const AllowDuringSetup = () => SetMetadata(ALLOW_SETUP, true);
 
 /** `scope: 'setup'`: sesion që lejon vetëm aktivizimin e verifikimit me dy hapa */
-export type SessionPayload = { sub: string; scope?: 'setup'; purpose?: string };
+export type SessionPayload = { sub: string; scope?: 'setup'; purpose?: string; version?: number };
 
-export type AuthedRequest = Request & { userId: string };
+export type AuthedRequest = Request & { userId: string; sessionVersion: number };
 
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(
     private readonly jwt: JwtService,
     private readonly reflector: Reflector,
+    private readonly dbs: DbService,
   ) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
@@ -36,6 +40,9 @@ export class AuthGuard implements CanActivate {
     }
     // Tokenët me qëllim tjetër (p.sh. hapi i dytë i kyçjes) nuk janë sesion.
     if (payload.purpose || !payload.sub) throw new UnauthorizedException('Duhet të kyçeni');
+    const [account] = await this.dbs.db.select({ version: users.sessionVersion }).from(users).where(eq(users.id, payload.sub));
+    if (!account || account.version !== (payload.version ?? 0)) throw new UnauthorizedException('Sesioni ka skaduar');
+    req.sessionVersion = account.version;
     req.userId = payload.sub;
     if (payload.scope === 'setup' && !this.reflector.getAllAndOverride<boolean>(ALLOW_SETUP, [ctx.getHandler(), ctx.getClass()])) {
       throw new ForbiddenException({ statusCode: 403, code: 'two_factor_setup_required', message: 'Zyra kërkon verifikimin me dy hapa. Aktivizoje te Cilësimet.' });

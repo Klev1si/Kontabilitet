@@ -39,6 +39,47 @@ describe('Verifikimi me dy hapa (TOTP)', () => {
     await app?.close();
   });
 
+  it('ndryshimi i fjalëkalimit ruan sesionin aktual dhe mbyll sesionet e tjera', async () => {
+    const current = agent();
+    const other = agent();
+    const email = 'password-change@test.ks';
+    const newPassword = 'fjalekalimi-i-ri-2026';
+    const change = { currentPassword: PASSWORD, newPassword };
+    await current.post('/auth/register').send({ firmName: 'Zyra Test', fullName: 'Test User', email, password: PASSWORD }).expect(201);
+    await other.post('/auth/login').send({ email, password: PASSWORD }).expect(200);
+    await agent().post('/auth/password').send(change).expect(401);
+    await current.post('/auth/password').send({ ...change, currentPassword: 'gabim' }).expect(401);
+    await current.post('/auth/password').send({ ...change, newPassword: 'shkurt' }).expect(400);
+    await current.post('/auth/password').send({ ...change, newPassword: PASSWORD }).expect(400);
+    await other.get('/auth/me').expect(200);
+    await current.post('/auth/password').send(change).expect(204);
+    await current.get('/auth/me').expect(200);
+    await other.get('/auth/me').expect(401);
+    await agent().post('/auth/login').send({ email, password: PASSWORD }).expect(401);
+    const fresh = agent();
+    await fresh.post('/auth/login').send({ email, password: newPassword }).expect(200);
+    await fresh.get('/auth/me').expect(200);
+  });
+
+  it('ndryshimi i fjalëkalimit zhvlerëson sfidat e hapura për kodin e dytë', async () => {
+    const current = agent();
+    const email = 'password-2fa@test.ks';
+    const newPassword = 'fjalekalimi-i-ri-2026';
+    await current.post('/auth/register').send({ firmName: 'Zyra Test', fullName: 'Test User', email, password: PASSWORD }).expect(201);
+    const setup = await current.post('/auth/2fa/setup').send({ password: PASSWORD }).expect(200);
+    const codeFor = () => totpCode(setup.body.secret, totpStep(now));
+    await current.post('/auth/2fa/enable').send({ code: codeFor() }).expect(200);
+    const old = await agent().post('/auth/login').send({ email, password: PASSWORD }).expect(200);
+    await current.post('/auth/password').send({ currentPassword: PASSWORD, newPassword }).expect(204);
+    now += 30_000;
+    vi.setSystemTime(now);
+    await agent().post('/auth/login/verify').send({ challenge: old.body.challenge, code: codeFor() }).expect(401);
+    const fresh = agent();
+    const login = await fresh.post('/auth/login').send({ email, password: newPassword }).expect(200);
+    await fresh.post('/auth/login/verify').send({ challenge: login.body.challenge, code: codeFor() }).expect(200);
+    await fresh.get('/auth/me').expect(200);
+  });
+
   it('pa 2FA: statusi joaktiv, kyçja jep sesion menjëherë', async () => {
     expect((await owner.get('/auth/2fa')).body).toEqual({ enabled: false, enabledAt: null, pending: false, recoveryCodesLeft: 0, requiredBy: [] });
     const me = (await owner.get('/auth/me')).body;

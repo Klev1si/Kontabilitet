@@ -37,6 +37,7 @@ export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
   email: text('email').notNull(),
   passwordHash: text('password_hash').notNull(),
+  sessionVersion: integer('session_version').notNull().default(0),
   fullName: text('full_name').notNull(),
   /** Verifikimi me dy hapa (TOTP): sekreti i enkriptuar, aktiv kur `twoFactorEnabledAt` ka vlerë */
   twoFactorSecret: text('two_factor_secret'),

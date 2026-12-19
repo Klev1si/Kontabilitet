@@ -106,15 +106,15 @@ export class TwoFactorService {
   // ---------- Kyçja ----------
 
   /** Tokeni i shkurtër që lidh hapin e dytë me fjalëkalimin e verifikuar (nuk është sesion). */
-  challenge(userId: string) {
-    return this.jwt.signAsync({ sub: userId, purpose: '2fa' }, { expiresIn: `${CHALLENGE_MINUTES}m` });
+  challenge(userId: string, version: number) {
+    return this.jwt.signAsync({ sub: userId, purpose: '2fa', version }, { expiresIn: `${CHALLENGE_MINUTES}m` });
   }
 
   async userFromChallenge(token: string) {
     try {
-      const p = await this.jwt.verifyAsync<{ sub: string; purpose?: string }>(token);
-      if (p.purpose !== '2fa') throw new Error();
-      return p.sub;
+      const p = await this.jwt.verifyAsync<{ sub: string; purpose?: string; version?: number }>(token);
+      if (p.purpose !== '2fa' || (await this.user(p.sub)).sessionVersion !== (p.version ?? 0)) throw new Error();
+      return { userId: p.sub, version: p.version ?? 0 };
     } catch {
       throw new UnauthorizedException('Koha për kodin skadoi. Kyçu përsëri.');
     }

@@ -6,6 +6,7 @@ import { api, type Me } from '@/lib/api';
 import { TopBar } from '@/components/top-bar';
 import { FirmTwoFactor, TwoFactorSettings } from '@/components/two-factor-settings';
 import { LoginHistory } from '@/components/login-history';
+import { ChangePassword } from '@/components/change-password';
 
 type Prefs = { deadlineDigest: boolean; digestDays: number[]; digestChoices: number[] };
 type Feed = { active: boolean; createdAt: string | null; lastUsedAt: string | null };
@@ -64,6 +65,7 @@ function Settings() {
             <div className="text-slate-500">{me.email}</div>
           </div>
         )}
+        {me && !me.twoFactorSetupRequired && <ChangePassword />}
         {recoveryLeft !== null && (
           <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
             U kyçe me një kod rezervë. Të kanë mbetur {recoveryLeft}. Nëse e ke humbur telefonin, krijo kode të reja ose çaktivizo dhe riaktivizo verifikimin me telefonin e ri.

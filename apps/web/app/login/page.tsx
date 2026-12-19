@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/lib/api';
+import { PasswordField } from '@/components/password-field';
 
 type LoginResult = { userId?: string; twoFactorRequired?: boolean; challenge?: string; twoFactorSetupRequired?: boolean };
 type VerifyResult = { userId: string; method: 'totp' | 'recovery'; recoveryCodesLeft?: number };
@@ -66,10 +67,7 @@ export default function LoginPage() {
             <label className="label" htmlFor="email">Email</label>
             <input className="input" id="email" name="email" type="email" required autoComplete="email" />
           </div>
-          <div>
-            <label className="label" htmlFor="password">Fjalëkalimi</label>
-            <input className="input" id="password" name="password" type="password" required autoComplete="current-password" />
-          </div>
+          <PasswordField name="password" label="Fjalëkalimi" />
           {error && <p className="text-sm text-red-700">{error}</p>}
           <button className="btn w-full" disabled={busy}>{busy ? 'Duke u kyçur…' : 'Kyçu'}</button>
         </form>
