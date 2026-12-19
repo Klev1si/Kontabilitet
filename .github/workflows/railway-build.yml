@@ -15,7 +15,7 @@ jobs:
       matrix:
         service: [api, web]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Build Railway image
@@ -24,7 +24,7 @@ jobs:
         if: matrix.service == 'web'
         run: |
           docker run -d --name web -p 127.0.0.1:3000:3000 app
-          curl -fsS --retry 8 --retry-connrefused --retry-delay 2 http://127.0.0.1:3000/login -o /dev/null || { docker logs web; exit 1; }
+          curl -fsS --retry 12 --retry-all-errors --retry-delay 2 http://127.0.0.1:3000/login -o /dev/null || { docker logs web; exit 1; }
       - name: Check migrations and API on a disposable database
         if: matrix.service == 'api'
         run: |
@@ -36,6 +36,7 @@ jobs:
             -e DATABASE_URL=postgres://kontabilist_app:ci-app@db/postgres \
             -e JWT_SECRET="$(openssl rand -hex 32)" -e TWO_FACTOR_SECRET="$(openssl rand -hex 32)" \
             -e FISCAL_KEY_SECRET="$(openssl rand -hex 32)" -e FISCAL_PROVIDER=none -e BANK_SYNC_ENABLED=false app
-          curl -fsS --retry 8 --retry-connrefused --retry-delay 2 -H 'Content-Type: application/json' \
+          curl -sS --retry 12 --retry-all-errors --retry-delay 2 http://127.0.0.1:4000/auth/me -o /dev/null || { docker logs api; exit 1; }
+          curl -fsS -H 'Content-Type: application/json' \
             -d '{"firmName":"Test CI","fullName":"Test User","email":"test@example.org","password":"temporary-ci-only"}' \
             http://127.0.0.1:4000/auth/register -o /dev/null || { docker logs api; exit 1; }
