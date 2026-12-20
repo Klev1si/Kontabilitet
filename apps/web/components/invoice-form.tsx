@@ -105,7 +105,7 @@ function lineAccountAllowed(kind: InvoiceKind, a: Account) {
   return a.type === 'asset' && /^1[356]/.test(a.code) && a.code !== '1690';
 }
 
-export function InvoiceForm({ businessId, kind, invoice, documentId }: { businessId: string; kind: InvoiceKind; invoice?: Invoice; documentId?: string }) {
+export function InvoiceForm({ businessId, kind, invoice, documentId, supplier }: { businessId: string; kind: InvoiceKind; invoice?: Invoice; documentId?: string; supplier?: string }) {
   const router = useRouter();
   const business = useBusiness();
   const L = LABELS[kind];
@@ -119,12 +119,14 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
-  const [partnerId, setPartnerId] = useState(invoice?.partnerId ?? '');
+  const [partnerId, setPartnerId] = useState(invoice?.partnerId ?? supplier ?? '');
+  const supplierProfile = partners.find(p => p.id === partnerId);
+  const farmerType = kind === 'purchase' && supplierProfile?.farmerType;
   const [issueDate, setIssueDate] = useState(invoice?.issueDate ?? today());
   // Shitja ka TVSH vetëm kur biznesi është në TVSH në datën e faturës (nga data e regjistrimit)
   const vatActive = !business || (business.vatRegistered && (!business.vatRegisteredFrom || issueDate >= business.vatRegisteredFrom));
   const vatAllowed = kind === 'purchase' || vatActive;
-  const defaultRate = vatAllowed ? '18' : '0';
+  const defaultRate = vatAllowed && farmerType !== 'individual' ? '18' : '0';
   const [dueDate, setDueDate] = useState(invoice?.dueDate ?? (kind === 'sales' ? plusDays(today(), 15) : ''));
   const [number, setNumber] = useState(invoice?.number ?? '');
   const [duplicate, setDuplicate] = useState<{ id: string; number: string; status: string } | null>(null);
@@ -209,9 +211,20 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
     if (kind === 'purchase') api<WithholdingCategory[]>(`/businesses/${businessId}/withholding/categories`).then(setWhtCats, () => undefined);
   }, [kind, businessId]);
   const whtCat = whtCats.find((c) => c.key === whtCategory);
+  const paymentTax = farmerType === 'individual' && business?.legalForm === 'bi' && supplierProfile?.country === 'XK'
+    && !supplierProfile.nui && !supplierProfile.vatNumber && totals.vat === 0;
   const whtAmount = whtCategory && Number(whtRate) > 0 ? round2((totals.net * Number(whtRate)) / 100) : 0;
 
-  const relevantPartners = partners.filter((p) => (kind === 'sales' ? p.isCustomer : p.isSupplier) || p.id === partnerId);
+  const relevantPartners = partners.filter((p) => (kind === 'sales' ? p.isCustomer : p.isSupplier) || p.id === invoice?.partnerId);
+
+  function choosePartner(id: string, partner?: Partner) {
+    setPartnerId(id);
+    if (kind !== 'purchase' || id === partnerId) return;
+    setWhtCategory('');
+    setWhtRate('');
+    const individual = partner?.farmerType === 'individual';
+    setLines(rows => rows.map(l => l.description || l.unitPrice || l.itemId ? l : { ...l, vatRate: individual ? '0' : '18' }));
+  }
 
   // ---------- Leximi automatik i faturës së blerjes ----------
   const [reading, setReading] = useState<InvoiceReading>();
@@ -261,7 +274,7 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
 
   function applyReading(r: InvoiceReading) {
     setReading(r);
-    if (r.partner) setPartnerId(r.partner.id);
+    if (r.partner) choosePartner(r.partner.id, partners.find(p => p.id === r.partner?.id));
     if (r.number) setNumber(r.number);
     if (r.issueDate) setIssueDate(r.issueDate);
     if (r.dueDate) setDueDate(r.dueDate);
@@ -326,6 +339,15 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
   const activeItems = items.filter((x) => x.active || lines.some((l) => l.itemId === x.id));
 
   async function save(thenIssue: boolean) {
+    if (kind === 'purchase' && !relevantPartners.some(p => p.id === partnerId)) {
+      setError('Zgjidh një furnitor nga lista.');
+      return;
+    }
+    if (whtCategory === 'farmers' && paymentTax) {
+      setError('Zgjidh «Pa tatim në burim» në faturë dhe konfirmo tatimin e fermerit gjatë pagesës.');
+      return;
+    }
+    if (whtCategory === 'farmers' && !window.confirm('Ky veprim cakton tatimin mbi tërë bazën në datën e faturës. A është paguar e gjithë blerja atë ditë dhe a ke verifikuar bazën dhe normën?')) return;
     if (thenIssue && source?.data.gross && (Number(source.data.total) !== totals.total || Number(source.data.vat) !== totals.vat)) {
       setError('Totali ose TVSH-ja ndryshon nga PDF-ja. Kontrollo rreshtat ose ruaje si draft për shqyrtim.');
       return;
@@ -454,7 +476,10 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
         <div className="md:col-span-2">
           <label className="label" htmlFor="partner">{L.partner}</label>
           <div className="flex gap-2">
-            <select id="partner" className="input" value={partnerId} onChange={(e) => setPartnerId(e.target.value)}>
+            <select id="partner" className="input" value={partnerId} onChange={(e) => {
+              const id = e.target.value;
+              choosePartner(id, partners.find(p => p.id === id));
+            }}>
               <option value="">Zgjidh…</option>
               {relevantPartners.map((p) => (
                 <option key={p.id} value={p.id}>{p.name}{p.nui ? ` · NUI ${p.nui}` : ''}</option>
@@ -513,7 +538,7 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
               }}
               onSaved={(p) => {
                 setPartners((ps) => [...ps, p].sort((a, b) => a.name.localeCompare(b.name)));
-                setPartnerId(p.id);
+                choosePartner(p.id, p);
                 setShowPartner(false);
               }}
             />
@@ -617,7 +642,7 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
                 setWhtRate(whtCats.find((c) => c.key === e.target.value)?.rate ?? '');
               }}>
                 <option value="">Pa tatim në burim</option>
-                {whtCats.map((c) => <option key={c.key} value={c.key}>{c.label} ({c.rate}%)</option>)}
+                {whtCats.map((c) => <option key={c.key} value={c.key} disabled={paymentTax && c.key === 'farmers'}>{c.label} ({c.rate}%)</option>)}
               </select>
             </div>
             {whtCategory && (
@@ -628,6 +653,9 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
             )}
             {whtAmount > 0 && <div className="pb-2 text-sm">Tatimi: <b>{eur(whtAmount)} €</b> mbi bazën neto {eur(totals.net)} €</div>}
           </div>
+          {farmerType && <p className="text-sm">Për lëndë të parë zgjidh artikullin e magazinës. Verifiko TVSH-në sipas dokumentit të blerjes. Profili i fermerit nuk provon të drejtën e kompensimit.</p>}
+          {paymentTax ? <p className="text-sm">Për produktet e fermerit lëre faturën pa tatim në burim. Konfirmo mbajtjen 3% për secilin këst te Banka ose Arka.</p>
+            : (farmerType === 'individual' || whtCategory === 'farmers') && <p className="text-sm text-amber-700">Verifiko trajtimin veçmas. Tatimi në faturë regjistrohet në datën e faturës.</p>}
           {whtCat && <p className="text-sm text-slate-500">{whtCat.hint}.</p>}
           {whtCat && !whtCat.verified && (
             <p className="text-sm text-amber-700">Norma e propozuar për këtë kategori duhet konfirmuar me ATK ose kontabilistin; ndryshoje nëse ligji parasheh tjetër.</p>

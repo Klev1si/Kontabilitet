@@ -9,6 +9,7 @@ import { accounts, auditLog, businesses, creditNoteLines, creditNotes, items, in
 import { InventoryService } from '../inventory/inventory.service';
 import { LedgerService } from '../ledger/ledger.service';
 import Decimal from 'decimal.js';
+import { paymentNet } from '../common/farmer-payment';
 import { defaultWithholdingRate, WITHHOLDING_KEYS, withholdingCategory } from '../common/withholding';
 import { CONTROL_ACCOUNTS, VAT_RATES, invoiceJournalLines, lineAccountAllowed, invoiceTotals, lineAmounts, vatBreakdown } from './invoice-math';
 
@@ -28,6 +29,9 @@ const optionalText = (max: number) =>
     .transform((v) => (v ? v : null));
 
 export const PartnerSchema = z.object({
+  farmerType: z.enum(['individual', 'business']).nullish(),
+  farmerNumber: optionalText(50).optional(),
+  farmerTaxId: optionalText(50).optional(),
   name: z.string().trim().min(2).max(200),
   nui: z.string().trim().regex(/^\d{9}$/, 'NUI duhet të ketë 9 shifra').optional().nullable().or(z.literal('').transform(() => null)),
   /** Person fizik (qiradhënës, fermer): numri personal për deklaratën e tatimit të mbajtur në burim */
@@ -41,7 +45,8 @@ export const PartnerSchema = z.object({
   isSupplier: z.boolean().default(false),
   /** Shteti, kodi ISO me dy shkronja (XK = Kosova) */
   country: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/, 'Shteti: kodi me dy shkronja (p.sh. XK, AL, DE)').default('XK'),
-});
+}).refine(p => p.farmerType ? p.isSupplier : !(p.farmerNumber || p.farmerTaxId),
+  'Për të dhënat e fermerit zgjidh llojin e fermerit dhe shëno Furnitor.');
 export type PartnerInput = z.infer<typeof PartnerSchema>;
 
 export const InvoiceLineSchema = z.object({
@@ -153,7 +158,7 @@ export class InvoicesService {
   payments(ctx: BusinessContext, page: number) {
     const p = invoicePayments;
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, tx => tx.select({
-      id: p.id, date: p.date, amount: p.amount, cashId: p.cashDocumentId,
+      id: p.id, date: p.date, amount: paymentNet, cashId: p.cashDocumentId,
       invoiceId: p.invoiceId, number: invoices.number, kind: invoices.kind, partner: partners.name,
     }).from(p).innerJoin(invoices, eq(p.invoiceId, invoices.id))
       .innerJoin(partners, eq(invoices.partnerId, partners.id))
@@ -243,6 +248,11 @@ export class InvoicesService {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const inv = await this.lockDraft(tx, id);
       const full = await this.load(tx, id);
+      if (inv.whtCategory === 'farmers' && full.partner.farmerType === 'individual' &&
+          full.partner.country === 'XK' && !full.partner.nui && !full.partner.vatNumber && Number(inv.vatTotal) === 0) {
+        const [biz] = await tx.select({ form: businesses.legalForm }).from(businesses).where(eq(businesses.id, ctx.businessId));
+        if (biz?.form === 'bi') throw new BadRequestException('Hiq tatimin e fermerit nga drafti. Konfirmoje gjatë pagesës në bankë ose arkë.');
+      }
       if (inv.kind === 'purchase' && !inv.number) throw new BadRequestException('Shëno numrin e faturës së furnitorit');
       if (Number(inv.total) <= 0) throw new BadRequestException('Totali i faturës duhet të jetë më i madh se 0');
 
@@ -450,7 +460,7 @@ export class InvoicesService {
       .orderBy(asc(invoiceLines.lineNo));
     const payments = await tx
       .select({
-        id: invoicePayments.id, amount: invoicePayments.amount, date: invoicePayments.date,
+        id: invoicePayments.id, amount: paymentNet, farmerTax: invoicePayments.farmerTax, date: invoicePayments.date,
         bankTransactionId: invoicePayments.bankTransactionId, cashDocumentId: invoicePayments.cashDocumentId, cashNumber: cashDocuments.number,
         creditNoteId: invoicePayments.creditNoteId, creditNoteNumber: creditNotes.number, withholding: invoicePayments.withholding,
       })
@@ -459,7 +469,7 @@ export class InvoicesService {
       .leftJoin(creditNotes, eq(creditNotes.id, invoicePayments.creditNoteId))
       .where(eq(invoicePayments.invoiceId, id))
       .orderBy(asc(invoicePayments.date));
-    const paid = payments.reduce((s, p) => s + Math.round(Number(p.amount) * 100), 0);
+    const paid = payments.reduce((s, p) => s + Math.round(Number(p.amount) * 100) + Math.round(Number(p.farmerTax) * 100), 0);
     const notes = await tx
       .select({
         id: creditNotes.id, number: creditNotes.number, status: creditNotes.status, issueDate: creditNotes.issueDate, reason: creditNotes.reason,

@@ -135,7 +135,13 @@ export class WithholdingService {
         from invoices i join partners p on p.id = i.partner_id
        where i.kind = 'purchase' and i.wht_category is not null and i.status <> 'draft'
          and i.issue_date between ${from} and ${to}
-       order by i.issue_date, i.number`)).rows;
+       union all
+      select i.id, i.number, pay.date::text, i.status::text, p.id, p.name,
+             p.nui, p.personal_number, 'farmers', '3.00', pay.amount::text, pay.farmer_tax::text
+        from invoice_payments pay join invoices i on i.id = pay.invoice_id
+        join partners p on p.id = i.partner_id
+       where pay.farmer_tax is not null and pay.date between ${from} and ${to}
+       order by 3, 2`)).rows;
   }
 
   private async account(tx: Tx, from: string, to: string) {

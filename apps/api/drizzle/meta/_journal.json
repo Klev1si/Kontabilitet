@@ -498,6 +498,20 @@
       "when": 1797642086442,
       "tag": "0070_atk_agreements",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1797642186442,
+      "tag": "0071_farmer_profiles",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1797642286442,
+      "tag": "0072_farmer_payments",
+      "breakpoints": true
     }
   ]
 }

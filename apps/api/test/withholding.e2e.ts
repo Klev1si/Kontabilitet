@@ -58,7 +58,7 @@ describe('Tatimi i mbajtur në burim: faturat e blerjes, deklarata mujore dhe li
     http = request.agent(app.getHttpServer());
     const reg = await http.post('/auth/register').send({ firmName: 'Zyra TMB', fullName: 'Test', email: 'tmb@test.ks', password: 'fjalekalim-i-gjate' });
     userId = reg.body.userId;
-    b = (await http.post('/businesses').send({ firmId: reg.body.firmId, name: 'Dyqani TMB', nui: '811223498', categoryKey: 'retail', vatRegistered: true })).body.id;
+    b = (await http.post('/businesses').send({ firmId: reg.body.firmId, name: 'Dyqani TMB', nui: '811223498', legalForm: 'bi', categoryKey: 'retail', vatRegistered: true })).body.id;
     acc = Object.fromEntries((await http.get(`/businesses/${b}/accounts`)).body.map((a: { code: string; id: string }) => [a.code, a.id]));
     arka = (await http.post(`/businesses/${b}/cash/registers`).send({ name: 'Arka' })).body.id;
     await http.post(`/businesses/${b}/cash/documents`).send({ cashRegisterId: arka, kind: 'receipt', date: '2026-10-01', person: 'Pronari', description: 'Kapital', lines: [{ accountId: acc['3100'], amount: '3000' }] });
@@ -196,6 +196,55 @@ describe('Tatimi i mbajtur në burim: faturat e blerjes, deklarata mujore dhe li
     expect(a.months[9]).toBe('106.67');
     const acsv = await http.get(`/businesses/${b}/withholding/annual.csv?year=2026`);
     expect(acsv.text).toContain('Agim Krasniqi;1234567890;;Qiraja;2;2000,00;180,00;');
+  });
+
+  it('fermeri B.I. · këste me arkë e bankë, pa dublikim, sipas muajit të pagesës', async () => {
+    const root = '/businesses/' + b;
+    const supplier = (await http.post(root + '/partners').send({
+      name: 'Fermer Test', isSupplier: true, farmerType: 'individual', personalNumber: '1000005678',
+    })).body;
+    const bill = await purchase(supplier.id, 'FER-02', '2026-10-19', '200', '5900');
+    const balance = async () => (await http.get(root + '/invoices/' + bill.id)).body.remaining;
+    const wr = async (month: number) => (await http.get(root + '/withholding?year=2026&month=' + month)).body;
+    expect(await balance()).toBe('200.00');
+    expect((await wr(10)).total).toBe('106.67');
+    const installment = { invoiceId: bill.id, amount: '97', farmerGross: '100' };
+    const cash = (allocations: object[]) => http.post(root + '/cash/documents').send({
+      cashRegisterId: arka, kind: 'payment', date: '2026-11-23', description: 'Kësti i parë',
+      farmerRequestId: 'aa9fabb3-0508-41cb-b0cd-887bb1010ec8', allocations,
+    });
+    expect((await cash([{ invoiceId: bill.id, amount: '97' }])).status).toBe(400);
+    expect((await cash([{ ...installment, amount: '98' }])).status).toBe(400);
+    expect((await cash([installment, installment])).status).toBe(400);
+    const receipt = await cash([installment]);
+    expect(receipt.body.message ?? receipt.status).toBe(201);
+    expect(receipt.body.amount).toBe('97.00');
+    expect((await cash([installment])).status).toBe(400);
+    expect(await balance()).toBe('100.00');
+    expect(await wr(11)).toMatchObject({ total: '93.00', account: { credit: '93.00' } });
+    const bank = (await http.post(root + '/bank/accounts').send({ name: 'Banka Test' })).body;
+    const imported = await http.post(root + '/bank/accounts/' + bank.id + '/import').send({
+      format: 'csv', fileName: 'dhjetor.csv', hasHeader: true, dateFormat: 'DD.MM.YYYY', decimal: ',',
+      content: 'Data;Përshkrimi;Pala;Referenca;Debi;Kredi\n02.12.2026;FER-02;Fermer Test;K2;97,00;',
+      mapping: { date: 0, description: [1], counterparty: 2, reference: 3, debit: 4, credit: 5 },
+    });
+    expect(imported.status).toBe(201);
+    const [tx] = (await http.get(root + '/bank/transactions?bankAccountId=' + bank.id)).body;
+    const path = root + '/bank/transactions/' + tx.id;
+    const match = () => http.post(path + '/match').send({ allocations: [installment] });
+    expect((await match()).status).toBe(200);
+    expect((await match()).status).toBe(400);
+    expect(await balance()).toBe('0.00');
+    expect(await wr(12)).toMatchObject({ total: '3.00', account: { credit: '3.00' },
+      rows: [{ number: 'FER-02', date: '2026-12-02', base: '100.00', amount: '3.00' }] });
+    expect((await http.post(path + '/unmatch').send({})).status).toBe(200);
+    expect((await wr(12)).total).toBe('0.00');
+    expect(await balance()).toBe('100.00');
+    const cancel = root + '/cash/documents/' + receipt.body.id + '/cancel';
+    expect((await http.post(cancel).send({ date: '2026-12-03' })).status).toBe(400);
+    expect((await http.post(cancel).send({})).status).toBe(200);
+    expect((await wr(11)).total).toBe('90.00');
+    expect(await balance()).toBe('200.00');
   });
 
   it('paneli tregon afatin e tatimit në burim', async () => {

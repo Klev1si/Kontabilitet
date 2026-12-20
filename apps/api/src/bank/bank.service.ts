@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { mentionsNumber } from './matcher';
 import Decimal from 'decimal.js';
+import { checkReversal, farmerCandidate, paymentNet, postAllocation, settlement } from '../common/farmer-payment';
 import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -66,7 +67,7 @@ export type ImportInput = z.infer<typeof ImportSchema>;
 
 export const MatchSchema = z
   .object({
-    allocations: z.array(z.object({ invoiceId: z.uuid(), amount: money })).default([]),
+    allocations: z.array(z.object({ invoiceId: z.uuid(), amount: money, farmerGross: money.nullish() })).default([]),
     lines: z.array(z.object({ accountId: z.uuid(), amount: money, memo: z.string().trim().max(200).optional() })).default([]),
   })
   .refine((v) => v.allocations.length + v.lines.length > 0, 'Zgjidh të paktën një faturë ose llogari');
@@ -79,7 +80,7 @@ export const ListTxSchema = z.object({
   to: z.iso.date().optional(),
 });
 
-type OpenInvoice = { id: string; partnerId?: string; kind: 'sales' | 'purchase'; number: string; issueDate: string; total: string; paid: string; remaining: string; partnerName: string; partnerNui: string | null };
+type OpenInvoice = { farmerCandidate?: boolean; id: string; partnerId?: string; kind: 'sales' | 'purchase'; number: string; issueDate: string; total: string; paid: string; remaining: string; partnerName: string; partnerNui: string | null };
 
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
 
@@ -270,7 +271,7 @@ export class BankService {
       const ids = rows.map((r) => r.id);
       const pays = ids.length
         ? await tx
-            .select({ txId: invoicePayments.bankTransactionId, invoiceId: invoicePayments.invoiceId, amount: invoicePayments.amount, number: invoices.number, kind: invoices.kind })
+            .select({ txId: invoicePayments.bankTransactionId, invoiceId: invoicePayments.invoiceId, amount: paymentNet, number: invoices.number, kind: invoices.kind })
             .from(invoicePayments)
             .innerJoin(invoices, eq(invoices.id, invoicePayments.invoiceId))
             .where(inArray(invoicePayments.bankTransactionId, ids))
@@ -290,7 +291,7 @@ export class BankService {
       .execute<OpenInvoice>(sql`
         select i.id, i.partner_id as "partnerId", i.kind, i.number, i.issue_date::text as "issueDate", i.total::text as total,
                coalesce(p.paid, 0)::numeric(18,2)::text as paid, (i.total - coalesce(p.paid, 0))::numeric(18,2)::text as remaining,
-               pt.name as "partnerName", pt.nui as "partnerNui"
+               ${farmerCandidate} as "farmerCandidate", pt.name as "partnerName", pt.nui as "partnerNui"
           from invoices i
           join partners pt on pt.id = i.partner_id
           left join (select invoice_id, sum(amount) as paid from invoice_payments group by invoice_id) p on p.invoice_id = i.id
@@ -343,7 +344,7 @@ export class BankService {
         }
         journal.push({
           accountId: inv.kind === 'sales' ? control.receivables : control.payables,
-          ...side(new Decimal(a.amount), !inflow),
+          ...side(await postAllocation(tx, a, inv, t.date, journal), !inflow),
           memo: `Fatura ${inv.number} · ${inv.partnerName}`,
         });
       }
@@ -364,7 +365,7 @@ export class BankService {
       await tx.update(bankTransactions).set({ status: 'matched', journalEntryId: entryId }).where(eq(bankTransactions.id, id));
       if (input.allocations.length) {
         await tx.insert(invoicePayments).values(input.allocations.map((a) => ({
-          businessId: ctx.businessId, invoiceId: a.invoiceId, bankTransactionId: id, amount: a.amount, date: t.date,
+          businessId: ctx.businessId, invoiceId: a.invoiceId, bankTransactionId: id, ...settlement(a), date: t.date,
         })));
       }
       await this.ledger.audit(tx, ctx, 'match', 'bank_transaction', id, { ...input, journalEntryId: entryId });
@@ -379,6 +380,7 @@ export class BankService {
       if (!t) throw new NotFoundException('Transaksioni nuk u gjet');
       if (t.status !== 'matched' || !t.journalEntryId) throw new BadRequestException('Transaksioni nuk është i përputhur');
       if (date && date < t.date) throw new BadRequestException('Data e stornos nuk mund të jetë para datës së transaksionit');
+      await checkReversal(tx, 'bank', id, date ?? t.date);
       const reversalId = await this.ledger.reverseInTx(tx, ctx, t.journalEntryId, date ?? t.date, `Heqje e përputhjes bankare: ${t.counterparty ?? t.description.slice(0, 80)}`);
       await tx.delete(invoicePayments).where(eq(invoicePayments.bankTransactionId, id));
       await tx.update(bankTransactions).set({ status: 'unmatched', journalEntryId: null }).where(eq(bankTransactions.id, id));
@@ -412,7 +414,7 @@ export class BankService {
   private async loadTx(tx: Tx, id: string) {
     const [t] = await tx.select().from(bankTransactions).where(eq(bankTransactions.id, id));
     const payments = await tx
-      .select({ invoiceId: invoicePayments.invoiceId, amount: invoicePayments.amount, number: invoices.number, kind: invoices.kind, partnerName: partners.name })
+      .select({ invoiceId: invoicePayments.invoiceId, amount: paymentNet, number: invoices.number, kind: invoices.kind, partnerName: partners.name })
       .from(invoicePayments)
       .innerJoin(invoices, eq(invoices.id, invoicePayments.invoiceId))
       .innerJoin(partners, eq(partners.id, invoices.partnerId))

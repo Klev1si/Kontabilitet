@@ -101,6 +101,9 @@ export type Me = {
 };
 
 export type Partner = {
+  farmerType?: 'individual' | 'business' | null;
+  farmerNumber?: string | null;
+  farmerTaxId?: string | null;
   id: string;
   name: string;
   nui: string | null;
@@ -178,7 +181,7 @@ export type Invoice = Omit<InvoiceSummary, 'partnerName'> & {
   vatBreakdown: { rate: string; net: string; vat: string }[];
   payments: {
     id: string; amount: string; date: string; bankTransactionId: string | null; cashDocumentId: string | null; cashNumber: string | null;
-    creditNoteId: string | null; creditNoteNumber: string | null; withholding: boolean;
+    creditNoteId: string | null; creditNoteNumber: string | null; withholding: boolean; farmerTax: string | null;
   }[];
   remaining: string;
   lines: (InvoiceLine & { creditedNet: string; returnedQuantity: string })[];
@@ -232,6 +235,7 @@ export type BankTransaction = {
 };
 
 export type OpenInvoice = {
+  farmerCandidate?: boolean;
   id: string;
   kind: InvoiceKind;
   number: string;

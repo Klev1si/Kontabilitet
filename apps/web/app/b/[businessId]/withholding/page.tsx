@@ -160,8 +160,8 @@ function WithholdingPage() {
                   <tr><th>Data</th><th>Fatura</th><th>Marrësi</th><th>Nr. personal / NUI</th><th>Kategoria</th><th className="num">Baza</th><th className="num">Norma</th><th className="num">Tatimi</th></tr>
                 </thead>
                 <tbody>
-                  {data.rows.map((r) => (
-                    <tr key={r.invoiceId}>
+                  {data.rows.map((r, index) => (
+                    <tr key={r.invoiceId + '-' + index}>
                       <td className="whitespace-nowrap">{fmtDate(r.date)}</td>
                       <td><Link className="text-blue-700 hover:underline" href={`/b/${businessId}/invoices/${r.invoiceId}`}>{r.number}</Link></td>
                       <td>{r.partnerName}</td>
@@ -175,7 +175,7 @@ function WithholdingPage() {
             </div>
           )}
           <p className="text-sm text-slate-500">
-            Tatimi mbahet te fatura e blerjes (seksioni “Tatimi i mbajtur në burim”). Pagesën te ATK regjistroje me bankë ose arkë në llogarinë 2330.
+            Për pagesat e fermerëve me mbajtje 3% te Banka ose Arka, shfaqet çdo këst sipas datës së pagesës. Pagesën te ATK regjistroje në llogarinë 2330.
           </p>
         </>
       )}

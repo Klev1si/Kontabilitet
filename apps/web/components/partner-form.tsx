@@ -4,16 +4,18 @@ import { useState } from 'react';
 import { api, type Partner } from '@/lib/api';
 
 export function PartnerForm({
-  businessId, partner, defaults, onSaved, onCancel,
+  businessId, partner, defaults, onSaved, onCancel, farmer = false,
 }: {
   businessId: string;
   partner?: Partner;
+  farmer?: boolean;
   defaults?: Partial<Pick<Partner, 'isCustomer' | 'isSupplier' | 'name' | 'nui' | 'vatNumber'>>;
   onSaved: (p: Partner) => void;
   onCancel?: () => void;
 }) {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [profile, setProfile] = useState(partner?.farmerType ?? '');
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -24,6 +26,7 @@ export function PartnerForm({
     setError(undefined);
     try {
       const body = {
+        farmerType: profile || null, farmerNumber: s('farmerNumber'), farmerTaxId: s('farmerTaxId'),
         name: f.get('name'), nui: s('nui'), personalNumber: s('personalNumber'), vatNumber: s('vatNumber'), address: s('address'), city: s('city'),
         email: s('email'), phone: s('phone'), country: f.get('country') || 'XK', isCustomer: f.get('isCustomer') === 'on', isSupplier: f.get('isSupplier') === 'on',
       };
@@ -84,9 +87,24 @@ export function PartnerForm({
           {COUNTRIES.map(([c, n]) => <option key={c} value={c}>{n}</option>)}
         </select>
       </div>
-      <div className="flex items-end gap-4 text-sm md:col-span-2">
+      <label className="label">Profili i fermerit
+        <select className="input" required={farmer} value={profile} onChange={e => setProfile(e.target.value)}>
+          <option value="">{farmer ? 'Zgjidh llojin' : 'Pa profil fermeri'}</option>
+          <option value="individual">Fermer pa biznes të regjistruar</option>
+          <option value="business">Fermer me biznes të regjistruar</option>
+        </select>
+      </label>
+      {profile && <>
+        <label className="label">NIF i fermerit (MBPZHR)
+          <input className="input" name="farmerNumber" maxLength={50} defaultValue={v?.farmerNumber ?? ''} />
+        </label>
+        <label className="label">Nr. fiskal (ATK)
+          <input className="input" name="farmerTaxId" maxLength={50} defaultValue={v?.farmerTaxId ?? ''} />
+        </label>
+      </>}
+      <div className="flex flex-wrap items-end gap-4 text-sm md:col-span-4">
         <label className="flex items-center gap-2"><input type="checkbox" name="isCustomer" defaultChecked={isCustomer} /> Klient</label>
-        <label className="flex items-center gap-2"><input type="checkbox" name="isSupplier" defaultChecked={isSupplier} /> Furnitor</label>
+        <label className="flex items-center gap-2"><input type="checkbox" name="isSupplier" required={!!profile} defaultChecked={isSupplier} /> Furnitor</label>
         <span className="flex-1" />
         {onCancel && <button type="button" className="btn-secondary" onClick={onCancel}>Anulo</button>}
         <button className="btn" disabled={busy}>{partner ? 'Ruaj' : 'Shto partnerin'}</button>

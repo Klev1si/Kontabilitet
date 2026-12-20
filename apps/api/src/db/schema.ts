@@ -228,6 +228,9 @@ export const partners = pgTable('partners', {
   nui: text('nui'),
   /** Numri personal (10 shifra) i personit fizik: për deklarimin e tatimit të mbajtur në burim (p.sh. qiradhënësi) */
   personalNumber: text('personal_number'),
+  farmerType: text('farmer_type'),
+  farmerNumber: text('farmer_number'),
+  farmerTaxId: text('farmer_tax_id'),
   vatNumber: text('vat_number'),
   address: text('address'),
   city: text('city'),
@@ -240,6 +243,8 @@ export const partners = pgTable('partners', {
   createdAt: createdAt(),
 }, (t) => [
   index('partners_business_idx').on(t.businessId, t.name),
+  check('partners_farmer_profile', sql`(${t.farmerType} is null and ${t.farmerNumber} is null and ${t.farmerTaxId} is null)
+    or (${t.farmerType} is not null and ${t.farmerType} in ('individual','business') and ${t.isSupplier})`),
   check('partners_country_ck', sql`${t.country} ~ '^[A-Z]{2}$'`),
 ]);
 
@@ -463,11 +468,15 @@ export const invoicePayments = pgTable('invoice_payments', {
   creditNoteId: uuid('credit_note_id').references((): AnyPgColumn => creditNotes.id),
   /** Ose tatimi i mbajtur në burim: pjesa e faturës që i paguhet ATK-së, jo furnitorit */
   withholding: boolean('withholding').notNull().default(false),
+  /** amount settles the gross invoice balance. Cash/bank movement is amount less farmerTax. */
+  farmerTax: numeric('farmer_tax', { precision: 18, scale: 2 }),
   amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
   date: date('date').notNull(),
   createdAt: createdAt(),
 }, (t) => [
   index('invoice_payments_invoice_idx').on(t.invoiceId),
+  index('farmer_payment_period_idx').on(t.businessId, t.date).where(sql`${t.farmerTax} is not null`),
+  check('farmer_tax_ck', sql`${t.farmerTax} is null or (not ${t.withholding} and ${t.creditNoteId} is null and ${t.farmerTax} = round(${t.amount} * 0.03, 2))`),
   index('invoice_payments_tx_idx').on(t.bankTransactionId),
   index('invoice_payments_cash_idx').on(t.cashDocumentId),
   check('invoice_payments_amount_ck', sql`${t.amount} > 0`),
@@ -593,6 +602,7 @@ export const cashDocStatus = pgEnum('cash_doc_status', ['posted', 'cancelled']);
 
 /** Mandat arkëtimi (MA) ose mandat pagese (MP): postohet menjëherë, anulohet me storno. */
 export const cashDocuments = pgTable('cash_documents', {
+  farmerRequestId: uuid('farmer_request_id'),
   id: uuid('id').primaryKey().defaultRandom(),
   businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
   cashRegisterId: uuid('cash_register_id').notNull().references(() => cashRegisters.id),
@@ -614,6 +624,7 @@ export const cashDocuments = pgTable('cash_documents', {
   createdAt: createdAt(),
 }, (t) => [
   uniqueIndex('cash_documents_number_uq').on(t.cashRegisterId, t.number),
+  uniqueIndex('farmer_request_uq').on(t.businessId, t.farmerRequestId).where(sql`${t.farmerRequestId} is not null`),
   index('cash_documents_list_idx').on(t.businessId, t.cashRegisterId, t.date),
   check('cash_documents_amount_ck', sql`${t.amount} > 0`),
 ]);

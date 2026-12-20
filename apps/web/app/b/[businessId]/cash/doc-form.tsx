@@ -1,9 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { FarmerAllocation, paymentAllocation, type Allocation as Alloc } from '@/components/farmer-allocation';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, eur, CASH_KIND, type Account, type CashDoc, type CashKind, type CashRegister, type Partner } from '@/lib/api';
 
 export type CashOpenInvoice = {
+  farmerCandidate?: boolean;
   id: string; kind: 'sales' | 'purchase'; number: string; issueDate: string; total: string; remaining: string; partnerId: string; partnerName: string;
 };
 
@@ -27,7 +30,7 @@ const QUICK: Record<CashKind, [string, string][]> = {
   payment: [['5900', 'Shpenzime të tjera'], ['5400', 'Komunale'], ['5300', 'Qira'], ['2300', 'Paga'], ['3100', 'Tërheqje e pronarit']],
 };
 
-type Alloc = { invoiceId: string; amount: string };
+
 type Line = { accountId: string; amount: string; memo: string };
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -44,6 +47,7 @@ export function CashDocForm({ businessId, register, kind, accounts, partners, op
   const [lines, setLines] = useState<Line[]>([]);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const requestId = useRef<string | null>(null);
 
   const byId = useMemo(() => new Map(open.map((i) => [i.id, i])), [open]);
   const candidates = open.filter((i) => i.kind === invKind && (!partnerId || i.partnerId === partnerId) && !allocs.some((a) => a.invoiceId === i.id));
@@ -61,9 +65,11 @@ export function CashDocForm({ businessId, register, kind, accounts, partners, op
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preselect, byId]);
 
-  const total = [...allocs, ...lines].reduce((s, x) => s + (cents(x.amount) || 0), 0);
+  const payments = allocs.map(a => paymentAllocation(a, cents(a.amount)));
+  const total = [...payments, ...lines].reduce((s, x) => s + (cents(x.amount) || 0), 0);
   const balance = Math.round(Number(register.balance) * 100);
-  const invalid = [...allocs, ...lines].some((x) => !(cents(x.amount) > 0)) || lines.some((l) => !l.accountId)
+  const invalid = allocs.some((a, i) => (byId.get(a.invoiceId)?.farmerCandidate && !a.treatment) ||
+    (a.treatment === 'tax' && !/^\d{1,12}\.\d{2}$/.test(payments[i].farmerGross ?? ''))) || [...allocs, ...lines].some((x) => !(cents(x.amount) > 0)) || lines.some((l) => !l.accountId)
     || allocs.some((a) => cents(a.amount) > Math.round(Number(byId.get(a.invoiceId)?.remaining ?? 0) * 100));
   const overdraw = kind === 'payment' && total > balance;
   // Kufiri i parave në dorë me partner (Vendimi Nr. 19/2026, nga 1 qershori 2026); kontrolli i plotë bëhet në server.
@@ -77,7 +83,8 @@ export function CashDocForm({ businessId, register, kind, accounts, partners, op
         method: 'POST',
         json: {
           cashRegisterId: register.id, kind, date, partnerId: partnerId || null, person: person || null, description,
-          allocations: allocs.map((a) => ({ invoiceId: a.invoiceId, amount: fromCents(cents(a.amount)) })),
+          allocations: payments,
+          farmerRequestId: payments.some(p => p.farmerGross != null) ? (requestId.current ??= crypto.randomUUID()) : undefined,
           lines: lines.map((l) => ({ accountId: l.accountId, amount: fromCents(cents(l.amount)), memo: l.memo || undefined })),
         },
       });
@@ -126,7 +133,7 @@ export function CashDocForm({ businessId, register, kind, accounts, partners, op
             const inv = byId.get(a.invoiceId);
             const tooMuch = inv && cents(a.amount) > Math.round(Number(inv.remaining) * 100);
             return (
-              <div key={a.invoiceId} className="flex items-center gap-2 text-sm">
+              <div key={a.invoiceId} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="min-w-0 flex-1 truncate">
                   <span className="font-medium">{inv?.number}</span> · {inv?.partnerName}
                   <span className="text-xs text-slate-500"> · mbeten {inv && eur(inv.remaining)}</span>
@@ -136,6 +143,8 @@ export function CashDocForm({ businessId, register, kind, accounts, partners, op
                     onChange={(e) => setAllocs((x) => x.map((y, i) => (i === k ? { ...y, amount: e.target.value } : y)))} />
                 </div>
                 <button className="text-slate-400 hover:text-red-700" aria-label="Hiqe" onClick={() => setAllocs((x) => x.filter((_, i) => i !== k))}>×</button>
+                {inv?.farmerCandidate && <FarmerAllocation row={a} cents={cents(a.amount)}
+                  onChange={treatment => setAllocs(rows => rows.map((r,i) => i === k ? { ...r, treatment } : r))} />}
               </div>
             );
           })}

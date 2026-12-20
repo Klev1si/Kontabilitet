@@ -121,7 +121,9 @@ export class CalendarService {
     if (can('reports.read')) {
       const wht = (await tx.execute<{ ym: string }>(sql`
         select distinct to_char(issue_date, 'YYYY-MM') as ym from invoices
-         where kind = 'purchase' and status = 'issued' and wht_amount > 0 and issue_date >= ${addMonths(from, -5)}::date and issue_date <= ${to}::date`)).rows.map((r) => r.ym);
+         where kind = 'purchase' and status = 'issued' and wht_amount > 0 and issue_date >= ${addMonths(from, -5)}::date and issue_date <= ${to}::date
+        union select to_char(date, 'YYYY-MM') from invoice_payments
+         where farmer_tax is not null and date between ${addMonths(from, -5)}::date and ${to}::date`)).rows.map((r) => r.ym);
       const recentWht = wht.some((ym) => ym >= addMonths(today, -3).slice(0, 7) && ym <= today.slice(0, 7));
       for (const { y, m } of periods) {
         const p = periodBounds(y, m);
