@@ -45,6 +45,8 @@ const NAV: Entry[] = [
   {
     label: 'Tatimet',
     items: [
+      { href: 'declarations', label: 'Qendra e deklarimeve', perm: 'reports.read' },
+      { href: 'agreements', label: 'Marrëveshjet me ATK', perm: 'reports.read' },
       { href: 'vat', label: 'TVSH', perm: 'reports.read' },
       { href: 'withholding', label: 'Tatimi në burim', perm: 'reports.read' },
       { href: 'prepayments', label: 'Parapagimet tremujore', perm: 'reports.read' },

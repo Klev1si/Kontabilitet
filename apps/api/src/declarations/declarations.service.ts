@@ -10,6 +10,8 @@ import { kosovoDate } from '../fiscal/fiscal.service';
 import { LedgerService } from '../ledger/ledger.service';
 import { periodBounds, VatService } from '../vat/vat.service';
 import { WithholdingService } from '../withholding/withholding.service';
+import { CalendarService } from '../calendar/calendar.service';
+import { OwnerTaxService } from '../owner-tax/owner-tax.service';
 
 export const DECLARATION_KINDS = ['vat', 'withholding', 'payroll'] as const;
 export type DeclarationKind = (typeof DECLARATION_KINDS)[number];
@@ -52,6 +54,18 @@ export type FileInput = z.infer<typeof FileSchema>;
 
 export const CancelSchema = z.object({ reason: z.string().trim().min(3).max(500) });
 
+const confirmation = {
+  year: z.number().int().min(2020).max(2100),
+  date: z.iso.date(), reference: z.string().trim().min(1).max(100),
+};
+export const ConfirmationSchema = z.discriminatedUnion('type', [
+  z.object({ ...confirmation, type: z.literal('payment'), id: z.uuid(), amount: money.refine(v => new Decimal(v).gt(0)) }),
+  z.object({ ...confirmation, type: z.literal('owner'), period: z.string().regex(/^(?:(?:IS|IL)-[1-4]|PD-0)$/) }),
+]);
+type ConfirmationInput = z.infer<typeof ConfirmationSchema>;
+type Filing = { id: string; key: string; amount: string; filedOn: string | null; reference: string | null; runId: string | null };
+type Receipt = { id: string; source: string | null; period: string | null; date: string; reference: string; amount: string | null };
+
 @Injectable()
 export class DeclarationsService {
   constructor(
@@ -59,7 +73,117 @@ export class DeclarationsService {
     private readonly ledger: LedgerService,
     private readonly vat: VatService,
     private readonly withholding: WithholdingService,
+    private readonly calendar: CalendarService,
+    private readonly owner: OwnerTaxService,
   ) {}
+
+  private async filings(tx: Tx, year: number, payroll: boolean) {
+    return (await tx.execute<Filing>(sql`
+      select id, kind::text || ':' || year || '-' || month as key, amount::text, filed_on::text as "filedOn",
+             reference, snapshot->>'payrollRunId' as "runId"
+        from tax_declarations where status = 'filed' and year = ${year} and (kind <> 'payroll' or ${payroll})
+      union all
+      select id, 'prepayment:' || year || '-' || quarter, amount::text, null, null, null
+        from tax_prepayments where status = 'posted' and year = ${year}
+      union all
+      select id, 'annual-return:' || year, greatest(payable, 0)::text, filed_at::date::text, null, null
+        from income_tax_returns where status = 'filed' and year = ${year}
+    `)).rows;
+  }
+
+  async center(ctx: BusinessContext, year: number, individual: boolean) {
+    const today = kosovoDate(new Date());
+    const payroll = ctx.permissions.includes('payroll.read');
+    // Afatet e dhjetorit, TM4 dhe deklaratës vjetore bien në vitin pasues.
+    const calendar = await this.calendar.taxYear(ctx, year, today);
+    const { filings, receipts, runs } = await this.dbs.inBusiness(ctx.userId, ctx.businessId, async tx => ({
+      filings: await this.filings(tx, year, payroll),
+      receipts: (await tx.execute<Receipt>(sql`
+        select id, coalesce(declaration_id,prepayment_id,return_id) as source, owner_period as period,
+               confirmed_on::text as date, reference, amount::text
+        from tax_confirmations where year = ${year} order by confirmed_on, created_at`)).rows,
+      runs: payroll ? (await tx.execute<{ id: string; month: number }>(sql`
+        select id, month from payroll_runs where year = ${year} and status = 'posted'`)).rows : [],
+    }));
+    const rows = calendar.flatMap(c => {
+      if (!['vat','withholding','payroll','prepayment','annual_return'].includes(c.kind)) return [];
+      if (c.kind === 'payroll' && !payroll) return [];
+      if (individual && ['prepayment','annual_return'].includes(c.kind)) return [];
+      const [y, period] = c.key.split(':')[1].split('-').map(Number);
+      if (y !== year) return [];
+      const month = c.kind === 'annual_return' ? 12 : c.kind === 'prepayment' ? period * 3 : period;
+      const f = filings.find(r => r.key === c.key);
+      const payments = f ? receipts.filter(r => r.source === f.id) : [];
+      const paid = payments.reduce((sum, r) => sum.plus(r.amount!), new Decimal(0));
+      const runId = f?.runId ?? (c.kind === 'payroll' ? runs.find(r => r.month === month)?.id : undefined);
+      return [{
+        key: c.key, title: c.title, kind: c.kind, month, due: c.date, end: periodBounds(year, month).to,
+        href: runId ? 'payroll/' + runId : c.href, id: f?.id, filedOn: f?.filedOn, reference: f?.reference,
+        amount: f?.amount, paid: paid.toFixed(2), remaining: f ? new Decimal(f.amount).minus(paid).toFixed(2) : null,
+        payments,
+      }];
+    });
+    const owner = individual ? await this.owner.overview(ctx, year, today) : null;
+    return { today, rows, owner: owner && {
+      quarters: owner.quarters, annual: owner.annual, warnings: owner.warnings,
+      filings: receipts.filter(r => r.period), payments: owner.payments.map(p => ({
+        id: p.id, quarter: p.quarter, kind: p.kind, date: p.date, amount: p.amount, reference: p.note,
+      })),
+    }};
+  }
+
+  preview(ctx: BusinessContext, kind: DeclarationKind, year: number, month: number) {
+    this.need(ctx, kind, 'read');
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async tx => {
+      const { amount, carriedOut, snapshot } = await this.compute(tx, ctx, kind, year, month);
+      return { amount, carriedOut, snapshot };
+    });
+  }
+
+  async confirm(ctx: BusinessContext, input: ConfirmationInput) {
+    const today = kosovoDate(new Date());
+    if (input.date > today) throw new BadRequestException('Data nuk mund të jetë në të ardhmen.');
+    const payroll = ctx.permissions.includes('payroll.read');
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async tx => {
+      let declaration = null, prepayment = null, annual = null;
+      if (input.type === 'payment') {
+        // Serialize partial payments and re-read the source after acquiring its lock.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('tax_receipt:' || ${input.id}::text))`);
+        const f = (await this.filings(tx, input.year, payroll)).find(r => r.id === input.id);
+        if (!f) throw new NotFoundException('Deklarata aktive nuk u gjet.');
+        if (f.key.startsWith('payroll:') && !ctx.permissions.includes('payroll.manage')) throw new ForbiddenException();
+        if (f.key.startsWith('prepayment:')) prepayment = f.id;
+        else if (f.key.startsWith('annual-return:')) annual = f.id;
+        else declaration = f.id;
+        const source = prepayment ? sql`tax_prepayments` : annual ? sql`income_tax_returns` : sql`tax_declarations`;
+        const active = await tx.execute(sql`select id from ${source} where id = ${f.id}
+          and status = ${prepayment ? 'posted' : 'filed'} for update`);
+        if (!active.rows.length) throw new ConflictException('Statusi i deklaratës ndryshoi. Rifresko faqen.');
+        const [prev] = (await tx.execute<{ paid: string }>(sql`
+          select coalesce(sum(amount),0)::text as paid from tax_confirmations
+          where coalesce(declaration_id,prepayment_id,return_id) = ${f.id}::uuid`)).rows;
+        if (new Decimal(prev.paid).plus(input.amount).gt(f.amount)) throw new BadRequestException('Pagesa tejkalon shumën e mbetur.');
+      } else {
+        const [form, q] = input.period.split('-');
+        const [settings] = (await tx.execute<{ regime: string }>(sql`select regime from owner_tax_settings`)).rows;
+        const allowed = (settings?.regime ?? 'small') === 'small' ? ['IS'] : ['IL', 'PD'];
+        if (!allowed.includes(form)) {
+          throw new BadRequestException('Formulari nuk përputhet me regjimin e pronarit.');
+        }
+        if (input.date <= periodBounds(input.year, Number(q) * 3 || 12).to) throw new BadRequestException('Periudha nuk ka përfunduar në datën e shënuar.');
+      }
+      const [row] = (await tx.execute<{ id: string }>(sql`
+        insert into tax_confirmations (business_id, year, declaration_id, prepayment_id, return_id, owner_period,
+                                       confirmed_on, reference, amount, created_by)
+        values (${ctx.businessId}, ${input.year}, ${declaration}, ${prepayment}, ${annual},
+                ${input.type === 'owner' ? input.period : null}, ${input.date}, ${input.reference},
+                ${input.type === 'payment' ? input.amount : null}, ${ctx.userId})
+        on conflict do nothing returning id`)).rows;
+      if (!row) throw new ConflictException('Ky konfirmim është regjistruar tashmë.');
+      await this.ledger.audit(tx, ctx, 'confirm', 'tax_confirmation', row.id, input);
+      return row;
+    });
+  }
 
   /** Deklaratat e një viti (të gjitha llojet që përdoruesi mund të shohë), përfshirë të anuluarat. */
   list(ctx: BusinessContext, year: number) {

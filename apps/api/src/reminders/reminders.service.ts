@@ -202,7 +202,8 @@ export class RemindersService {
     const web = (process.env.WEB_ORIGIN ?? 'http://localhost:3000').split(',')[0].replace(/\/$/, '');
     // Afatet e veta dhe kërkesat për dokumente nga kalendari (afatet ligjore vijnë nga paneli, me shumat)
     const extra = (await this.calendar.all(user.id, date, new Date(Date.parse(`${date}T00:00:00Z`) + 60 * 86_400_000).toISOString().slice(0, 10), date))
-      .filter((i) => !i.done && (i.kind === 'event' ? i.daysLeft === i.remindDays || i.daysLeft === 0 : i.kind === 'request' && i.daysLeft <= horizon));
+      .filter((i) => !i.done && (i.kind === 'event' ? i.daysLeft === i.remindDays || i.daysLeft === 0 :
+        (i.kind === 'request' || i.kind === 'agreement') && i.daysLeft <= horizon));
     let trigger = false;
     const items = office.businesses.map((b) => {
       const own = extra.filter((i) => i.businessId === b.id);

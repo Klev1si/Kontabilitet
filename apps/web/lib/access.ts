@@ -29,7 +29,7 @@ const ROUTES: [RegExp, Need][] = [
   [/^documents(\/|$)/, 'documents.upload'],
   [/^users(\/|$)/, 'members.manage'],
   [/^projects(\/|$)/, 'projects.manage'],
-  [/^(analytics|withholding|prepayments|annual-return)(\/|$)/, 'reports.read'],
+  [/^(analytics|agreements|declarations|owner|withholding|prepayments|annual-return)(\/|$)/, 'reports.read'],
   [/^(calendar|settings)(\/|$)/, 'office'],
 ];
 
