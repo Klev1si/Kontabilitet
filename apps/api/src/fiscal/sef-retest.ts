@@ -1,0 +1,143 @@
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { createPublicKey, X509Certificate } from 'node:crypto';
+import { AtkClient, AtkError, atkBaseUrl } from './atk-client';
+import { buildCoupons, createCsr, verifyBase64 } from './atk-protocol';
+import { FiscalKeyStore } from './key-store';
+import { preflight, sampleCoupon, type DeveloperProfile } from './sef-preflight';
+
+type Mode = 'mock' | 'test';
+type Step = 'register' | 'cash' | 'return' | 'card' | 'cancel';
+const steps: Step[] = ['cash', 'return', 'card', 'cancel'];
+type Receipt = { step: Step; coupon: string; reference: string; transaction: string; at: string };
+type Run = { software: string; version: string; started: string; offset: number; receipts: Receipt[] };
+type Device = {
+  identity: string;
+  keys?: { ref: string; publicKeyPem: string };
+  certificate?: string;
+  registered?: string;
+  runs: Run[];
+  last?: { step: Step; at: string; status: 'pending' | 'rejected' | 'unknown' | 'failed'; message?: string };
+};
+export type Retests = Device[];
+
+function mode(userId: string): Mode | null {
+  if (!userId || process.env.SEF_TEST_USER_ID !== userId) return null;
+  const base = atkBaseUrl('test');
+  if (process.env.NODE_ENV === 'test' && process.env.FISCAL_PROVIDER === 'mock' &&
+      /^http:\/\/127\.0\.0\.1:\d+$/.test(base)) return 'mock';
+  return process.env.FISCAL_PROVIDER === 'sef-test' && base === 'https://fiskalizimi-test.atk-ks.org' ? 'test' : null;
+}
+
+const identity = (p: DeveloperProfile, env: Mode) =>
+  JSON.stringify([env, p.personalNumber, BigInt(p.applicationId).toString(), p.branchId, p.posId]);
+
+function next(d?: Device): Step {
+  if (!d?.certificate) return 'register';
+  const count = d.runs.at(-1)?.receipts.length ?? 0;
+  return steps[count % steps.length];
+}
+
+export function retestView(userId: string, p: DeveloperProfile, devices: Retests) {
+  const env = mode(userId);
+  const device = env && devices.find(d => d.identity === identity(p, env));
+  if (!env || !device) return { mode: env, next: 'register', runs: [] };
+  return { mode: env, registered: device.registered, next: next(device), last: device.last, runs: device.runs.slice(-5).reverse() };
+}
+
+export function checkNotSending(devices: Retests) {
+  if (devices.some(d => d.last?.status === 'pending' && Date.now() - Date.parse(d.last.at) < 120_000)) {
+    throw new ConflictException('Dërgimi është në proces. Rifresko faqen pas përfundimit.');
+  }
+}
+
+function certificateMatches(d: Device, certificate: string) {
+  const cert = new X509Certificate(certificate);
+  if (!cert.publicKey.equals(createPublicKey(d.keys!.publicKeyPem)) ||
+      Date.now() < Date.parse(cert.validFrom) || Date.now() > Date.parse(cert.validTo)) {
+    throw new Error('Invalid POS certificate');
+  }
+}
+
+// The controller commits a new profile revision BEFORE each irreversible request.
+// An uncertain result never enters a background queue or repeats on refresh.
+export async function performStep(
+  userId: string, p: DeveloperProfile, devices: Retests, step: Step,
+  checkpoint: () => Promise<void>, atk: AtkClient, store: FiscalKeyStore,
+) {
+  const env = mode(userId);
+  if (!env) throw new ForbiddenException('Ritestimi nuk është aktiv për këtë llogari.');
+  checkNotSending(devices);
+  const id = identity(p, env);
+  let d = devices.find(device => device.identity === id);
+  if (!d) {
+    d = { identity: id, runs: [] };
+    devices.push(d);
+  }
+  if (d.last?.status === 'unknown' || d.last?.status === 'pending') {
+    throw new ConflictException('Rezultat i paqartë. Verifiko testimet në portalin e ATK para një prove të re me POS tjetër.');
+  }
+  if (step !== next(d)) throw new ConflictException('Hapi nuk përputhet me ecurinë e provës. Rifresko faqen.');
+  const local = await preflight(p);
+  if (!local.csr || !local.steps.every(s => s.signatures && s.payload)) {
+    throw new BadRequestException('Kontrolli teknik dështoi. Asgjë nuk u dërgua.');
+  }
+  const at = new Date().toISOString();
+  const current = d.runs.at(-1);
+  if (current && current.receipts.length < steps.length &&
+      (current.version !== p.version || current.software !== p.software)) {
+    throw new ConflictException('Përfundo serinë me versionin dhe emrin fillestar ose përdor një POS tjetër prove.');
+  }
+  d.last = { step, at, status: 'pending' };
+  await checkpoint();
+  let submitted = false;
+  try {
+    if (step === 'register') {
+      const ids = { branch_id: p.branchId, pos_id: p.posId, application_id: Number(p.applicationId) };
+      const v = await atk.verify('test', p.personalNumber, { ...ids, fiscalization_no: p.fiscalizationNo });
+      if (!v?.business_name?.trim() || !v.verification_code?.trim()) throw new Error('Invalid verification');
+      if (!d.keys) {
+        d.keys = await store.create('SEF TEST POS ' + p.posId);
+        await checkpoint();
+      }
+      const keys = d.keys;
+      const csr = await createCsr(data => store.sign(keys.ref, data), keys.publicKeyPem, {
+        nui: p.personalNumber, posId: String(p.posId), branchId: String(p.branchId), businessName: v.business_name,
+      });
+      submitted = true;
+      const signed = await atk.signCsr('test', {
+        ...ids, business_id: Number(p.personalNumber), business_name: v.business_name, verification_code: v.verification_code, csr,
+      });
+      certificateMatches(d, signed.signed_certificate);
+      d.certificate = signed.signed_certificate;
+      d.registered = new Date().toISOString();
+    } else {
+      certificateMatches(d, d.certificate!);
+      let run = current;
+      if (!run || run.receipts.length === steps.length) {
+        // Reserve a new sequential block of four numbers per test POS.
+        run = { software: p.software, version: p.version, started: at, offset: (run?.offset ?? -4) + 4, receipts: [] };
+        d.runs.push(run);
+        await checkpoint();
+      }
+      const input = sampleCoupon(p, run.receipts.length, BigInt(run.offset));
+      const built = buildCoupons(input);
+      const signature = await store.signBase64(d.keys!.ref, built.posBase64);
+      if (!verifyBase64(built.posBase64, signature, d.keys!.publicKeyPem)) throw new Error('Invalid signature');
+      submitted = true;
+      const response = await atk.sendCoupon('test', built.posBase64, signature);
+      run.receipts.push({ step, coupon: String(input.couponId), reference: String(input.referenceNo),
+        transaction: response.transactionNo, at: new Date().toISOString() });
+    }
+    delete d.last;
+  } catch (err) {
+    if (err instanceof ConflictException) throw err;
+    const rejected = err instanceof AtkError && err.permanent;
+    const status = rejected ? 'rejected' : submitted ? 'unknown' : 'failed';
+    const code = err instanceof AtkError && err.status ? ' (HTTP ' + err.status + ')' : '';
+    const message = rejected ? 'ATK refuzoi kërkesën' + code + '. Kontrollo identifikuesit dhe POS-in.'
+      : submitted ? 'Pranimi nuk u konfirmua. Kontrollo portalin e ATK. Për të shmangur dublikimin, ky POS nuk ridërgon.'
+      : 'Hapi nuk përfundoi. Kontrollo lidhjen, konfigurimin dhe certifikatën e provës.';
+    d.last = { step, at, status, message };
+  }
+  await checkpoint();
+}

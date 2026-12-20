@@ -23,17 +23,14 @@ export const profileSchema = z.strictObject({
 });
 export type DeveloperProfile = z.infer<typeof profileSchema>;
 
-// No ATK client, persistent POS key, scheduler, database or accounting access here.
-export async function preflight(p: DeveloperProfile) {
-  const keys = newKeyPair();
-  const csr = await createCsr(keys.privateKeyPem, keys.publicKeyPem, {
-    nui: p.personalNumber, businessName: p.fullName, branchId: String(p.branchId), posId: String(p.posId),
-  });
-  const scenarios = [
+export const scenarios = [
     ['sale', 1n, 0n, 'cash'], ['return', 2n, 1n, 'cash'],
     ['sale', 3n, 0n, 'card'], ['cancel', 4n, 3n, 'card'],
   ] as const;
-  const steps = scenarios.map(([type, couponId, referenceNo, kind]) => {
+export function sampleCoupon(p: DeveloperProfile, index: number, offset: bigint) {
+    const [type, number, reference, kind] = scenarios[index];
+    const couponId = number + offset;
+    const referenceNo = reference ? reference + offset : 0n;
     const cash = kind === 'cash';
     const amount = cash ? 190n : 20n;
     const input: CouponData = {
@@ -46,6 +43,21 @@ export async function preflight(p: DeveloperProfile) {
         { name: 'Provë B', unit: 'copë', quantity: 1, unitPrice4: 10000n, totalCents: 100n, tax: '18', type: 'TT' },
       ] : [{ name: 'Provë C', unit: 'copë', quantity: 1, unitPrice4: 2000n, totalCents: 20n, tax: '18', type: 'TT' }],
     };
+    return input;
+}
+
+// No ATK client, persistent POS key, scheduler, database or accounting access here.
+export async function preflight(p: DeveloperProfile) {
+  const keys = newKeyPair();
+  const csr = await createCsr(keys.privateKeyPem, keys.publicKeyPem, {
+    nui: p.personalNumber, businessName: p.fullName, branchId: String(p.branchId), posId: String(p.posId),
+  });
+  const steps = scenarios.map((_, index) => {
+    const input = sampleCoupon(p, index, 0n);
+    const { type, couponId, referenceNo } = input;
+    const kind = input.payments[0].kind;
+    const amount = input.payments[0].amountCents;
+    const cash = kind === 'cash';
     const built = buildCoupons(input);
     const signatures = [built.posBase64, built.citizenBase64].every(data =>
       verifyBase64(data, signBase64(data, keys.privateKeyPem), keys.publicKeyPem));

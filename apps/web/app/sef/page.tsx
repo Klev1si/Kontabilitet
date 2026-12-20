@@ -4,8 +4,10 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { TopBar } from '@/components/top-bar';
 import { api, type Me } from '@/lib/api';
+import { RetestPanel, type RetestState } from './retest-panel';
 
 type Profile = {
+  retest: RetestState;
   revision: string; fullName: string; email: string; software: string; version: string;
   personalHint: string; appHint: string; fiscalHint: string; location: string;
   posId: number; branchId: number; previousTest: string | null;
@@ -60,7 +62,7 @@ export default function DeveloperPage() {
       <Link href="/" className="text-sm underline">← Bizneset</Link>
       <header className="space-y-2">
         <h1 className="text-2xl font-semibold">SEF · Profili i zhvilluesit</h1>
-        <p className="text-sm">Person fizik · Hapësirë private për kontroll teknik. Nuk dërgon kuponë te ATK dhe nuk ndryshon librat, stokun apo pajisjet e klientëve.</p>
+        <p className="text-sm">Person fizik · Provat janë të ndara nga librat, stoku dhe pajisjet e klientëve. Vetëm hapat e konfirmuar të ritestimit dërgohen te ATK Test.</p>
       </header>
       {!me && !error && <p>Duke ngarkuar…</p>}
       {me && <form key={profile?.revision ?? 'new'} className="card space-y-5" onSubmit={save}
@@ -89,7 +91,7 @@ export default function DeveloperPage() {
         <div className="flex flex-wrap items-center gap-3">
           <button className="btn" disabled={busy || (!!profile && !dirty)}>Ruaj profilin</button>
           {profile && <button className="btn-secondary" type="button" disabled={busy} onClick={() => {
-            if (!confirm('Të fshihet profili personal i testimit? Regjistrimet te ATK mbeten të pandryshuara.')) return;
+            if (!confirm('Fshirja e profilit heq edhe çelësat lokalë, certifikatat dhe historikun e provave. Regjistrimet te ATK mbeten. Të vazhdohet?')) return;
             void run(async () => {
               await api(endpoint, { method: 'DELETE', json: { revision: profile.revision } });
               setProfile(null); setDirty(false); setMessage('Profili u fshi.');
@@ -113,6 +115,14 @@ export default function DeveloperPage() {
           </div>)}
         </div>}
       </section>}
+      {profile && me && <RetestPanel state={profile.retest} accountId={me.id} busy={busy} dirty={dirty}
+        branch={profile.branchId} pos={profile.posId} hint={profile.personalHint}
+        send={step => void run(async () => {
+          const data = await api<Profile>(endpoint + '/retest', {
+            method: 'POST', json: { revision: profile.revision, step, confirmTest: true },
+          });
+          setProfile(data);
+        })} />}
       <aside className="card space-y-2">
         <h2 className="font-semibold">Testimi zyrtar</h2>
         <p className="text-sm">Nëse ke kryer provën më parë, kontrollo rezultatin me ID-në e aplikimit dhe numrin e fiskalizimit nga emaili i ATK-së.</p>
