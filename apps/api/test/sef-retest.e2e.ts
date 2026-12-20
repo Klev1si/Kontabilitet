@@ -53,7 +53,8 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
         res.statusCode = 400;
         return res.end(JSON.stringify({ error: 'secret:' + input.personalNumber }));
       }
-      received.push(PosCouponMsg.toObject(PosCouponMsg.decode(Buffer.from(body.details, 'base64')), { longs: String }));
+      // Proto3 omits zero-valued scalar fields on the wire, including ReferenceNo on a sale.
+      received.push(PosCouponMsg.toObject(PosCouponMsg.decode(Buffer.from(body.details, 'base64')), { longs: String, defaults: true }));
       if (fault === 'disconnect') return res.destroy();
       return res.end(JSON.stringify({ transaction_id: 500 + received.length }));
     } catch (err) {
