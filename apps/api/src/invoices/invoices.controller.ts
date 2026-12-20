@@ -42,6 +42,12 @@ export class InvoicesController {
     return this.invoices.list(ctx, q);
   }
 
+  @Get('invoices/check-number')
+  @RequirePermission('invoices.read')
+  checkNumber(@Ctx() ctx: BusinessContext, @Query('number', new ZodPipe(z.string().trim().min(1).max(50))) number: string) {
+    return this.invoices.checkSalesNumber(ctx, number);
+  }
+
   @Get('invoices/:id')
   @RequirePermission('invoices.read')
   get(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {

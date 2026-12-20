@@ -477,6 +477,13 @@
       "when": 1797641786442,
       "tag": "0067_invoice_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1797641886442,
+      "tag": "0068_original_sales_number",
+      "breakpoints": true
     }
   ]
 }

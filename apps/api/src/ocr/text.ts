@@ -50,7 +50,7 @@ const pdfjs = (): Promise<PdfJs> => import('pdfjs-dist/legacy/build/pdf.mjs');
 
 export type ExtractedText = { text: string; source: 'pdf-text' | 'pdf-ocr' | 'image-ocr'; pages: number; confidence?: number; truncated?: boolean };
 
-export async function extractText(buffer: Buffer, mime: string): Promise<ExtractedText> {
+export async function extractText(buffer: Buffer, mime: string, scanScale = 2): Promise<ExtractedText> {
   if (mime.startsWith('image/')) {
     const r = await ocrImage(buffer);
     return { text: r.text, source: 'image-ocr', pages: 1, confidence: r.confidence };
@@ -77,13 +77,14 @@ export async function extractText(buffer: Buffer, mime: string): Promise<Extract
       text += [...rows.entries()].sort((a, b) => b[0] - a[0]).map(([, r]) => r.sort((a, b) => a.x - b.x).map((x) => x.s).join(' ')).join('\n') + '\n';
     }
     if (text.replace(/\s/g, '').length >= 40) return { text, source: 'pdf-text', pages, truncated: pages < doc.numPages };
-    // PDF e skanuar: faqet vizatohen (2x) dhe kalojnë në OCR
+    // Kufizo madhësinë e figurës kur rritet rezolucioni për barkodet dhe çmimet.
     const { createCanvas } = req('@napi-rs/canvas') as typeof import('@napi-rs/canvas');
     let ocr = '';
     let conf = 0;
     for (let n = 1; n <= pages; n++) {
       const page = await doc.getPage(n);
-      const vp = page.getViewport({ scale: 2 });
+      const base = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: Math.min(scanScale, Math.sqrt(6_000_000 / (base.width * base.height))) });
       const canvas = createCanvas(Math.ceil(vp.width), Math.ceil(vp.height));
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await page.render({ canvas: canvas as any, canvasContext: canvas.getContext('2d') as any, viewport: vp }).promise;

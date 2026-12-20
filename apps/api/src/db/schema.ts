@@ -249,7 +249,7 @@ export const invoices = pgTable('invoices', {
   kind: invoiceKind('kind').notNull(),
   status: invoiceStatus('status').notNull().default('draft'),
   /**
-   * Shitje: numri jepet nga baza kur fatura lëshohet (p.sh. 2026-0001).
+   * Shitje: numri origjinal i importuar ose numri automatik në lëshim (p.sh. 2026-0001).
    * Blerje: numri i faturës së furnitorit, shkruhet nga përdoruesi.
    */
   number: text('number'),

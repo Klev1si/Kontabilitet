@@ -29,8 +29,9 @@ type InvoiceReading = {
 
 type SaleImport = {
   warnings?: string[];
+  order?: string; gross?: string; rebates?: string[]; listing?: number; vat?: string;
   customer?: string; nui?: string; number?: string; issueDate?: string; dueDate?: string; total?: string;
-  items: { description: string; code: string; unit: string; quantity: string; unitPrice: string; vatRate: string; discount: string }[];
+  items: { description: string; code: string; barcode?: string; packs?: string; unit: string; quantity: string; unitPrice: string; vatRate: string; discount: string }[];
   summary: { base: string; vatRate: number }[];
 };
 
@@ -126,6 +127,26 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
   const defaultRate = vatAllowed ? '18' : '0';
   const [dueDate, setDueDate] = useState(invoice?.dueDate ?? (kind === 'sales' ? plusDays(today(), 15) : ''));
   const [number, setNumber] = useState(invoice?.number ?? '');
+  const [duplicate, setDuplicate] = useState<{ id: string; number: string; status: string } | null>(null);
+  const [checkFailed, setCheckFailed] = useState(false);
+  useEffect(() => {
+    setDuplicate(null);
+    setCheckFailed(false);
+    if (kind !== 'sales' || !number.trim() || number.trim().length > 50) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const r = await api<{ duplicate: typeof duplicate }>(
+          `/businesses/${businessId}/invoices/check-number?number=${encodeURIComponent(number.trim())}`,
+          { signal: controller.signal, cache: 'no-store' },
+        );
+        if (!controller.signal.aborted && r.duplicate?.id !== invoice?.id) setDuplicate(r.duplicate);
+      } catch {
+        if (!controller.signal.aborted) setCheckFailed(true);
+      }
+    }, 300);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [businessId, kind, number, invoice?.id]);
   const [notes, setNotes] = useState(invoice?.notes ?? '');
   // Tatimi i mbajtur në burim (vetëm blerje): kategoria dhe norma; norma propozohet nga kategoria.
   const [whtCats, setWhtCats] = useState<WithholdingCategory[]>([]);
@@ -210,7 +231,7 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
       body.append('file', file);
       const data = await api<SaleImport>(`/businesses/${businessId}/ocr/sales`, { method: 'POST', body });
       const next = data.items.map(row => {
-        const matches = items.filter(it => it.active && (row.code
+        const matches = items.filter(it => it.active && (row.barcode ? it.barcode === row.barcode : row.code
           ? it.code === row.code : it.name.trim().toLowerCase() === row.description.trim().toLowerCase()));
         const item = matches.length === 1 && (!row.unit || matches[0].unit.toLowerCase() === row.unit.toLowerCase()) ? matches[0] : undefined;
         return { ...emptyLine(), description: row.description, quantity: row.quantity, unitPrice: row.unitPrice,
@@ -223,6 +244,7 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
       if ((source || lines.some(l => l.description || l.unitPrice) || partnerId) &&
           !window.confirm('Të zëvendësohen rreshtat me të dhënat e skedarit të ri? Kontrollo edhe blerësin dhe datat.')) return;
       setSource({ file, data });
+      setNumber(data.number ?? '');
       setLines(next.length ? next : [emptyLine()]);
       if (file.name.toLowerCase().endsWith('.pdf')) {
         const customers = partners.filter(p => p.isCustomer && (data.nui ? p.nui === data.nui : p.name.trim().toLowerCase() === data.customer?.trim().toLowerCase()));
@@ -304,11 +326,15 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
   const activeItems = items.filter((x) => x.active || lines.some((l) => l.itemId === x.id));
 
   async function save(thenIssue: boolean) {
+    if (thenIssue && source?.data.gross && (Number(source.data.total) !== totals.total || Number(source.data.vat) !== totals.vat)) {
+      setError('Totali ose TVSH-ja ndryshon nga PDF-ja. Kontrollo rreshtat ose ruaje si draft për shqyrtim.');
+      return;
+    }
     setBusy(true);
     setError(undefined);
     try {
       const body = {
-        kind, partnerId, issueDate, dueDate: dueDate || null, number: kind === 'purchase' ? number : null, notes,
+        kind, partnerId, issueDate, dueDate: dueDate || null, number: number.trim() || null, notes,
         warehouseId: usesItems && warehouseId ? warehouseId : null,
         lines: lines.map((l) => ({ ...l, itemId: l.itemId || null, projectId: l.projectId || null, unit: l.unit || null })),
         withholding: kind === 'purchase' && whtCategory ? { category: whtCategory, rate: whtRate || undefined } : null,
@@ -350,7 +376,8 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
 
   const can = (p: string) => business?.access?.permissions.includes(p) ?? false;
   const showProjects = projects.some((p) => p.status === 'active') || lines.some((l) => l.projectId);
-  const valid = !readingBusy && partnerId && issueDate && lines.length > 0 && lines.every((l) => l.description && l.accountId && num(l.quantity) > 0 && l.unitPrice !== '' && (vatAllowed || l.vatRate === '0'));
+  const valid = !readingBusy && !duplicate && (!source || !!number.trim()) && number.trim().length <= 50 &&
+    partnerId && issueDate && lines.length > 0 && lines.every((l) => l.description && l.accountId && num(l.quantity) > 0 && l.unitPrice !== '' && (vatAllowed || l.vatRate === '0'));
 
   return (
     <div className="space-y-6">
@@ -377,14 +404,23 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
               {readingBusy ? 'Duke lexuar…' : 'Zgjidh PDF ose Excel'}
             </button>
           </div>
-          <p>Excel (.xlsx) · Në fletën e parë përdor kolonat Përshkrimi, Sasia, Çmimi pa TVSH dhe TVSH (0, 8 ose 18). Kodi dhe Njësia janë opsionale. Vendos çmimin pas zbritjes.{' '}
+          <p>Excel (.xlsx) · Në fletën e parë përdor kolonat Përshkrimi, Sasia, Çmimi pa TVSH dhe TVSH (0, 8 ose 18). Kodi, Njësia dhe Nr. i faturës janë opsionale. Vendos çmimin pas zbritjes.{' '}
             <a className="underline" href={`/api/businesses/${businessId}/ocr/sales/template.xlsx`} download>Shkarko modelin Excel</a>
           </p>
           {source && <div className="space-y-2 break-words" role="status">
             <p className="font-medium">{source.file.name} · {source.data.items.length} artikuj të lexuar</p>
             {source.file.name.toLowerCase().endsWith('.pdf') && <>
               <p>Blerësi në PDF · {source.data.customer || 'I palexuar'} · Nr. {source.data.number || '—'} · Totali {source.data.total ?? '—'} €</p>
-              <p>Kontrollo të gjithë rreshtat, datat, TVSH-në dhe totalin. Fatura merr numër të ri kur lëshohet. Mos e regjistro dy herë.</p>
+              {source.data.gross && <>
+                <p>Porosia {source.data.order ?? '—'} · Para rabateve {source.data.gross} € · TVSH {source.data.vat} €</p>
+                {source.data.rebates?.map((v, i) => <p key={i}>{i === source.data.listing ? 'Rabat për listim' : 'Rabat'} · {v} €</p>)}
+                <p>{!source.data.rebates?.length ? 'Pa rabat.' : source.data.rebates.length === 1 ? 'Rabati është zbatuar në çdo rresht.' : 'Rabatet janë bashkuar në zbritjen e çdo rreshti.'} Stoku llogaritet në copë.</p>
+                <details>
+                  <summary className="cursor-pointer underline">Kontrollo barkodet dhe pakot në PDF</summary>
+                  <ul>{source.data.items.map((item, i) => <li key={i}>{item.barcode} · {item.description} · {item.packs} pako · {item.quantity} copë</li>)}</ul>
+                </details>
+              </>}
+              <p>Kontrollo numrin origjinal, rreshtat, datat, TVSH-në dhe totalin para ruajtjes.</p>
               {source.data.warnings?.map(w => <p key={w} className="font-semibold">{w}</p>)}
               {!source.data.items.length && <p>{source.data.summary.length ? 'U lexuan vetëm shumat sipas TVSH-së. Zëvendësoji me artikujt për të lëvizur stokun.' : 'Nuk u dalluan rreshtat. Plotësoji me dorë.'}</p>}
               {source.data.total && Math.abs(Number(source.data.total) - totals.total) >= 0.005 && <p role="alert" className="font-semibold">Totali i formularit ndryshon nga PDF-ja.</p>}
@@ -443,7 +479,20 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
             <input id="number" className="input" value={number} onChange={(e) => setNumber(e.target.value)} />
           </div>
         ) : (
-          <p className="text-sm text-slate-500 md:col-span-2 md:self-end">Numri jepet automatikisht kur fatura lëshohet.</p>
+          <div className="md:col-span-2">
+            <label className="label" htmlFor="number">Numri origjinal i faturës{source ? ' *' : ''}</label>
+            <input id="number" className="input" value={number} maxLength={50} required={!!source}
+              placeholder={source ? 'Shëno numrin nga dokumenti' : 'Automatik nëse lihet bosh'}
+              onChange={e => setNumber(e.target.value)} />
+            {source && !number.trim() && <p className="text-sm">Shëno numrin origjinal për të kontrolluar nëse fatura është regjistruar.</p>}
+            {duplicate && <p role="alert" className="mt-2 text-sm font-medium text-red-700">
+              Ky numër është përdorur.{' '}
+              <Link className="underline" href={`/b/${businessId}/invoices/${duplicate.id}`}>Hap faturën {duplicate.number}</Link>
+              {duplicate.status === 'draft' ? ' (draft)' : duplicate.status === 'cancelled' ? ' (e anuluar)' : ''}
+            </p>}
+            {checkFailed && <p role="status" className="text-sm">Kontrolli paraprak dështoi. Numri do të kontrollohet gjatë ruajtjes.</p>}
+            {number.trim().length > 50 && <p role="alert">Numri duhet të ketë deri në 50 karaktere.</p>}
+          </div>
         )}
         {usesItems && warehouses.length > 1 && (
           <div>

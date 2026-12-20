@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { MAX_ATTACHMENT_BYTES, type UploadedFile } from '../attachments/attachments.service';
 import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
 import { OcrService } from './ocr.service';
-import { readSale, saleTemplate } from './sales-import';
+import { saleTemplate } from './sales-import';
 
 /** Leximi automatik i faturave të blerjes: propozim për formën, asgjë nuk regjistrohet. */
 @Controller('businesses/:businessId')
@@ -35,8 +35,8 @@ export class OcrController {
   @HttpCode(200)
   @RequirePermission('invoices.create')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_ATTACHMENT_BYTES, files: 1 } }))
-  readSale(@Upload() file: UploadedFile | undefined) {
-    return readSale(file);
+  readSale(@Ctx() ctx: BusinessContext, @Upload() file: UploadedFile | undefined) {
+    return this.ocr.readSalesUpload(ctx, file);
   }
 
   @Post('ocr/invoice')

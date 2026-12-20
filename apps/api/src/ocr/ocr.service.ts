@@ -1,14 +1,15 @@
 import { isUbl, parseUbl, type ParsedUbl } from '../einvoice/ubl';
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AttachmentStorage } from '../attachments/storage';
 import { checkUpload, type UploadedFile } from '../attachments/attachments.service';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
-import { businesses, clientDocuments } from '../db/schema';
+import { attachments, businesses, clientDocuments, invoices } from '../db/schema';
+import { readSale } from './sales-import';
 import { parseInvoiceText, type ParsedInvoice } from './parse';
 import { extractText } from './text';
 
@@ -54,6 +55,19 @@ export class OcrService {
   private readonly log = new Logger('OCR');
   private client: Anthropic | null = null;
   constructor(private readonly dbs: DbService, private readonly storage: AttachmentStorage) {}
+
+  async readSalesUpload(ctx: BusinessContext, file: UploadedFile | undefined) {
+    const { mime, sha256 } = checkUpload(file);
+    if (mime === 'application/pdf') {
+      const [existing] = await this.dbs.inBusiness(ctx.userId, ctx.businessId, tx =>
+        tx.select({ number: invoices.number }).from(attachments)
+          .innerJoin(invoices, eq(attachments.entityId, invoices.id))
+          .where(and(eq(attachments.entity, 'invoice'), eq(attachments.sha256, sha256), isNull(attachments.deletedAt),
+            eq(invoices.kind, 'sales'), eq(invoices.businessId, ctx.businessId))).limit(1));
+      if (existing) throw new ConflictException(`Kjo PDF është bashkëngjitur tashmë te fatura e shitjes ${existing.number ?? '(draft)'}.`);
+    }
+    return readSale(file);
+  }
 
   get engine(): 'local' | 'claude' {
     return process.env.OCR_ENGINE === 'claude' ? 'claude' : 'local';

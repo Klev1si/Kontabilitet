@@ -3,6 +3,7 @@ import ExcelJS from 'exceljs';
 import { checkUpload, type UploadedFile } from '../attachments/attachments.service';
 import { parseInvoiceText } from './parse';
 import { extractText } from './text';
+import { packedSale } from './packed-sale';
 
 const normalize = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
 const invalid = (message: string): never => { throw new BadRequestException(message); };
@@ -51,6 +52,8 @@ export function salesTable(rows: string[][]) {
 }
 
 export function salesPdf(text: string) {
+  const packed = packedSale(text);
+  if (packed) return packed;
   const info = parseInvoiceText(text);
   const items: Row[] = [];
   const buyer = text.match(/(?:^|\n)\s*(?:bler[eë]si|klienti|buyer|customer)\s*:?\s*([^\n]+)/i);
@@ -74,10 +77,11 @@ export function salesPdf(text: string) {
 export async function saleTemplate() {
   const book = new ExcelJS.Workbook();
   const sheet = book.addWorksheet('Shitje');
-  sheet.addRow(['Kodi', 'Përshkrimi', 'Sasia', 'Njësia', 'Çmimi pa TVSH', 'TVSH']);
+  sheet.addRow(['Kodi', 'Përshkrimi', 'Sasia', 'Njësia', 'Çmimi pa TVSH', 'TVSH', 'Nr. i faturës']);
   sheet.addRow(['', 'Speca të konservuar', 5, 'copë', 2.5, 18]);
   sheet.getRow(1).font = { bold: true };
-  sheet.columns.forEach((column, i) => { column.width = [16, 36, 12, 12, 20, 12][i]; });
+  sheet.columns.forEach((column, i) => { column.width = [16, 36, 12, 12, 20, 12, 22][i]; });
+  sheet.getColumn(7).numFmt = '@';
   sheet.getColumn(1).numFmt = '@';
   return Buffer.from(await book.xlsx.writeBuffer());
 }
@@ -86,11 +90,12 @@ export async function readSale(upload?: UploadedFile) {
   const { file, mime, name } = checkUpload(upload);
   if (mime === 'application/pdf') {
     try {
-      const { text, truncated } = await extractText(file.buffer, mime);
+      const { text, truncated } = await extractText(file.buffer, mime, 3);
       const parsed = salesPdf(text);
       if (truncated) parsed.warnings.unshift('PDF-ja ka më shumë se 3 faqe. Plotëso rreshtat e faqeve të tjera manualisht.');
       return parsed;
-    } catch {
+    } catch (e) {
+      if (e instanceof BadRequestException) throw e;
       return invalid('PDF-ja nuk u lexua. Provo një dokument pa fjalëkalim ose Excel.');
     }
   }
@@ -112,5 +117,10 @@ export async function readSale(upload?: UploadedFile) {
       return cell.text.trim();
     });
   });
-  return { items: salesTable(rows), summary: [] };
+  const items = salesTable(rows);
+  const header = rows.findIndex(r => r.some(c => ['sasia', 'sasi', 'qty', 'quantity'].includes(normalize(c))));
+  const column = rows[header].findIndex(c => ['nr. i fatures', 'nr. fatures', 'numri i fatures', 'invoice number'].includes(normalize(c)));
+  const numbers = new Set(rows.slice(header + 1).map(r => r[column]).filter(Boolean));
+  if (numbers.size > 1) return invalid('U gjetën disa numra faturash. Importo vetëm një faturë në secilin skedar.');
+  return { items, number: [...numbers][0], summary: [] };
 }
