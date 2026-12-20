@@ -703,6 +703,25 @@ Data e provës shënohet nga përdoruesi. Profili nuk sinkronizohet me ATK.
   profilin e klientit. Pranimi i tyre, regjistrimi i pajisjes dhe pranimi i kuponëve
   kërkojnë verifikim të veçantë në [portalin e ATK](https://apps.atk-ks.org/sefaplikimi/).
 
+**Ritestimi personal në ATK Test (Faza 7)**
+
+1. Te `/sef`, ruaj profilin personal dhe përdor një ID të lirë të POS-it për regjistrimin
+   e parë këtu. Mos përdor ID të regjistruar me një çelës tjetër. Verifiko më parë
+   [provën e kaluar](https://apps.atk-ks.org/sefaplikimi/PreApplication/VerifyTests).
+2. Kopjo UUID të llogarisë nga “Konfigurimi në Railway”. Në API vendos
+   `SEF_TEST_USER_ID=<UUID>`, `FISCAL_PROVIDER=sef-test` dhe `ATK_ALLOW_PROD=false`.
+   Ky modalitet bllokon dërgimet fiskale të bizneseve. Mos e vendos në një shërbim
+   që dërgon kuponë të bizneseve. Ruaj sekretin ekzistues të enkriptimit.
+   Mos cakto adresë tjetër për `FISCAL_ATK_TEST_URL`.
+3. Pas rinisjes hap përsëri profilin. Konfirmo regjistrimin, pastaj secilin nga
+   katër kuponët. Çdo hap kontrollon më parë skenarin lokalisht. Vetëm regjistrimi
+   dhe dërgimi i konfirmuar përdorin [API-në e testimit](https://github.com/fiskalizimi/pos-golang).
+4. Nëse lidhja humbet, rifresko faqen për të lexuar rezultatin. Kur pranimi është i paqartë,
+   kontrollo portalin para çdo veprimi. Ky POS bllokohet për të shmangur ridërgimin.
+   Mos fshi profilin për të rifilluar. Një seri e plotë mund të përsëritet me të njëjtin
+   çelës dhe numra të rinj. Historiku i shfaqur përmban pesë seritë e fundit të POS-it.
+5. Kontrollo rezultatin në portal. Ky proces nuk dërgon aplikim për certifikim.
+
 **Hapat për kalimin te ATK për biznesin** (Fiskalizimi → Pajisjet dhe cilësimet):
 1. Biznesi ka NUI numerik te të dhënat e biznesit; nga EDI merret **numri i fiskalizimit**, nga ATK **ID e aplikacionit**.
 2. Në server: `FISCAL_KEY_STORE=aws-kms` me `AWS_REGION` dhe rol/kredenciale me `kms:CreateKey`, `kms:GetPublicKey`,

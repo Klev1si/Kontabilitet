@@ -23,7 +23,19 @@ export class AtkError extends Error {
 /** Klienti HTTP për shërbimin e fiskalizimit të ATK-së (JSON mbi HTTPS). */
 @Injectable()
 export class AtkClient {
+  private personal = false;
+
+  /** Separate instance so personal retesting cannot enable a business queue or change a shared client. */
+  forPersonalTest() {
+    const client = new AtkClient();
+    client.personal = true;
+    return client;
+  }
+
   private async post<T>(env: Exclude<FiscalEnv, 'simulation'>, path: string, body: unknown): Promise<T> {
+    if ((this.personal && env !== 'test') || (!this.personal && process.env.FISCAL_PROVIDER === 'sef-test')) {
+      throw new AtkError('Ritestimi personal nuk lejon dërgime nga biznesi ose në prodhim.', false);
+    }
     if (process.env.FISCAL_PROVIDER === 'none' || (env === 'production' && process.env.ATK_ALLOW_PROD !== 'true')) {
       throw new AtkError('Dërgimi te ATK është i çaktivizuar', false);
     }
@@ -33,6 +45,7 @@ export class AtkClient {
     let res: Response;
     try {
       res = await fetch(`${atkBaseUrl(env)}${path}`, {
+        redirect: 'error',
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -71,6 +84,8 @@ export class AtkClient {
   async sendCoupon(env: Exclude<FiscalEnv, 'simulation'>, details: string, signature: string) {
     const r = await this.post<{ message?: string; transaction_id?: number | string }>(env, '/pos/coupon', { details, signature });
     if (r.transaction_id === undefined || r.transaction_id === null) throw new AtkError('ATK nuk ktheu numër transaksioni', false);
+    if (this.personal && ((typeof r.transaction_id !== 'string' && !Number.isSafeInteger(r.transaction_id)) ||
+        !/^[1-9]\d{0,19}$/.test(String(r.transaction_id)))) throw new AtkError('ATK nuk ktheu numër të vlefshëm transaksioni', false);
     return { transactionNo: String(r.transaction_id), message: r.message };
   }
 }
