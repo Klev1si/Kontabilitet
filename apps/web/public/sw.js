@@ -2,7 +2,7 @@
  * Aplikacioni i instalueshëm: faqja "Pa lidhje" kur rrjeti mungon, ikonat dhe skedarët e ndarë me "Ndaj" (share target).
  *
  * Arka pa lidhje: kjo faqe pune ruan skedarët e aplikacionit dhe të dhënat që i duhen arkës (biznesi, pajisjet,
- * artikujt), që faqja e Fiskalizimit të hapet edhe kur serveri nuk arrihet. Shitjet ruhen nga vetë faqja (localStorage).
+ * artikujt), që faqja e Fiskalizimit të hapet edhe kur serveri nuk arrihet. Shitjet ruhen të enkriptuara në IndexedDB.
  * Kujtesa e të dhënave fshihet kur përdoruesi del (top-bar.tsx).
  */
 const STATIC = 'kontabilist-static-v2';
@@ -49,16 +49,30 @@ async function receiveShare(request) {
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
     for (const k of await caches.keys()) if (k.startsWith('kontabilist-static-') && k !== STATIC) await caches.delete(k);
+    const data = await caches.open(DATA);
+    for (const req of await data.keys()) {
+      if (new URL(req.url).pathname.endsWith('/fiscal/settings')) {
+        const old = await data.match(req);
+        if (old) await cacheSettings(data, req, old).catch(() => data.delete(req));
+      }
+    }
     await self.clients.claim();
   })());
 });
 
 /** Rrjeti së pari; kur s'ka rrjet ose serveri ra (5xx), kopja e fundit. */
+async function cacheSettings(cache, key, response) {
+  const { environment } = await response.json();
+  await cache.put(key, Response.json({ environment, applicationId: null, fiscalizationNo: null }));
+}
+
 async function networkFirst(request, cacheKey) {
   const cache = await caches.open(DATA);
   try {
     const res = await fetch(request);
-    if (res.ok) await cache.put(cacheKey, res.clone());
+    if (res.ok && cacheKey.endsWith('/fiscal/settings')) {
+      await cacheSettings(cache, cacheKey, res.clone()).catch(() => undefined);
+    } else if (res.ok) await cache.put(cacheKey, res.clone());
     if (res.status < 500) return res;
     const hit = await cache.match(cacheKey);
     return hit ?? res;
