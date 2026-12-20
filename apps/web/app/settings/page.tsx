@@ -5,6 +5,7 @@ import { Suspense, useCallback, useEffect, useState } from 'react';
 import { api, type Me } from '@/lib/api';
 import { TopBar } from '@/components/top-bar';
 import { ThemePicker } from '@/components/theme';
+import { UpdateSettings } from '@/components/app-updates';
 import { FirmTwoFactor, TwoFactorSettings } from '@/components/two-factor-settings';
 import { LoginHistory } from '@/components/login-history';
 import { ChangePassword } from '@/components/change-password';
@@ -143,6 +144,7 @@ function Settings() {
           </div>
         )}
         {prefs && <CalendarFeed />}
+        <UpdateSettings />
       </main>
     </>
   );

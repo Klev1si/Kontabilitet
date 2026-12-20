@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { PwaRegister } from '@/components/pwa';
 import { ThemeProvider } from '@/components/theme';
+import { UpdateProvider } from '@/components/app-updates';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -30,7 +31,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         })()` }} />
       </head>
       <body>
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider><UpdateProvider>{children}</UpdateProvider></ThemeProvider>
         <PwaRegister />
       </body>
     </html>
