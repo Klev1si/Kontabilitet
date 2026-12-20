@@ -685,14 +685,33 @@ dhe kuponin fiskal më vonë (për prishjet e arkës rregulli i njohur është b
 të vjetër; afati 48 orë është i njëjtë me atë të bllokut dhe po ashtu i paverifikuar. Shitjet ruhen vetëm në atë shfletues:
 pastrimi i të dhënave të shfletuesit para dërgimit i humb.
 
-**Hapat për kalimin te ATK** (Fiskalizimi → Pajisjet dhe cilësimet):
+**Kontrolli personal i zhvilluesit (Faza 6)**
+
+Nga Bizneset → SEF · Profili i zhvilluesit (`/sef`) përdor profilin personal për kontrollin
+paraprak. Nëse ke kryer testimet, përdor të dhënat e emailit të provës së kaluar dhe
+[verifiko rezultatin te ATK](https://apps.atk-ks.org/sefaplikimi/PreApplication/VerifyTests).
+Data e provës shënohet nga përdoruesi. Profili nuk sinkronizohet me ATK.
+
+- Migrimi 0073 krijon një profil për përdorues. Ruaj në mënyrë të sigurt dhe të qëndrueshme
+  sekretin ekzistues `FISCAL_KEY_SECRET` (kur mungon përdoret `JWT_SECRET`). Ndryshimi
+  i tij pa migrim e bën profilin e ruajtur të palexueshëm.
+- Kontrolli gjeneron një CSR dhe katër kuponë në memorie me çelës të përkohshëm.
+  Verifikon nënshkrimet, fushat, shumat dhe referencat e kthimit e anulimit kundrejt
+  [modelit të kuponëve](https://github.com/fiskalizimi/pos-golang/blob/main/models.proto).
+  Nuk regjistron pajisje, nuk dërgon te ATK dhe nuk krijon regjistrime në libra.
+- ID e aplikimit dhe numri i fiskalizimit i përkasin provës personale. Mos i kopjo në
+  profilin e klientit. Pranimi i tyre, regjistrimi i pajisjes dhe pranimi i kuponëve
+  kërkojnë verifikim të veçantë në [portalin e ATK](https://apps.atk-ks.org/sefaplikimi/).
+
+**Hapat për kalimin te ATK për biznesin** (Fiskalizimi → Pajisjet dhe cilësimet):
 1. Biznesi ka NUI numerik te të dhënat e biznesit; nga EDI merret **numri i fiskalizimit**, nga ATK **ID e aplikacionit**.
 2. Në server: `FISCAL_KEY_STORE=aws-kms` me `AWS_REGION` dhe rol/kredenciale me `kms:CreateKey`, `kms:GetPublicKey`,
    `kms:Sign`, `kms:ScheduleKeyDeletion` (për prova mjafton `local`).
 3. Zgjidh mjedisin **Test (ATK)**, shëno numrin e fiskalizimit dhe ID e aplikacionit, ruaj; shto pajisjen (dega, POS-i):
    ATK verifikon biznesin dhe nënshkruan CSR-në ("✓ cert.").
 4. Te pajisja kliko **Prova me ATK**: lëshohen katër kuponë prove (shitje me dy norma TVSH dhe zbritje, kthimi i plotë i saj,
-   shitje me kartelë, anulimi i saj) dhe tregohet përgjigjja e ATK-së për secilin; efekti në libra është zero.
+   shitje me kartelë, anulimi i saj) dhe tregohet përgjigjja e ATK-së për secilin. Përdor biznes prove.
+   Krijohen regjistrime në libra dhe një proces i ndërprerë mund të lërë shitje të pakthyera.
    Nëse një hap refuzohet, mesazhi i ATK-së tregohet aty (p.sh. formati i zbritjes) dhe hapat e tjerë ndalen.
 5. Pas certifikimit nga ATK: mjedisi **Prodhim (ATK)** dhe pajisje e re në prodhim (çelës i ri, certifikatë e re).
 

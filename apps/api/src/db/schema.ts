@@ -54,6 +54,12 @@ export const users = pgTable('users', {
   check('users_two_factor_ck', sql`${t.twoFactorEnabledAt} is null or ${t.twoFactorSecret} is not null`),
 ]);
 
+export const sefDeveloperProfiles = pgTable('sef_developer_profiles', {
+  userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  profileEnc: text('profile_enc').notNull(),
+  revision: uuid('revision').notNull(),
+});
+
 /** Kodet rezervë të verifikimit me dy hapa (ruhet vetëm hash-i; secili përdoret një herë) */
 export const userRecoveryCodes = pgTable('user_recovery_codes', {
   id: uuid('id').primaryKey().defaultRandom(),

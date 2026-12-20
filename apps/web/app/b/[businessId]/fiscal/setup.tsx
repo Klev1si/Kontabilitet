@@ -27,7 +27,7 @@ export function Setup({ businessId, settings, devices, canManage, onChange }: {
   const revenue = accounts.filter((a) => a.type === 'revenue' && a.isPostable && a.isActive);
 
   async function selfTest(d: FiscalDevice) {
-    if (!confirm(`Prova me ATK me pajisjen "${d.name}": lëshohen 4 kuponë prove (shitje, kthim, shitje, anulim) në mjedisin Test. Efekti në libra është zero. Vazhdo?`)) return;
+    if (!confirm(`Prova me ATK me pajisjen "${d.name}" dërgon kuponë në mjedisin Test dhe krijon regjistrime në librat e këtij biznesi. Nëse prova ndërpritet, shitjet mund të mbeten pa u kthyer ose anuluar. Vazhdo?`)) return;
     setBusy(true);
     setError(undefined);
     setTest(undefined);
@@ -98,6 +98,7 @@ export function Setup({ businessId, settings, devices, canManage, onChange }: {
             </label>
           ))}
         </div>
+        {s.environment === 'test' && <p className="text-sm text-amber-800">Këtu përdoret identifikuesi i biznesit. Për kontrollin personal pa regjistrime në libra, hap <a href="/sef" className="underline">SEF · Profili i zhvilluesit</a>.</p>}
         {s.environment !== 'simulation' && (
           <div className="grid gap-3 sm:grid-cols-2">
             <div>

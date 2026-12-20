@@ -70,6 +70,7 @@ export default function HomePage() {
         <div className="mb-6 flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-semibold">Bizneset</h1>
+            <Link className="inline-block py-2 text-sm font-medium text-blue-700 hover:underline" href="/sef">SEF · Profili i zhvilluesit →</Link>
             {list.length > 0 && <span className="flex gap-4"><Link href="/calendar" className="text-sm text-blue-700 hover:underline">Kalendari i afateve →</Link><Link href="/analytics" className="text-sm text-blue-700 hover:underline">Analitika e bizneseve →</Link></span>}
             {office && list.length > 0 && (
               <p className="text-sm text-slate-500">
