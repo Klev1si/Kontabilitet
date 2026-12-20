@@ -17,6 +17,8 @@ const ENTITY: Record<string, string> = {
   reminder_settings: 'Kujtesat', account: 'Llogari', client_document: 'Dokument i klientit', document_request: 'Kërkesë për dokument', calendar_event: 'Afat në kalendar',
 };
 const ACTION: Record<string, string> = {
+  send_started: 'nisi dërgimin', send_sent: 'dërgimi u konfirmua', send_pending: 'dërgimi mbeti në pritje',
+  send_rejected: 'dërgimi u refuzua', offline_sync: 'sinkronizoi shitjen pa lidhje',
   create: 'krijoi', create_draft: 'krijoi draftin', update_draft: 'ndryshoi draftin', delete_draft: 'fshiu draftin', issue: 'lëshoi', cancel: 'anuloi', post: 'postoi',
   reverse: 'stornoi', update: 'ndryshoi', delete: 'fshiu', email: 'dërgoi me email', attach: 'bashkëngjiti skedar', detach: 'fshiu bashkëngjitjen', open: 'hapi', close: 'mbylli',
   file: 'shënoi dorëzimin', create_posted: 'krijoi dhe postoi', import: 'importoi', match: 'përputhi', accept: 'pranoi',

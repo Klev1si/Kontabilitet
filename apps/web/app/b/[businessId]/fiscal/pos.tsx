@@ -179,7 +179,12 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, onIssued, on
         const queuedSale: OfflineSale = {
           ...sale, soldAt, total: fromCents(total), deviceName: devices.find((d) => d.id === deviceId)?.name ?? '',
         };
-        enqueue(businessId, queuedSale);
+        try {
+          await enqueue(businessId, queuedSale);
+        } catch (err) {
+          setError((err as Error).message + ' Shitja nuk është konfirmuar. Kontrollo kuponët përpara se ta përsëritësh.');
+          return;
+        }
         reset();
         onQueued(queuedSale);
       } else {
