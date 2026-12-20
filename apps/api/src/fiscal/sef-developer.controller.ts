@@ -1,6 +1,6 @@
 import { Body, ConflictException, Controller, Delete, Get, Header, HttpCode, Post, Put, Req } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { AuthedRequest } from '../auth/auth.guard';
 import { ZodPipe } from '../common/zod.pipe';
@@ -99,7 +99,12 @@ export class SefDeveloperController {
       if (!saved.length) throw changed();
       revision = updated;
     };
-    await performStep(userId, profile, devices, body.step, checkpoint, this.atk.forPersonalTest(), this.store);
+    const reserveCoupon = async () => {
+      const result = await this.dbs.asUser(userId, tx => tx.execute<{ id: string }>(
+        sql`select nextval('public.sef_test_coupon_id')::text as id`));
+      return BigInt(result.rows[0].id);
+    };
+    await performStep(userId, profile, devices, body.step, checkpoint, reserveCoupon, this.atk.forPersonalTest(), this.store);
     return { ...summary(profile, revision), retest: retestView(userId, profile, devices) };
   }
 

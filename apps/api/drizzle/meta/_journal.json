@@ -519,6 +519,13 @@
       "when": 1797642386442,
       "tag": "0073_sef_developer",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1797642486442,
+      "tag": "0074_sef_test_coupon_id",
+      "breakpoints": true
     }
   ]
 }

@@ -722,6 +722,16 @@ Data e provës shënohet nga përdoruesi. Profili nuk sinkronizohet me ATK.
    çelës dhe numra të rinj. Historiku i shfaqur përmban pesë seritë e fundit të POS-it.
 5. Kontrollo rezultatin në portal. Ky proces nuk dërgon aplikim për certifikim.
 
+Për refuzimet e reja shfaqen hapi, statusi HTTP dhe një përmbledhje e sigurt kur arsyeja
+njihet. Një 403 i përgjithshëm nuk vërteton se POS-i është i zënë. Mos publiko
+identifikues personalë, çelësa, kode verifikimi apo kredenciale në raportet e gabimeve.
+
+Migrimi 0074 krijon një numërues të përbashkët PostgreSQL për ritestimet personale në
+këtë bazë, të nisur nga koha në milisekonda për të shmangur numrat e vegjël të provave
+të kaluara. Refuzimet dhe ndërprerjet mund të lënë boshllëqe. Kthimet dhe anulimet
+referojnë numrin e shitjes së pranuar, edhe kur ajo i paraprin migrimit. Ky numërues
+nuk sinkronizohet me programe të tjera dhe nuk ndryshon kuponët e prodhimit.
+
 **Hapat për kalimin te ATK për biznesin** (Fiskalizimi → Pajisjet dhe cilësimet):
 1. Biznesi ka NUI numerik te të dhënat e biznesit; nga EDI merret **numri i fiskalizimit**, nga ATK **ID e aplikacionit**.
 2. Në server: `FISCAL_KEY_STORE=aws-kms` me `AWS_REGION` dhe rol/kredenciale me `kms:CreateKey`, `kms:GetPublicKey`,

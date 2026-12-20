@@ -8,6 +8,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PosCouponMsg, verifyBase64 } from '../src/fiscal/atk-protocol';
 import { AtkClient } from '../src/fiscal/atk-client';
+import { sefReason } from '../src/fiscal/sef-diagnostic';
 
 const path = '/sef/developer';
 const input = {
@@ -22,7 +23,7 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
   let userId: string;
   let revision: string;
   let address: string;
-  let pub = '';
+  const keys = new Map<string, string>();
   let registrationCount = 0;
   let fault = '';
   const received: Record<string, unknown>[] = [];
@@ -33,11 +34,19 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
       const body = JSON.parse(raw);
       res.setHeader('Content-Type', 'application/json');
       if (req.url === '/ca/verify/' + input.personalNumber && body.fiscalization_no === input.fiscalizationNo &&
-          body.application_id === Number(input.applicationId) && body.pos_id === input.posId) {
+          body.application_id === Number(input.applicationId) && body.pos_id >= input.posId) {
+        if (fault === 'verify403') {
+          res.statusCode = 403;
+          return res.end(JSON.stringify({ error: { code: 'POS_ALREADY_REGISTERED', message: input.personalNumber } }));
+        }
         registrationCount++;
         return res.end(JSON.stringify({ business_name: input.fullName, verification_code: 'code' }));
       }
       if (req.url === '/ca/signcsr' && body.verification_code === 'code') {
+        if (fault === 'csr403') {
+          res.statusCode = 403;
+          return res.end('<html>Forbidden ' + input.fiscalizationNo + '</html>');
+        }
         const csr = new x509.Pkcs10CertificateRequest(body.csr);
         if (!await csr.verify()) throw new Error('CSR');
         const ca = await webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
@@ -45,16 +54,17 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
           issuer: 'CN=Test', subject: csr.subject, publicKey: csr.publicKey, signingKey: ca.privateKey as CryptoKey,
         });
         const pem = cert.toString('pem');
-        pub = new X509Certificate(pem).publicKey.export({ type: 'spki', format: 'pem' }).toString();
+        keys.set(body.branch_id + '/' + body.pos_id, new X509Certificate(pem).publicKey.export({ type: 'spki', format: 'pem' }).toString());
         return res.end(JSON.stringify({ signed_certificate: pem }));
       }
-      if (req.url !== '/pos/coupon' || !verifyBase64(body.details, body.signature, pub)) throw new Error('signature');
+      const coupon = PosCouponMsg.toObject(PosCouponMsg.decode(Buffer.from(body.details, 'base64')), { longs: String, defaults: true });
+      const pub = keys.get(coupon.BranchId + '/' + coupon.PosId);
+      if (req.url !== '/pos/coupon' || !pub || !verifyBase64(body.details, body.signature, pub)) throw new Error('signature');
       if (fault === 'reject') {
         res.statusCode = 400;
         return res.end(JSON.stringify({ error: 'secret:' + input.personalNumber }));
       }
-      // Proto3 omits zero-valued scalar fields on the wire, including ReferenceNo on a sale.
-      received.push(PosCouponMsg.toObject(PosCouponMsg.decode(Buffer.from(body.details, 'base64')), { longs: String, defaults: true }));
+      received.push(coupon);
       if (fault === 'disconnect') return res.destroy();
       return res.end(JSON.stringify({ transaction_id: 500 + received.length }));
     } catch (err) {
@@ -85,6 +95,8 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
   async function advance(step: string) {
     const res = await send(step).expect(200);
     expect(res.text).not.toContain(input.personalNumber);
+    expect(res.text).not.toContain(input.fiscalizationNo);
+    expect(res.text).not.toContain('secret:');
     expect(res.text).not.toContain('PRIVATE KEY');
     revision = res.body.revision;
     return res.body.retest;
@@ -114,6 +126,21 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
     expect(registrationCount).toBe(0);
   });
 
+  it('dallon 403 gjatë verifikimit nga refuzimi i CSR pa kopjuar përgjigjen private', async () => {
+    fault = 'verify403';
+    expect((await advance('register')).last).toMatchObject({
+      stage: 'verify', http: 403, reason: expect.stringContaining('POS të regjistruar'),
+    });
+    fault = 'csr403';
+    expect((await advance('register')).last).toMatchObject({
+      stage: 'signCsr', http: 403, reason: expect.stringContaining('HTML'),
+    });
+    expect(sefReason('Forbidden', 403)).toContain('pa një shkak');
+    expect(sefReason('{"errors":[{"message":"Invalid fiscalization number"}]}', 403)).toContain('numrin e fiskalizimit');
+    expect(received).toHaveLength(0);
+    fault = '';
+  });
+
   it('regjistrimi, nënshkrimet, referencat dhe kërkesat paralele', async () => {
     const registered = await advance('register');
     expect(registered).toMatchObject({ mode: 'mock', registered: expect.any(String), next: 'cash' });
@@ -123,14 +150,16 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
     revision = pair.find(r => r.status === 200)!.body.revision;
     await send('cancel').expect(409);
     fault = 'reject';
-    expect((await advance('return')).last.status).toBe('rejected');
+    const failure = (await advance('return')).last;
+    expect(failure).toMatchObject({ status: 'rejected', stage: 'sendCoupon', http: 400 });
     fault = '';
     await advance('return');
     await advance('card');
     const done = await advance('cancel');
     expect(done.runs[0].receipts.map((r: { transaction: string }) => r.transaction)).toEqual(['501','502','503','504']);
-    expect(received.map(c => [c.CouponId, c.Type, c.ReferenceNo])).toEqual([
-      ['1', 1, '0'], ['2', 3, '1'], ['3', 1, '0'], ['4', 2, '3'],
+    expect(received[1].CouponId).not.toBe(failure.coupon);
+    expect(received.map(c => [c.Type, c.ReferenceNo])).toEqual([
+      [1, '0'], [3, received[0].CouponId], [1, '0'], [2, received[2].CouponId],
     ]);
     expect(received[0]).toMatchObject({ BusinessId: input.personalNumber, ApplicationId: input.applicationId });
     expect((await http.get('/businesses')).body).toEqual([]);
@@ -142,12 +171,38 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
     fault = 'disconnect';
     expect((await advance('cash')).last.status).toBe('unknown');
     await send('cash').expect(409);
-    expect(received[4].CouponId).toBe('5');
-    expect(registrationCount).toBe(1);
+    expect(BigInt(String(received[4].CouponId))).toBeGreaterThan(BigInt(String(received[3].CouponId)));
+    expect(registrationCount).toBe(2);
     expect(received).toHaveLength(5);
     const view = (await http.get(path)).body.profile;
     expect(view.previousTest).toBe(input.previousTest);
     expect(view.retest.runs[1].receipts).toHaveLength(4);
     expect(view.retest.last.status).toBe('unknown');
+  });
+
+  it('numrat mbeten unikë mes POS-ve dhe degëve edhe kur seritë ndërthuren', async () => {
+    async function select(branchId: number, posId: number) {
+      const edit = await http.put(path).send({ ...input, revision, branchId, posId }).expect(200);
+      revision = edit.body.revision;
+    }
+    fault = '';
+    await select(1, 9);
+    await advance('register');
+    await advance('cash');
+    await select(2, 9);
+    await advance('register');
+    await advance('cash');
+    await select(1, 9);
+    await advance('return');
+    await select(2, 9);
+    await advance('return');
+    expect(received[7].ReferenceNo).toBe(received[5].CouponId);
+    expect(received[8].ReferenceNo).toBe(received[6].CouponId);
+    expect(new Set(received.map(c => c.CouponId)).size).toBe(9);
+    await http.delete(path).send({ revision }).expect(204);
+    revision = (await http.put(path).send({ ...input, posId: 10, revision: null }).expect(200)).body.revision;
+    await advance('register');
+    await advance('cash');
+    expect(new Set(received.map(c => c.CouponId)).size).toBe(10);
   });
 });
