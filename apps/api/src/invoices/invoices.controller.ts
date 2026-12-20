@@ -70,8 +70,8 @@ export class InvoicesController {
   @Post('invoices/:id/issue')
   @HttpCode(200)
   @RequirePermission('invoices.issue')
-  issue(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
-    return this.invoices.issue(ctx, id);
+  issue(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Body('stockConfirmation') confirmation?: string) {
+    return this.invoices.issue(ctx, id, confirmation);
   }
 
   @Post('invoices/:id/cancel')

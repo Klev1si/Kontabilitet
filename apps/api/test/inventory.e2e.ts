@@ -219,6 +219,30 @@ describe('Inventari: artikujt, magazinat, kosto mesatare, faturat dhe kuponët',
     }
   });
 
+  it('kërkon konfirmim për secilën faturë dhe zbret vetëm stokun e disponueshëm', async () => {
+    const line = { description: 'Kafe', accountId: acc['4100'], itemId: kafe, quantity: 3, unitPrice: 10, vatRate: 18 };
+    const draft = await http.post(`/businesses/${b}/invoices`).send({
+      kind: 'sales', partnerId: customer, issueDate: '2026-11-25', warehouseId: shop, lines: [line, line],
+    }).expect(201);
+    const path = `/businesses/${b}/invoices/${draft.body.id}/issue`;
+    const warning = await http.post(path).expect(400);
+    expect(warning.body.stockConfirmation).toMatch(/^[a-f0-9]{64}$/);
+    await http.post(path).send({ stockConfirmation: 'invalid' }).expect(400);
+    expect((await itemsBy(shop)).K001.quantity).toBe('5.000');
+    const sale = await http.post(path).send({ stockConfirmation: warning.body.stockConfirmation }).expect(200);
+    expect(sale.body.stockShortages[0].missing).toBe('1.000');
+    expect(sale.body.total).toBe('70.80');
+    expect((await itemsBy(shop)).K001.quantity).toBe('0.000');
+    const empty = await http.post(`/businesses/${b}/invoices`).send({
+      kind: 'sales', partnerId: customer, issueDate: '2026-11-26', warehouseId: shop, lines: [line],
+    }).expect(201);
+    const second = `/businesses/${b}/invoices/${empty.body.id}/issue`;
+    const next = await http.post(second).send({ stockConfirmation: warning.body.stockConfirmation }).expect(400);
+    const issued = await http.post(second).send({ stockConfirmation: next.body.stockConfirmation }).expect(200);
+    expect(issued.body.stockShortages[0].missing).toBe('3.000');
+    expect((await itemsBy(shop)).K001.quantity).toBe('0.000');
+  });
+
   it('lejet: arkëtari sheh vetëm çmimet e shitjes për arkën, jo kostot e magazinës', async () => {
     const cashier = request.agent(app.getHttpServer());
     const r = await cashier.post('/auth/register').send({ firmName: 'Firma e arkëtarit', fullName: 'Arkëtari Stoku', email: 'arketari-stoku@test.ks', password: 'fjalekalim-i-gjate' });

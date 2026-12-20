@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
-import { accounts, businesses, creditNoteLines, creditNotes, items, invoiceLines, invoicePayments, invoices, partners, cashDocuments, projects } from '../db/schema';
+import { accounts, auditLog, businesses, creditNoteLines, creditNotes, items, invoiceLines, invoicePayments, invoices, partners, cashDocuments, projects } from '../db/schema';
 import { InventoryService } from '../inventory/inventory.service';
 import { LedgerService } from '../ledger/ledger.service';
 import Decimal from 'decimal.js';
@@ -239,7 +239,7 @@ export class InvoicesService {
   }
 
   /** Lëshimi: numri (shitje), regjistrimi kontabël i postuar dhe fatura bëhet e pandryshueshme. */
-  issue(ctx: BusinessContext, id: string) {
+  issue(ctx: BusinessContext, id: string, confirmation?: string) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const inv = await this.lockDraft(tx, id);
       const full = await this.load(tx, id);
@@ -289,7 +289,7 @@ export class InvoicesService {
       if (wht.gt(0)) {
         await tx.insert(invoicePayments).values({ businessId: ctx.businessId, invoiceId: id, withholding: true, amount: wht.toFixed(2), date: inv.issueDate });
       }
-      await this.inventory.fromInvoice(tx, ctx, id);
+      await this.inventory.fromInvoice(tx, ctx, id, confirmation);
       await this.ledger.audit(tx, ctx, 'issue', 'invoice', id, { number: issued.number, journalEntryId: entryId });
       return this.load(tx, id);
     });
@@ -453,7 +453,12 @@ export class InvoicesService {
       .groupBy(creditNoteLines.invoiceLineId);
     const cr = new Map(credited.map((c) => [c.invoiceLineId, c]));
     const creditedTotal = notes.filter((n) => n.status === 'issued').reduce((s, n) => s + Math.round(Number(n.total) * 100), 0);
+    const [warning] = inv.kind === 'sales' && inv.status === 'issued' && lines.some(l => l.itemId)
+      ? await tx.select({ data: auditLog.data }).from(auditLog).where(and(eq(auditLog.businessId, inv.businessId),
+          eq(auditLog.entityId, id), eq(auditLog.entity, 'invoice'), eq(auditLog.action, 'stock_shortage'))).limit(1)
+      : [];
     return {
+      stockShortages: (warning?.data as { shortages?: { name: string; missing: string }[] } | undefined)?.shortages ?? [],
       ...inv, partner, payments, vatBreakdown: vatBreakdown(lines),
       lines: lines.map((l) => ({ ...l, creditedNet: cr.get(l.id)?.net ?? '0.00', returnedQuantity: cr.get(l.id)?.quantity ?? '0.000' })),
       creditNotes: notes, creditedTotal: (creditedTotal / 100).toFixed(2),

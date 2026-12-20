@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/lib/api';
+import { useRegistration } from '@/lib/use-registration';
 import { PasswordField } from '@/components/password-field';
 import { InstallApp } from '@/components/pwa';
 import { ThemePicker } from '@/components/theme';
@@ -19,6 +20,7 @@ function nextPath() {
 }
 
 export default function LoginPage() {
+  const registration = useRegistration();
   const router = useRouter();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -108,9 +110,9 @@ export default function LoginPage() {
           </div>
         </form>
       )}
-      <p className="mt-4 text-sm text-slate-600">
+      {registration === 'open' && <p className="mt-4 text-sm text-slate-600">
         Zyrë e re? <Link href="/register" className="text-blue-700 underline">Regjistrohu</Link>
-      </p>
+      </p>}
       <div className="mt-5 text-right text-sm"><InstallApp /></div>
     </main>
   );

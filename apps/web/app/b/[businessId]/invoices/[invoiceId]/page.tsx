@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { InvoiceReminders } from '@/components/invoice-reminders';
 import { DocumentEmail } from '@/components/document-email';
 import { Attachments } from '@/components/attachments';
-import { api, eur, INVOICE_STATUS, statusLabel, qty, type Invoice } from '@/lib/api';
+import { api, eur, INVOICE_STATUS, issueInvoice, statusLabel, qty, type Invoice } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
 
 const TITLE = { sales: 'Faturë', purchase: 'Faturë blerjeje' } as const;
@@ -72,7 +72,7 @@ export default function InvoicePage() {
           </>
         )}
         {inv.status === 'draft' && can('invoices.issue') && (
-          <button className="btn" disabled={busy} onClick={() => act(() => api(`/businesses/${businessId}/invoices/${inv.id}/issue`, { method: 'POST' }))}>
+          <button className="btn" disabled={busy} onClick={() => act(() => issueInvoice(businessId, inv.id))}>
             {inv.kind === 'sales' ? 'Lësho faturën' : 'Regjistro faturën'}
           </button>
         )}
@@ -91,6 +91,13 @@ export default function InvoicePage() {
       </div>
 
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700 print:hidden">{error}</p>}
+      {!!inv.stockShortages?.length && (
+        <aside className="rounded-md border border-amber-400 p-3 text-sm print:hidden">
+          <strong>Mungesë stoku në momentin e lëshimit</strong>
+          <ul>{inv.stockShortages.map((s, i) => <li key={i}>{s.name} · {qty(s.missing)}</li>)}</ul>
+          <p>Këto sasi dhe kostot e tyre nuk janë zbritur nga magazina. Kontrollo regjistrimet e inventarit.</p>
+        </aside>
+      )}
 
       {cancelling && (
         <div className="card flex flex-wrap items-end gap-3 border-amber-300 bg-amber-50 print:hidden">

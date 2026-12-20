@@ -1,8 +1,9 @@
-import { Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, UploadedFile as Upload, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, StreamableFile, UploadedFile as Upload, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { MAX_ATTACHMENT_BYTES, type UploadedFile } from '../attachments/attachments.service';
 import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
 import { OcrService } from './ocr.service';
+import { readSale, saleTemplate } from './sales-import';
 
 /** Leximi automatik i faturave të blerjes: propozim për formën, asgjë nuk regjistrohet. */
 @Controller('businesses/:businessId')
@@ -19,6 +20,23 @@ export class OcrController {
   @RequirePermission('invoices.create')
   readDocument(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
     return this.ocr.readClientDocument(ctx, id);
+  }
+
+  @Get('ocr/sales/template.xlsx')
+  @RequirePermission('invoices.create')
+  async saleTemplate() {
+    return new StreamableFile(await saleTemplate(), {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: 'attachment; filename="fatura-e-shitjes.xlsx"',
+    });
+  }
+
+  @Post('ocr/sales')
+  @HttpCode(200)
+  @RequirePermission('invoices.create')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_ATTACHMENT_BYTES, files: 1 } }))
+  readSale(@Upload() file: UploadedFile | undefined) {
+    return readSale(file);
   }
 
   @Post('ocr/invoice')
