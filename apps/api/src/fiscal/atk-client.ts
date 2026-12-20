@@ -58,7 +58,14 @@ export class AtkClient {
     const text = await res.text();
     let json: Record<string, unknown> = {};
     try {
-      json = text ? JSON.parse(text) : {};
+      // Node 22 exposes the original numeric token before IEEE-754 rounding.
+      // ATK may return transaction_id as a JSON uint64 or as a decimal string.
+      json = text ? JSON.parse(text, (key: string, value: unknown, context?: { source?: string }) => {
+        if (key === 'transaction_id' && typeof value === 'number') {
+          return context?.source ?? (Number.isSafeInteger(value) ? String(value) : null);
+        }
+        return value;
+      }) : {};
     } catch {
       json = { error: text.slice(0, 300) };
     }
@@ -88,10 +95,11 @@ export class AtkClient {
 
   /** Dërgimi i kuponit: kthen numrin e transaksionit në ATK. */
   async sendCoupon(env: Exclude<FiscalEnv, 'simulation'>, details: string, signature: string) {
-    const r = await this.post<{ message?: string; transaction_id?: number | string }>(env, '/pos/coupon', { details, signature });
-    if (r.transaction_id === undefined || r.transaction_id === null) throw new AtkError('ATK nuk ktheu numër transaksioni', false);
-    if (this.personal && ((typeof r.transaction_id !== 'string' && !Number.isSafeInteger(r.transaction_id)) ||
-        !/^[1-9]\d{0,19}$/.test(String(r.transaction_id)))) throw new AtkError('ATK nuk ktheu numër të vlefshëm transaksioni', false);
-    return { transactionNo: String(r.transaction_id), message: r.message };
+    const r = await this.post<{ message?: string; transaction_id?: unknown }>(env, '/pos/coupon', { details, signature });
+    const id = r?.transaction_id;
+    if (typeof id !== 'string' || !/^[1-9]\d{0,19}$/.test(id) || BigInt(id) > 0xffff_ffff_ffff_ffffn) {
+      throw new AtkError('ATK nuk ktheu numër të vlefshëm transaksioni', false);
+    }
+    return { transactionNo: id, message: r.message };
   }
 }

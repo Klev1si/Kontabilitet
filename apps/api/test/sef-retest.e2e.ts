@@ -155,6 +155,21 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
     fault = '';
   });
 
+  it('ruan të gjitha shifrat e ID-së uint64 të ATK dhe refuzon tejkalimin', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch');
+    try {
+      const client = app.get(AtkClient);
+      for (const api of [client, client.forPersonalTest()]) {
+        for (const token of ['18446744073709551615', '"18446744073709551615"']) {
+          spy.mockResolvedValueOnce(new Response('{"transaction_id":' + token + '}'));
+          expect((await api.sendCoupon('test', 'x', 'y')).transactionNo).toBe('18446744073709551615');
+        }
+        spy.mockResolvedValueOnce(new Response('{"transaction_id":18446744073709551616}'));
+        await expect(api.sendCoupon('test', 'x', 'y')).rejects.toThrow('transaksioni');
+      }
+    } finally { spy.mockRestore(); }
+  });
+
   it('regjistrimi, nënshkrimet, referencat dhe kërkesat paralele', async () => {
     const registered = await advance('register');
     expect(registered).toMatchObject({ mode: 'mock', registered: expect.any(String), next: 'cash' });
