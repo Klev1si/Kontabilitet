@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, eur } from '@/lib/api';
+import { api, eur, fiscalUnitPrice } from '@/lib/api';
 import type { Item } from '@/lib/inventory';
 
 type PosItem = Pick<Item, 'id' | 'code' | 'barcode' | 'name' | 'unit' | 'vatRate' | 'salePrice'>;
@@ -213,7 +213,7 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, onIssued, on
             <input ref={scanRef} aria-label="Kërko artikull" className="input text-lg" list="pos-items" autoComplete="off" placeholder="Skano barkodin ose shkruaj kodin / emrin, pastaj Enter (3*barkodi = 3 copë)"
               value={search} onChange={(e) => { const v = e.target.value; if (items.some((i) => `${i.code} · ${i.name}` === v)) addItem(v); else setSearch(v); }}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addItem(search); } }} />
-            <datalist id="pos-items">{items.map((i) => <option key={i.id} value={`${i.code} · ${i.name}`}>{eur(i.salePrice)} €</option>)}</datalist>
+            <datalist id="pos-items">{items.map((i) => <option key={i.id} value={`${i.code} · ${i.name}`}>{fiscalUnitPrice(i.salePrice)} €</option>)}</datalist>
           </div>
         )}
         <table className="table">
@@ -232,7 +232,7 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, onIssued, on
                     {l.code && <div className="text-xs text-slate-500">{l.code}{l.weighed ? ' · i peshuar' : ''} · del nga magazina</div>}
                   </td>
                   <td><input aria-label={`Sasia ${idx + 1}`} className="input py-1 text-right" inputMode="decimal" value={l.quantity} onChange={(e) => set(l.key, { quantity: e.target.value })} /></td>
-                  <td>{locked ? <div className="num py-1">{eur(l.unitPrice)}</div> : <input aria-label={`Çmimi ${idx + 1}`} className="input py-1 text-right" inputMode="decimal" value={l.unitPrice} placeholder="0,00"
+                  <td>{locked ? <div className="num py-1">{fiscalUnitPrice(l.unitPrice)}</div> : <input aria-label={`Çmimi ${idx + 1}`} className="input py-1 text-right" inputMode="decimal" value={l.unitPrice} placeholder="0,00"
                     onChange={(e) => set(l.key, { unitPrice: e.target.value })}
                     onKeyDown={(e) => { if (e.key === 'Enter' && idx === lines.length - 1) setLines((ls) => [...ls, emptyLine(l.tax)]); }} />}</td>
                   <td>

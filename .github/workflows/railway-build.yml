@@ -62,4 +62,5 @@ jobs:
             -e TEST_DATABASE_ADMIN_URL=postgres://postgres:ci-only@db/postgres \
             -e APP_DB_PASSWORD=kontabilist_app invoice-tests \
             pnpm --filter @kontabilist/api exec vitest run test/invoices.e2e.ts src/ocr/sales-import.spec.ts test/declarations.e2e.ts test/withholding.e2e.ts \
-            test/sef-developer.e2e.ts test/sef-retest.e2e.ts src/fiscal/atk-protocol.spec.ts test/fiscal.e2e.ts
+            test/sef-developer.e2e.ts test/sef-retest.e2e.ts src/fiscal/atk-protocol.spec.ts src/fiscal/atk/atk.spec.ts \
+            src/fiscal/key-store.spec.ts test/fiscal.e2e.ts test/fiscal-returns.e2e.ts test/fiscal-offline.e2e.ts test/fiscal-backup.e2e.ts

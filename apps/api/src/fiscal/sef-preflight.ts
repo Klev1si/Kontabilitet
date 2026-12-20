@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { isDeepStrictEqual } from 'node:util';
+import { decodeCitizenCoupon, decodePosCoupon } from './atk/protobuf';
 import { Pkcs10CertificateRequest } from '@peculiar/x509';
 import {
-  buildCoupons, CitizenCouponMsg, COUPON_TYPE, createCsr, newKeyPair, PosCouponMsg,
+  buildCoupons, COUPON_TYPE, createCsr, newKeyPair,
   signBase64, verificationNo, verifyBase64, type CouponData,
 } from './atk-protocol';
 
@@ -44,6 +46,33 @@ export function sampleCoupon(p: DeveloperProfile, index: number, couponId: bigin
     return input;
 }
 
+// Decode independently of the encoder. These fixed expectations apply ONLY to the
+// four personal test scenarios. Price uses 1/10000 EUR, all totals use cents.
+export function checkSample(input: CouponData, built: Pick<ReturnType<typeof buildCoupons>, 'posBase64' | 'citizenBase64'>) {
+  const cash = input.payments[0].kind === 'cash';
+  const common = {
+    BusinessId: input.businessId, CouponId: input.couponId, BranchId: input.branchId, PosId: input.posId,
+    VerificationNo: input.verificationNo, Type: COUPON_TYPE[input.type], Time: BigInt(input.time),
+    Total: cash ? 190n : 20n, TotalTax: cash ? 22n : 3n, TotalNoTax: cash ? 168n : 17n,
+    TaxGroups: cash ? [
+      { TaxRate: 'D', TotalForTax: 83n, TotalTax: 7n },
+      { TaxRate: 'E', TotalForTax: 85n, TotalTax: 15n },
+    ] : [{ TaxRate: 'E', TotalForTax: 17n, TotalTax: 3n }],
+  };
+  const expected = {
+    ...common, Location: input.location, OperatorId: input.operatorId, ApplicationId: input.applicationId,
+    ReferenceNo: input.referenceNo, TransactionNo: 0n, TotalDiscount: cash ? 10n : 0n,
+    Payments: [{ Type: cash ? 1 : 2, Amount: common.Total }],
+    Items: cash ? [
+      { Name: 'Provë A', Unit: 'copë', Price: 5000n, Quantity: 2, Total: 90n, TaxRate: 'D', Type: 'TT' },
+      { Name: 'Provë B', Unit: 'copë', Price: 10000n, Quantity: 1, Total: 100n, TaxRate: 'E', Type: 'TT' },
+    ] : [{ Name: 'Provë C', Unit: 'copë', Price: 2000n, Quantity: 1, Total: 20n, TaxRate: 'E', Type: 'TT' }],
+  };
+  return /^\d{16}$/.test(input.verificationNo) &&
+    isDeepStrictEqual(decodePosCoupon(Buffer.from(built.posBase64, 'base64')), expected) &&
+    isDeepStrictEqual(decodeCitizenCoupon(Buffer.from(built.citizenBase64, 'base64')), common);
+}
+
 // No ATK client, persistent POS key, scheduler, database or accounting access here.
 export async function preflight(p: DeveloperProfile) {
   const keys = newKeyPair();
@@ -52,23 +81,12 @@ export async function preflight(p: DeveloperProfile) {
   });
   const steps = scenarios.map(([, number, reference], index) => {
     const input = sampleCoupon(p, index, number, reference);
-    const { type, couponId, referenceNo } = input;
+    const { type } = input;
     const kind = input.payments[0].kind;
-    const amount = input.payments[0].amountCents;
-    const cash = kind === 'cash';
     const built = buildCoupons(input);
     const signatures = [built.posBase64, built.citizenBase64].every(data =>
       verifyBase64(data, signBase64(data, keys.privateKeyPem), keys.publicKeyPem));
-    const decode = (model: typeof PosCouponMsg, data: string) =>
-      model.toObject(model.decode(Buffer.from(data, 'base64')), { longs: String, defaults: true });
-    const pos = decode(PosCouponMsg, built.posBase64);
-    const citizen = decode(CitizenCouponMsg, built.citizenBase64);
-    const payload = [pos, citizen].every(c => c.BusinessId === input.businessId.toString() &&
-      c.CouponId === String(couponId) && c.Type === COUPON_TYPE[type] && c.Total === String(amount) &&
-      c.BranchId === String(p.branchId) && c.PosId === String(p.posId) && c.VerificationNo === input.verificationNo &&
-      BigInt(c.TotalTax) + BigInt(c.TotalNoTax) === amount) &&
-      pos.ApplicationId === String(input.applicationId) && pos.ReferenceNo === String(referenceNo) &&
-      pos.TotalDiscount === (cash ? '10' : '0') && pos.Payments[0]?.Amount === String(amount);
+    const payload = checkSample(input, built);
     return { type, kind, payload, signatures };
   });
   return { mode: 'local', csr: await new Pkcs10CertificateRequest(csr).verify(), steps };

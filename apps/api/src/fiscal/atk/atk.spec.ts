@@ -30,6 +30,7 @@ describe('Kuponi i ATK-së', () => {
   it('ndërton totalet dhe grupet e tatimit si te shembulli zyrtar', () => {
     const { pos, citizen } = buildCoupons(officialExample, device, meta);
     expect(pos.Total).toBe(1820n);
+    expect(pos.Items.reduce((sum, item) => sum + item.Total, 0n)).toBe(pos.Total);
     expect(pos.TotalTax).toBe(185n);
     expect(pos.TotalNoTax).toBe(1635n);
     expect(pos.TaxGroups).toEqual([
@@ -37,8 +38,8 @@ describe('Kuponi i ATK-së', () => {
       { TaxRate: 'D', TotalForTax: 296n, TotalTax: 24n },
       { TaxRate: 'E', TotalForTax: 889n, TotalTax: 161n },
     ]);
-    expect(pos.Items[0]).toMatchObject({ Name: 'uje rugove', Price: 15000n, Quantity: 3, Total: 45000n, TaxRate: 'C', Type: 'TT' });
-    expect(pos.Items[1]).toMatchObject({ Total: 60000n, TaxRate: 'E' });
+    expect(pos.Items[0]).toMatchObject({ Name: 'uje rugove', Price: 15000n, Quantity: 3, Total: 450n, TaxRate: 'C', Type: 'TT' });
+    expect(pos.Items[1]).toMatchObject({ Total: 600n, TaxRate: 'E' });
     expect(pos.Payments).toEqual([{ Type: PaymentType.Cash, Amount: 1820n }]);
     expect(citizen).toMatchObject({ BusinessId: 811111111n, CouponId: 10n, Total: 1820n, TotalTax: 185n, TotalNoTax: 1635n, VerificationNo: meta.verificationNo });
     expect(citizen.TaxGroups).toEqual(pos.TaxGroups);
@@ -61,7 +62,7 @@ describe('Kuponi i ATK-së', () => {
       device,
       meta,
     );
-    expect(pos.Items[0]).toMatchObject({ Price: 118000n, Total: 212400n });
+    expect(pos.Items[0]).toMatchObject({ Price: 118000n, Total: 2124n });
     expect(pos.TotalDiscount).toBe(236n);
     expect(pos.Payments[0].Type).toBe(PaymentType.CreditCard);
   });

@@ -2,8 +2,8 @@
  * Nga fatura e shitjes te kuponi fiskal i ATK-së (PosCoupon + CitizenCoupon).
  *
  * Njësitë sipas dokumentacionit zyrtar:
- * - çmimi dhe totali i artikullit: numër i plotë në 0.0001 € (1.00 € = 10000);
- * - totalet e kuponit, TVSH-ja, grupet e tatimit, pagesat dhe zbritja: në cent (1.00 € = 100).
+ * - çmimi për njësi: numër i plotë në 0.0001 € (1.00 € = 10000);
+ * - totalet e rreshtave dhe të kuponit, TVSH-ja, grupet e tatimit, pagesat dhe zbritja: në cent (1.00 € = 100).
  * Çmimet e artikujve janë me TVSH; `TotalForTax` i grupit është baza pa TVSH (si te shembulli zyrtar).
  */
 import Decimal from 'decimal.js';
@@ -94,7 +94,7 @@ export function buildCoupons(src: CouponSource, device: CouponDevice, meta: Coup
       Price: tenThousandths(grossUnit),
       Unit: l.unit,
       Quantity: Number(l.quantity),
-      Total: tenThousandths(l.gross),
+      Total: cents(l.gross),
       TaxRate: letter,
       Type: device.itemType,
     };
