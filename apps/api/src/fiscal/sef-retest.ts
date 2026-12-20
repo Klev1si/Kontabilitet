@@ -9,14 +9,16 @@ type Mode = 'mock' | 'test';
 type Step = 'register' | 'cash' | 'return' | 'card' | 'cancel';
 const steps: Step[] = ['cash', 'return', 'card', 'cancel'];
 type Receipt = { step: Step; coupon: string; reference: string; transaction: string; at: string };
-type Run = { software: string; version: string; started: string; offset: number; receipts: Receipt[] };
+type Run = { software: string; version: string; started: string; receipts: Receipt[] };
+type Stage = 'verify' | 'prepareCsr' | 'signCsr' | 'certificate' | 'prepareCoupon' | 'sendCoupon';
 type Device = {
   identity: string;
   keys?: { ref: string; publicKeyPem: string };
   certificate?: string;
   registered?: string;
   runs: Run[];
-  last?: { step: Step; at: string; status: 'pending' | 'rejected' | 'unknown' | 'failed'; message?: string };
+  last?: { step: Step; at: string; status: 'pending' | 'rejected' | 'unknown' | 'failed'; message?: string;
+    stage?: Stage; coupon?: string; http?: number; reason?: string };
 };
 export type Retests = Device[];
 
@@ -62,7 +64,7 @@ function certificateMatches(d: Device, certificate: string) {
 // An uncertain result never enters a background queue or repeats on refresh.
 export async function performStep(
   userId: string, p: DeveloperProfile, devices: Retests, step: Step,
-  checkpoint: () => Promise<void>, atk: AtkClient, store: FiscalKeyStore,
+  checkpoint: () => Promise<void>, reserveCoupon: () => Promise<bigint>, atk: AtkClient, store: FiscalKeyStore,
 ) {
   const env = mode(userId);
   if (!env) throw new ForbiddenException('Ritestimi nuk është aktiv për këtë llogari.');
@@ -87,7 +89,8 @@ export async function performStep(
       (current.version !== p.version || current.software !== p.software)) {
     throw new ConflictException('Përfundo serinë me versionin dhe emrin fillestar ose përdor një POS tjetër prove.');
   }
-  d.last = { step, at, status: 'pending' };
+  let stage: Stage = step === 'register' ? 'verify' : 'prepareCoupon';
+  d.last = { step, at, stage, status: 'pending' };
   await checkpoint();
   let submitted = false;
   try {
@@ -95,6 +98,7 @@ export async function performStep(
       const ids = { branch_id: p.branchId, pos_id: p.posId, application_id: Number(p.applicationId) };
       const v = await atk.verify('test', p.personalNumber, { ...ids, fiscalization_no: p.fiscalizationNo });
       if (!v?.business_name?.trim() || !v.verification_code?.trim()) throw new Error('Invalid verification');
+      stage = 'prepareCsr';
       if (!d.keys) {
         d.keys = await store.create('SEF TEST POS ' + p.posId);
         await checkpoint();
@@ -103,10 +107,14 @@ export async function performStep(
       const csr = await createCsr(data => store.sign(keys.ref, data), keys.publicKeyPem, {
         nui: p.personalNumber, posId: String(p.posId), branchId: String(p.branchId), businessName: v.business_name,
       });
+      stage = 'signCsr';
+      d.last.stage = stage;
+      await checkpoint();
       submitted = true;
       const signed = await atk.signCsr('test', {
         ...ids, business_id: Number(p.personalNumber), business_name: v.business_name, verification_code: v.verification_code, csr,
       });
+      stage = 'certificate';
       certificateMatches(d, signed.signed_certificate);
       d.certificate = signed.signed_certificate;
       d.registered = new Date().toISOString();
@@ -114,15 +122,21 @@ export async function performStep(
       certificateMatches(d, d.certificate!);
       let run = current;
       if (!run || run.receipts.length === steps.length) {
-        // Reserve a new sequential block of four numbers per test POS.
-        run = { software: p.software, version: p.version, started: at, offset: (run?.offset ?? -4) + 4, receipts: [] };
+        run = { software: p.software, version: p.version, started: at, receipts: [] };
         d.runs.push(run);
-        await checkpoint();
       }
-      const input = sampleCoupon(p, run.receipts.length, BigInt(run.offset));
+      // A sale can predate this migration, a failed attempt or another POS's receipt.
+      const original = step === 'return' ? 'cash' : step === 'cancel' ? 'card' : null;
+      const reference = original ? run.receipts.find(r => r.step === original)?.coupon : '0';
+      if (!reference || (original && BigInt(reference) <= 0n)) throw new Error('Missing sale');
+      const input = sampleCoupon(p, run.receipts.length, await reserveCoupon(), BigInt(reference));
+      d.last.coupon = String(input.couponId);
       const built = buildCoupons(input);
       const signature = await store.signBase64(d.keys!.ref, built.posBase64);
       if (!verifyBase64(built.posBase64, signature, d.keys!.publicKeyPem)) throw new Error('Invalid signature');
+      stage = 'sendCoupon';
+      d.last.stage = stage;
+      await checkpoint();
       submitted = true;
       const response = await atk.sendCoupon('test', built.posBase64, signature);
       run.receipts.push({ step, coupon: String(input.couponId), reference: String(input.referenceNo),
@@ -133,11 +147,12 @@ export async function performStep(
     if (err instanceof ConflictException) throw err;
     const rejected = err instanceof AtkError && err.permanent;
     const status = rejected ? 'rejected' : submitted ? 'unknown' : 'failed';
-    const code = err instanceof AtkError && err.status ? ' (HTTP ' + err.status + ')' : '';
-    const message = rejected ? 'ATK refuzoi kërkesën' + code + '. Kontrollo identifikuesit dhe POS-in.'
+    const message = rejected ? 'Kërkesa u refuzua.'
       : submitted ? 'Pranimi nuk u konfirmua. Kontrollo portalin e ATK. Për të shmangur dublikimin, ky POS nuk ridërgon.'
       : 'Hapi nuk përfundoi. Kontrollo lidhjen, konfigurimin dhe certifikatën e provës.';
-    d.last = { step, at, status, message };
+    d.last = { step, at, status, message, stage, coupon: d.last?.coupon,
+      http: err instanceof AtkError ? err.status : undefined,
+      reason: err instanceof AtkError ? err.safeReason : undefined };
   }
   await checkpoint();
 }

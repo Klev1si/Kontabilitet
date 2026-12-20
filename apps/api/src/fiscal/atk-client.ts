@@ -1,4 +1,5 @@
 import { atkErrorText } from './fiscal-provider';
+import { sefReason } from './sef-diagnostic';
 import { Injectable } from '@nestjs/common';
 
 export type FiscalEnv = 'simulation' | 'test' | 'production';
@@ -15,7 +16,7 @@ export function atkBaseUrl(env: Exclude<FiscalEnv, 'simulation'>) {
  * përndryshe (pa lidhje, kohë e tejkaluar, 5xx) kuponi mbetet në pritje dhe ridërgohet.
  */
 export class AtkError extends Error {
-  constructor(message: string, public readonly permanent: boolean, public readonly status?: number) {
+  constructor(message: string, public readonly permanent: boolean, public readonly status?: number, public readonly safeReason?: string) {
     super(message);
   }
 }
@@ -62,6 +63,11 @@ export class AtkClient {
       json = { error: text.slice(0, 300) };
     }
     if (!res.ok) {
+      if (this.personal) {
+        const reason = sefReason(text, res.status);
+        const rejected = res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429;
+        throw new AtkError(reason, rejected, res.status, reason);
+      }
       const msg = path.split('/').slice(0, 3).join('/') + ': ' + atkErrorText(json, res.status);
       throw new AtkError(`ATK: ${msg}`, res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429, res.status);
     }

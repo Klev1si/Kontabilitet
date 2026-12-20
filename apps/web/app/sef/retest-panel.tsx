@@ -8,10 +8,19 @@ const titles = {
   cancel: 'Anulim i shitjes me kartelë · 0,20 €',
 };
 type Step = keyof typeof titles;
+const stages = {
+  verify: 'Verifikimi i të dhënave · /ca/verify',
+  prepareCsr: 'Përgatitja e kërkesës për certifikatë',
+  signCsr: 'Nënshkrimi i certifikatës · /ca/signcsr',
+  certificate: 'Kontrolli i certifikatës së kthyer',
+  prepareCoupon: 'Përgatitja dhe nënshkrimi i kuponit',
+  sendCoupon: 'Dërgimi i kuponit · /pos/coupon',
+};
 type Receipt = { step: Step; coupon: string; reference: string; transaction: string; at: string };
 export type RetestState = {
   mode: 'test' | 'mock' | null; registered?: string; next: Step;
-  last?: { step: Step; at: string; status: 'pending' | 'unknown' | 'failed' | 'rejected'; message?: string };
+  last?: { step: Step; at: string; status: 'pending' | 'unknown' | 'failed' | 'rejected'; message?: string;
+    stage?: keyof typeof stages; coupon?: string; http?: number; reason?: string };
   runs: { software: string; version: string; started: string; receipts: Receipt[] }[];
 };
 const stamp = (date: string) => new Date(date).toLocaleString('sq-AL');
@@ -67,7 +76,11 @@ export function RetestPanel({ state, accountId, busy, dirty, branch, pos, hint, 
       {complete && <p role="status">Të katër kuponët morën numër transaksioni. Verifiko rezultatin në portalin e ATK-së. Kjo nuk përbën certifikim.</p>}
       {last && <div role="alert" className="rounded-md bg-amber-50 p-3 text-amber-900">
         <strong>{titles[last.step]} · {stamp(last.at)}</strong>
+        {last.stage && <p className="mt-1 font-medium">{stages[last.stage]}{last.http && ' · HTTP ' + last.http}{last.coupon && ' · Kuponi ' + last.coupon}</p>}
         <p>{last.message ?? 'Dërgimi u nis. Rifresko faqen për rezultatin. Nëse mbetet në pritje, verifikoje te ATK para se të përdorësh një POS tjetër.'}</p>
+        {last.reason && <p>{last.reason}</p>}
+        {last.http === 403 && <p className="mt-2">Verifiko provën në portal. Nëse refuzimi vazhdon, jepi mbështetjes së ATK-së hapin, orën, degën {branch} dhe POS-in {pos}.</p>}
+        {!last.stage && last.status === 'rejected' && <p>Për këtë tentativë të mëparshme nuk u ruajt hollësia e refuzimit.</p>}
       </div>}
       <button type="button" className="btn" disabled={busy || dirty || locked} onClick={confirmStep}>
         {busy ? 'Duke përpunuar…' : dirty ? 'Ruaj profilin para ritestimit' : complete ? 'Fillo seri të re me shitje 1,90 €' : titles[next]}

@@ -10,6 +10,7 @@ import {
   jsonb,
   numeric,
   pgEnum,
+  pgSequence,
   pgTable,
   primaryKey,
   text,
@@ -53,6 +54,8 @@ export const users = pgTable('users', {
   uniqueIndex('users_email_uq').on(sql`lower(${t.email})`),
   check('users_two_factor_ck', sql`${t.twoFactorEnabledAt} is null or ${t.twoFactorSecret} is not null`),
 ]);
+
+export const sefTestCouponId = pgSequence('sef_test_coupon_id');
 
 export const sefDeveloperProfiles = pgTable('sef_developer_profiles', {
   userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),

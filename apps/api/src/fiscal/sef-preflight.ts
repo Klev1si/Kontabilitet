@@ -27,10 +27,8 @@ export const scenarios = [
     ['sale', 1n, 0n, 'cash'], ['return', 2n, 1n, 'cash'],
     ['sale', 3n, 0n, 'card'], ['cancel', 4n, 3n, 'card'],
   ] as const;
-export function sampleCoupon(p: DeveloperProfile, index: number, offset: bigint) {
-    const [type, number, reference, kind] = scenarios[index];
-    const couponId = number + offset;
-    const referenceNo = reference ? reference + offset : 0n;
+export function sampleCoupon(p: DeveloperProfile, index: number, couponId: bigint, referenceNo: bigint) {
+    const [type, , , kind] = scenarios[index];
     const cash = kind === 'cash';
     const amount = cash ? 190n : 20n;
     const input: CouponData = {
@@ -52,8 +50,8 @@ export async function preflight(p: DeveloperProfile) {
   const csr = await createCsr(keys.privateKeyPem, keys.publicKeyPem, {
     nui: p.personalNumber, businessName: p.fullName, branchId: String(p.branchId), posId: String(p.posId),
   });
-  const steps = scenarios.map((_, index) => {
-    const input = sampleCoupon(p, index, 0n);
+  const steps = scenarios.map(([, number, reference], index) => {
+    const input = sampleCoupon(p, index, number, reference);
     const { type, couponId, referenceNo } = input;
     const kind = input.payments[0].kind;
     const amount = input.payments[0].amountCents;
