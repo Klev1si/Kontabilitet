@@ -2,6 +2,31 @@ import { describe, expect, it } from 'vitest';
 import { readSale, salesPdf, salesTable, saleTemplate } from './sales-import';
 
 describe('Importi i një fature shitjeje', () => {
+  it('lexon copët veçmas nga pakot dhe kontrollon rabatet me TVSH', () => {
+    const text = [
+      '7/2026 1234 01.11.2026', 'Prodhuesi B.I. Dyqani Test', 'TV: 000000000 NUI: 123456789',
+      'NUI: 987654321 Adresa', '1 1234567890123 Speca 3kg 2 copé 20 €5,00 €100,00',
+      'Totali pa TVSH €100,00', 'Rabat -€5,00', 'Rabati për listim 6% -€5,70', 'TVSH 18% €16,07',
+    ].join('\n');
+    expect(salesPdf(text)).toMatchObject({
+      customer: 'Dyqani Test', nui: '123456789', number: '7/2026', order: '1234', issueDate: '2026-11-01',
+      total: '105.37', rebates: ['5.00', '5.70'],
+      items: [{ barcode: '1234567890123', packs: '2', quantity: '20', discount: '10.70' }],
+    });
+    expect(() => salesPdf(text.replace('20 €', '21 €'))).toThrow('nuk përputhen');
+    expect(() => salesPdf(text + '\nPër Pagesë €105,38')).toThrow('nuk përputhen');
+  });
+
+  it.each([
+    ['', '18,00', '118.00', '0.00', []],
+    ['Rabat -€5,00', '17,10', '112.10', '5.00', ['5.00']],
+    ['Rabati për listim 6% -€6,00', '16,92', '110.92', '6.00', ['6.00']],
+  ])('përdor vetëm rabatet që gjenden në dokument (%s)', (rebate, vat, total, discount, rebates) => {
+    const text = ['1 1234567890123 Speca 3kg 2 copë 20 €5,00 €100,00',
+      'Totali pa TVSH €100,00', rebate, 'TVSH 18% €' + vat].join('\n');
+    expect(salesPdf(text)).toMatchObject({ total, rebates, items: [{ discount }] });
+  });
+
   it('lexon modelin Excel të shkarkuar nga formulari', async () => {
     const buffer = await saleTemplate();
     const sale = await readSale({ originalname: 'shitje.xlsx', size: buffer.length, buffer, mimetype: 'application/octet-stream' });

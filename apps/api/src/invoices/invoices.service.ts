@@ -71,7 +71,7 @@ export const InvoiceSchema = z
     partnerId: z.uuid(),
     issueDate: z.iso.date(),
     dueDate: z.iso.date().optional().nullable(),
-    /** Vetëm për blerjet: numri i faturës së furnitorit */
+    /** Numri i furnitorit ose numri origjinal i një shitjeje të importuar. */
     number: optionalText(50),
     notes: optionalText(2000),
     /** Magazina për rreshtat me artikuj (përndryshe magazina kryesore) */
@@ -198,10 +198,10 @@ export class InvoicesService {
     {
       const id = randomUUID();
       const { lines, totals } = await this.prepare(tx, ctx, input);
-      await this.assertSupplierNumberFree(tx, input);
+      await this.assertNumberFree(tx, ctx, input);
       await tx.insert(invoices).values({
         id, businessId: ctx.businessId, kind: input.kind, partnerId: input.partnerId, issueDate: input.issueDate,
-        dueDate: input.dueDate ?? null, number: input.kind === 'purchase' ? input.number : null, notes: input.notes,
+        dueDate: input.dueDate ?? null, number: input.number, notes: input.notes,
         warehouseId: input.warehouseId, createdBy: ctx.userId, ...totals,
       });
       await this.insertLines(tx, ctx, id, lines);
@@ -215,13 +215,13 @@ export class InvoicesService {
       const cur = await this.lockDraft(tx, id);
       if (cur.kind !== input.kind) throw new BadRequestException('Lloji i faturës nuk ndryshohet');
       const { lines, totals } = await this.prepare(tx, ctx, input);
-      await this.assertSupplierNumberFree(tx, input, id);
+      await this.assertNumberFree(tx, ctx, input, id);
       await tx.delete(invoiceLines).where(eq(invoiceLines.invoiceId, id));
       await tx
         .update(invoices)
         .set({
           partnerId: input.partnerId, issueDate: input.issueDate, dueDate: input.dueDate ?? null,
-          number: input.kind === 'purchase' ? input.number : null, notes: input.notes, warehouseId: input.warehouseId, ...totals,
+          number: input.number, notes: input.notes, warehouseId: input.warehouseId, ...totals,
         })
         .where(eq(invoices.id, id));
       await this.insertLines(tx, ctx, id, lines);
@@ -373,8 +373,33 @@ export class InvoicesService {
     );
   }
 
-  private async assertSupplierNumberFree(tx: Tx, input: InvoiceInput, exceptId?: string) {
-    if (input.kind !== 'purchase' || !input.number) return;
+  checkSalesNumber(ctx: BusinessContext, number: string) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async tx => ({
+      duplicate: (await this.findSalesNumber(tx, number)) ?? null,
+    }));
+  }
+
+  private async findSalesNumber(tx: Tx, number: string, exceptId?: string) {
+    const [row] = await tx.select({ id: invoices.id, number: invoices.number, status: invoices.status })
+      .from(invoices).where(and(
+        eq(invoices.kind, 'sales'), exceptId ? ne(invoices.id, exceptId) : undefined,
+        sql`not (${invoices.opening} and ${invoices.status} = 'cancelled')`,
+        sql`lower(regexp_replace(${invoices.number}, '[[:space:]]+', '', 'g')) =
+            lower(regexp_replace(${number}::text, '[[:space:]]+', '', 'g'))`,
+      )).limit(1);
+    return row;
+  }
+
+  private async assertNumberFree(tx: Tx, ctx: BusinessContext, input: InvoiceInput, exceptId?: string) {
+    if (!input.number) return;
+    if (input.kind === 'sales') {
+      // Përdor të njëjtën kyçje si numërimi automatik, edhe për variante me hapësira.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('invoice_number:' || ${ctx.businessId}::text))`);
+      if (await this.findSalesNumber(tx, input.number, exceptId)) {
+        throw new ConflictException(`Fatura e shitjes nr. ${input.number} është regjistruar tashmë në këtë biznes.`);
+      }
+      return;
+    }
     const conds = [
       eq(invoices.kind, 'purchase'), eq(invoices.partnerId, input.partnerId), eq(invoices.number, input.number), ne(invoices.status, 'cancelled'),
     ];

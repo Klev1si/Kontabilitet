@@ -249,6 +249,27 @@ describe('Faturat e shitjes dhe blerjes', () => {
     ]);
   });
 
+  it('ruan numrin origjinal nga drafti deri në lëshim dhe refuzon dublikatat', async () => {
+    const base = `/businesses/${b}/invoices`;
+    const body = {
+      kind: 'sales', partnerId: customer, issueDate: '2026-11-25', number: 'A-1/2026',
+      lines: [{ description: 'Shitje e importuar', accountId: acc['4100'], quantity: 1, unitPrice: '10', vatRate: 18 }],
+    };
+    const draft = await http.post(base).send(body).expect(201);
+    expect(draft.body.number).toBe(body.number);
+    await http.put(`${base}/${draft.body.id}`).send(body).expect(200);
+    const found = await http.get(base + '/check-number').query({ number: 'a-1 / 2026' }).expect(200);
+    expect(found.body.duplicate.id).toBe(draft.body.id);
+    await http.post(base).send({ ...body, number: 'a-1 / 2026' }).expect(409);
+    const issued = await http.post(`${base}/${draft.body.id}/issue`).expect(200);
+    expect(issued.body).toMatchObject({ number: body.number, sequence: null, status: 'issued' });
+    await http.post(base).send(body).expect(409);
+    const reserved = await http.post(base).send({ ...body, number: '2026-0004' }).expect(201);
+    await http.put(`${base}/${reserved.body.id}`).send(body).expect(409);
+    const auto = await http.post(base).send({ ...body, number: null }).expect(201);
+    expect((await http.post(`${base}/${auto.body.id}/issue`).expect(200)).body.number).toBe('2026-0005');
+  });
+
   it('lejet: klienti lexon faturat, por nuk krijon; zyra tjetër nuk i sheh', async () => {
     const client = await registerAgent('Klienti i Faturave', 'klient-fatura@test.ks');
     await http.post(`/businesses/${b}/members`).send({ userId: client.userId, roleKey: 'client_owner' });
