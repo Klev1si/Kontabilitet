@@ -49,11 +49,12 @@ jobs:
           docker exec db pg_dump -U postgres -Fc postgres | docker exec -i db pg_restore --exit-on-error -U postgres -d restored
           docker run --rm --network test-net -v uploads:/data:ro \
             -e RESTORE_DATABASE_URL=postgres://postgres:ci-only@db/restored app node verify-restore.cjs
-      - name: Test sales, declarations and ATK installment tracking
+      - name: Test accounting, fiscal receipts and isolated SEF checks
         if: matrix.service == 'api'
         run: |
           docker build -f Dockerfile.railway-api --target build -t invoice-tests .
           docker run --rm --network test-net \
             -e TEST_DATABASE_ADMIN_URL=postgres://postgres:ci-only@db/postgres \
             -e APP_DB_PASSWORD=kontabilist_app invoice-tests \
-            pnpm --filter @kontabilist/api exec vitest run test/invoices.e2e.ts src/ocr/sales-import.spec.ts test/declarations.e2e.ts test/withholding.e2e.ts
+            pnpm --filter @kontabilist/api exec vitest run test/invoices.e2e.ts src/ocr/sales-import.spec.ts test/declarations.e2e.ts test/withholding.e2e.ts \
+            test/sef-developer.e2e.ts src/fiscal/atk-protocol.spec.ts test/fiscal.e2e.ts

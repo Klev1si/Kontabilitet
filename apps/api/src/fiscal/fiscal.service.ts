@@ -197,6 +197,9 @@ export class FiscalService {
       if (!pre.b.nui || !/^\d{1,15}$/.test(pre.b.nui)) throw new BadRequestException('Biznesi duhet të ketë NUI numerik (te të dhënat e biznesit)');
       if (!pre.s.fiscalizationNo) throw new BadRequestException('Shëno numrin e fiskalizimit nga EDI te cilësimet');
       if (!pre.s.applicationId) throw new BadRequestException('Shëno ID e aplikacionit nga ATK te cilësimet');
+      if (!Number.isSafeInteger(Number(pre.s.applicationId)) || Number(pre.s.applicationId) <= 0) {
+        throw new BadRequestException('ID e aplikacionit nuk mund të dërgohet saktë. Kontrollo vlerën para regjistrimit.');
+      }
       const ids = { pos_id: input.posId, branch_id: input.branchId, application_id: Number(pre.s.applicationId) };
       try {
         const v = await this.atk.verify(env, pre.b.nui, { fiscalization_no: pre.s.fiscalizationNo, ...ids });
