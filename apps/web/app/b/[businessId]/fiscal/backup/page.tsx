@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useBusiness, useCan } from '@/components/business-context';
-import { api, eur } from '@/lib/api';
+import { api, eur, fiscalUnitPrice } from '@/lib/api';
 import { fmtDate } from '@/lib/dashboard';
 import type { Item } from '@/lib/inventory';
 import { STATUS_CLASS, STATUS_LABEL, TAX_LABEL, type FiscalStatus, type TaxCode } from '@/lib/fiscal';
@@ -278,7 +278,7 @@ export default function BackupPage() {
 
               {mode === 'register' ? (
                 <>
-                  <datalist id="bp-items">{items.map((i) => <option key={i.id} value={`${i.code} · ${i.name}`}>{eur(i.salePrice)} €</option>)}</datalist>
+                  <datalist id="bp-items">{items.map((i) => <option key={i.id} value={`${i.code} · ${i.name}`}>{fiscalUnitPrice(i.salePrice)} €</option>)}</datalist>
                   <table className="table">
                     <thead><tr><th>Artikulli</th><th className="w-24 num">Sasia</th><th className="w-32 num">Çmimi me TVSH</th><th className="w-36">TVSH</th><th className="w-28 num">Vlera</th><th className="w-8" /></tr></thead>
                     <tbody>

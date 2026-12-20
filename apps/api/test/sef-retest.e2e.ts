@@ -6,7 +6,8 @@ import * as x509 from '@peculiar/x509';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { PosCouponMsg, verifyBase64 } from '../src/fiscal/atk-protocol';
+import { buildCoupons, PosCouponMsg, verifyBase64 } from '../src/fiscal/atk-protocol';
+import { checkSample, sampleCoupon } from '../src/fiscal/sef-preflight';
 import { AtkClient } from '../src/fiscal/atk-client';
 import { sefReason } from '../src/fiscal/sef-diagnostic';
 
@@ -16,6 +17,19 @@ const input = {
   personalNumber: '1234567890', applicationId: '313045805089', fiscalizationNo: '123456789012',
   branchId: 1, posId: 8, location: 'Prishtinë', previousTest: '2026-10-03',
 };
+
+it('dallon çmimin e gabuar edhe kur totali është i saktë dhe zbulon QR të ndryshëm', () => {
+  const sale = sampleCoupon({ ...input, applicant: 'individual' }, 0, 99n, 0n);
+  const built = buildCoupons(sale);
+  expect(checkSample(sale, built)).toBe(true);
+  const other = buildCoupons({ ...sale, couponId: 100n });
+  expect(checkSample(sale, { ...built, citizenBase64: other.citizenBase64 })).toBe(false);
+  sale.items[0].unitPrice4 = 50n;
+  expect(checkSample(sale, buildCoupons(sale))).toBe(false);
+  sale.items[0].unitPrice4 = 5000n;
+  sale.items[0].totalCents = 9000n;
+  expect(checkSample(sale, buildCoupons(sale))).toBe(false);
+});
 
 describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
   let app: INestApplication;
@@ -139,6 +153,21 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
     expect(sefReason('{"errors":[{"message":"Invalid fiscalization number"}]}', 403)).toContain('numrin e fiskalizimit');
     expect(received).toHaveLength(0);
     fault = '';
+  });
+
+  it('ruan të gjitha shifrat e ID-së uint64 të ATK dhe refuzon tejkalimin', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch');
+    try {
+      const client = app.get(AtkClient);
+      for (const api of [client, client.forPersonalTest()]) {
+        for (const token of ['18446744073709551615', '"18446744073709551615"']) {
+          spy.mockResolvedValueOnce(new Response('{"transaction_id":' + token + '}'));
+          expect((await api.sendCoupon('test', 'x', 'y')).transactionNo).toBe('18446744073709551615');
+        }
+        spy.mockResolvedValueOnce(new Response('{"transaction_id":18446744073709551616}'));
+        await expect(api.sendCoupon('test', 'x', 'y')).rejects.toThrow('transaksioni');
+      }
+    } finally { spy.mockRestore(); }
   });
 
   it('regjistrimi, nënshkrimet, referencat dhe kërkesat paralele', async () => {

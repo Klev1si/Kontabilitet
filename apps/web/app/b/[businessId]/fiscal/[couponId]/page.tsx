@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import QRCode from 'qrcode';
 import { Suspense, useCallback, useEffect, useState } from 'react';
-import { api, eur } from '@/lib/api';
+import { api, eur, fiscalUnitPrice } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
 import { ENV_LABEL, PAYMENT_LABEL, STATUS_CLASS, STATUS_LABEL, TAX_LETTER, kosovoTime, type Coupon, type PaymentKind } from '@/lib/fiscal';
 
@@ -119,7 +119,7 @@ function Receipt() {
           {c.items.map((i) => (
             <div key={i.lineNo} className="py-0.5">
               <div className="flex justify-between gap-2"><span className="break-words">{i.name}</span><span className="whitespace-nowrap">{sign}{eur(i.total)} {TAX_LETTER[i.tax]}</span></div>
-              <div className="text-[11px]">{qty(i.quantity)} {i.unit} × {eur(i.unitPrice)}</div>
+              <div className="text-[11px]">{qty(i.quantity)} {i.unit} × {fiscalUnitPrice(i.unitPrice)}</div>
               {Number(i.discount) > 0 && <div className="flex justify-between text-[11px]"><span>Zbritje {qty(i.discountPercent)}%</span><span>{c.type === 'sale' ? '−' : ''}{eur(i.discount)}</span></div>}
             </div>
           ))}
@@ -213,7 +213,7 @@ function ReturnForm({ coupon: c, businessId, onCancel }: { coupon: Coupon; busin
               <td>{i.name}</td>
               <td className="num">{qty(i.quantity)} {i.unit}</td>
               <td className="num">{Number(i.returnedQuantity ?? 0) ? qty(i.returnedQuantity!) : ''}</td>
-              <td className="num">{eur(i.unitPrice)}{Number(i.discountPercent) > 0 && <div className="text-xs text-slate-500">−{qty(i.discountPercent)}%</div>}</td>
+              <td className="num">{fiscalUnitPrice(i.unitPrice)}{Number(i.discountPercent) > 0 && <div className="text-xs text-slate-500">−{qty(i.discountPercent)}%</div>}</td>
               <td>
                 {left(i) > 0 && (
                   <div className="flex items-center gap-1">

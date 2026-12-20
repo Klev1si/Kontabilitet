@@ -3,7 +3,7 @@ import { createPublicKey, X509Certificate } from 'node:crypto';
 import { AtkClient, AtkError, atkBaseUrl } from './atk-client';
 import { buildCoupons, createCsr, verifyBase64 } from './atk-protocol';
 import { FiscalKeyStore } from './key-store';
-import { preflight, sampleCoupon, type DeveloperProfile } from './sef-preflight';
+import { checkSample, preflight, sampleCoupon, type DeveloperProfile } from './sef-preflight';
 
 type Mode = 'mock' | 'test';
 type Step = 'register' | 'cash' | 'return' | 'card' | 'cancel';
@@ -132,6 +132,7 @@ export async function performStep(
       const input = sampleCoupon(p, run.receipts.length, await reserveCoupon(), BigInt(reference));
       d.last.coupon = String(input.couponId);
       const built = buildCoupons(input);
+      if (!checkSample(input, built)) throw new Error('Invalid SEF sample');
       const signature = await store.signBase64(d.keys!.ref, built.posBase64);
       if (!verifyBase64(built.posBase64, signature, d.keys!.publicKeyPem)) throw new Error('Invalid signature');
       stage = 'sendCoupon';

@@ -30,7 +30,7 @@ export type CouponItem = {
   Price: bigint;
   Unit: string;
   Quantity: number;
-  /** Totali i rreshtit në 0.0001 € */
+  /** Totali i rreshtit në cent */
   Total: bigint;
   TaxRate: TaxLetter;
   Type: string;

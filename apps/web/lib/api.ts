@@ -62,6 +62,7 @@ function formatNumber(v: string | number, minDecimals: number, maxDecimals: numb
 }
 
 export const eur = (v: string | number) => formatNumber(v, 2, 2);
+export const fiscalUnitPrice = (v: string | number) => formatNumber(v, 4, 4);
 
 export type Account = { id: string; code: string; name: string; type: string; isPostable: boolean; isActive: boolean };
 export type Business = {
