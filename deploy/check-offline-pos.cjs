@@ -12,15 +12,26 @@ async function check() {
   try {
     const context = await browser.newContext({ serviceWorkers: 'block' });
     await context.route('**/*', route => route.fulfill({ contentType: 'text/html', body: '<body></body>' }));
-    await context.addInitScript({ content: code });
+    const install = tab => tab.addScriptTag({ content: code });
     const a = await context.newPage();
     const b = await context.newPage();
     for (const tab of [a, b]) await tab.goto('http://127.0.0.1:3000/');
+    await Promise.all([install(a), install(b)]);
     const sale = n => ({ clientId: String(n), deviceId: '3', soldAt: new Date(n * 1000).toISOString(),
       items: [{ name: 'SPEC SEKRET' }], payments: [{ kind: 'cash', amount: '1.00' }], total: '1.00' });
     await a.evaluate(s => localStorage.setItem('kontabilist.offline-sales.A', JSON.stringify([s])), sale(2));
+    await a.evaluate(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function () {
+        IDBObjectStore.prototype.put = put;
+        throw new DOMException('Quota', 'QuotaExceededError');
+      };
+    });
+    await assert.rejects(a.evaluate(() => pos.queued('A')), /enkriptuar/);
+    assert.equal(await a.evaluate(() => JSON.parse(localStorage.getItem('kontabilist.offline-sales.A'))[0].clientId), '2');
     await Promise.all([a.evaluate(s => pos.enqueue('A', s), sale(1)), b.evaluate(s => pos.enqueue('A', s), sale(3))]);
     await a.reload();
+    await install(a);
     assert.equal(await a.evaluate(() => localStorage.getItem('kontabilist.offline-sales.A')), null);
     assert.deepEqual(await a.evaluate(async () => (await pos.queued('A')).map(s => s.clientId)), ['1','2','3']);
     assert.equal(await a.evaluate(() => pos.pendingCount()), 3);
