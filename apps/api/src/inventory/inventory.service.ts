@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import Decimal from 'decimal.js';
 import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
@@ -370,7 +371,7 @@ export class InventoryService {
   }
 
   /** Shitja dhe blerja me faturë (thirret brenda transaksionit të lëshimit të faturës). */
-  async fromInvoice(tx: Tx, ctx: BusinessContext, invoiceId: string) {
+  async fromInvoice(tx: Tx, ctx: BusinessContext, invoiceId: string, confirmation?: string) {
     const [inv] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId));
     const lines = await tx.select().from(invoiceLines).where(and(eq(invoiceLines.invoiceId, invoiceId), sql`${invoiceLines.itemId} is not null`))
       .orderBy(asc(invoiceLines.lineNo));
@@ -382,11 +383,48 @@ export class InventoryService {
     if (!sale && (await this.recipeIds(tx, lines.map((l) => l.itemId!))).size) throw new BadRequestException('Receta nuk blihet: bliji përbërësit e saj');
     // Kosto e mallit të shitur i ngarkohet projektit kur të gjithë artikujt e faturës janë të një projekti
     const projectIds = [...new Set(lines.map((l) => l.projectId))];
-    const moves: MoveIn[] = sale ? await this.expandRecipes(tx, lines.map((l) => ({ itemId: l.itemId!, quantity: new Decimal(l.quantity) })), wh.id) : lines.map((l) => ({
+    let moves: MoveIn[] = sale ? await this.expandRecipes(tx, lines.map((l) => ({ itemId: l.itemId!, quantity: new Decimal(l.quantity) })), wh.id) : lines.map((l) => ({
       itemId: l.itemId!, warehouseId: wh.id, quantity: new Decimal(l.quantity),
       // Blerja hyn me koston e faturës: neto, ose me TVSH kur ajo nuk zbritet (biznes pa TVSH ose rresht i pazbritshëm)
       value: new Decimal(l.vatDeductible ? l.net : l.total),
     }));
+    if (sale && moves.length) {
+      const required = new Map<string, Decimal>();
+      for (const m of moves) required.set(m.itemId, (required.get(m.itemId) ?? new Decimal(0)).minus(m.quantity));
+      // A backdated sale must leave every later day's closing balance nonnegative.
+      const ids = sql.join([...required.keys()].map(id => sql`${id}::uuid`), sql`, `);
+      const balances = (await tx.execute<{ id: string; name: string; available: string }>(sql`
+        with daily as (
+          select item_id, greatest(date, ${inv.issueDate}::date) as day, sum(quantity) as q
+          from stock_movements where warehouse_id = ${wh.id} and item_id in (${ids})
+          group by 1, 2
+        ), running as (
+          select item_id, day, sum(q) over (partition by item_id order by day) as balance from daily
+        )
+        select i.id, i.name, case when min(r.day) = ${inv.issueDate}::date then min(r.balance) else 0 end as available
+        from items i left join running r on r.item_id = i.id
+        where i.id in (${ids}) group by i.id, i.name order by i.id
+      `)).rows;
+      const remaining = new Map(balances.map(r => [r.id, new Decimal(r.available)]));
+      const shortages = balances.filter(r => required.get(r.id)!.gt(r.available)).map(r => ({
+        id: r.id, name: r.name, available: new Decimal(r.available).toFixed(3),
+        requested: required.get(r.id)!.toFixed(3), missing: required.get(r.id)!.minus(r.available).toFixed(3),
+      }));
+      if (shortages.length) {
+        const token = createHash('sha256').update(JSON.stringify([invoiceId, inv.issueDate, wh.id, lines.map(l => l.id), shortages])).digest('hex');
+        if (token !== confirmation) throw new BadRequestException({
+          stockConfirmation: token,
+          message: shortages.map(s => `Stoku i artikullit "${s.name}" në magazinën "${wh.name}" del në minus më ${inv.issueDate}. Kërkohen ${s.requested}, ka ${s.available}, mungojnë ${s.missing}.`).join('\n'),
+        });
+        moves = moves.flatMap(m => {
+          const available = remaining.get(m.itemId)!;
+          const take = Decimal.min(available, m.quantity.neg());
+          remaining.set(m.itemId, available.minus(take));
+          return take.gt(0) ? [{ ...m, quantity: take.neg() }] : [];
+        });
+        await this.ledger.audit(tx, ctx, 'stock_shortage', 'invoice', invoiceId, { warehouseId: wh.id, shortages });
+      }
+    }
     if (!moves.length) return null;
     return this.post(tx, ctx, {
       kind: sale ? 'sale' : 'purchase', date: inv.issueDate, warehouseId: wh.id, invoiceId,
@@ -468,8 +506,24 @@ export class InventoryService {
     const cost = new Map<string, { q: Decimal; v: Decimal }>();
     if (orig) {
       const rows = await tx.select({ itemId: stockMovements.itemId, q: sql<string>`sum(${stockMovements.quantity})`, v: sql<string>`sum(${stockMovements.value})` })
-        .from(stockMovements).where(and(eq(stockMovements.documentId, orig.id), eq(stockMovements.reversal, false))).groupBy(stockMovements.itemId);
+        .from(stockMovements).where(and(eq(stockMovements.documentId, orig.id), eq(stockMovements.reversal, false),
+          sql`${stockMovements.soldItemId} is null`)).groupBy(stockMovements.itemId);
       for (const r of rows) cost.set(r.itemId, { q: new Decimal(r.q).neg(), v: new Decimal(r.v).neg() });
+    }
+    // A confirmed shortage did not leave inventory and cannot be returned to it.
+    const returned = (await tx.execute<{ id: string; q: string }>(sql`
+      select m.item_id as id, sum(m.quantity) as q from stock_movements m
+      join stock_documents d on d.id = m.document_id
+      join credit_notes c on c.id = d.credit_note_id
+      where c.invoice_id = ${n.invoiceId} and d.kind = 'sale_return' and d.status = 'posted' and not m.reversal
+      group by m.item_id
+    `)).rows;
+    const used = new Map(returned.map(r => [r.id, new Decimal(r.q)]));
+    for (const l of lines) {
+      const id = l.itemId!;
+      const q = (used.get(id) ?? new Decimal(0)).plus(l.quantity);
+      if (q.gt(cost.get(id)?.q ?? 0)) throw new BadRequestException('Kthimi tejkalon sasinë e dalë nga magazina. Për pjesën pa stok përdor notë krediti pa kthim malli.');
+      used.set(id, q);
     }
     const whId = n.warehouseId ?? orig?.warehouseId ?? (await this.defaultWarehouse(tx, ctx)).id;
     const wh = await this.warehouse(tx, whId);

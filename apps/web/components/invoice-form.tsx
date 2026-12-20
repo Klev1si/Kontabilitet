@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ProjectSelect, useProjects } from '@/components/project-select';
-import { api, eur, type Account, type Invoice, type InvoiceKind, type Partner, type WithholdingCategory } from '@/lib/api';
+import { api, eur, issueInvoice, type Account, type Invoice, type InvoiceKind, type Partner, type WithholdingCategory } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
 import { PartnerForm } from '@/components/partner-form';
 import type { Item, Warehouse } from '@/lib/inventory';
@@ -25,6 +25,13 @@ type InvoiceReading = {
   partner: { id: string; name: string; matchedBy: 'nui' | 'vat' | 'name' } | null;
   accountId: string | null;
   duplicateOf: { id: string; number: string | null } | null;
+};
+
+type SaleImport = {
+  warnings?: string[];
+  customer?: string; nui?: string; number?: string; issueDate?: string; dueDate?: string; total?: string;
+  items: { description: string; code: string; unit: string; quantity: string; unitPrice: string; vatRate: string; discount: string }[];
+  summary: { base: string; vatRate: number }[];
 };
 
 type Line = {
@@ -191,6 +198,44 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
   const fileInput = useRef<HTMLInputElement>(null);
   const autoRead = useRef(false);
   const canRead = kind === 'purchase' && !invoice;
+  const [source, setSource] = useState<{ file: File; data: SaleImport }>();
+  const [attach, setAttach] = useState(true);
+  const unlinked = source ? lines.filter(l => !l.itemId && l.description).length : 0;
+
+  async function importSale(file: File) {
+    setReadingBusy(true);
+    setError(undefined);
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      const data = await api<SaleImport>(`/businesses/${businessId}/ocr/sales`, { method: 'POST', body });
+      const next = data.items.map(row => {
+        const matches = items.filter(it => it.active && (row.code
+          ? it.code === row.code : it.name.trim().toLowerCase() === row.description.trim().toLowerCase()));
+        const item = matches.length === 1 && (!row.unit || matches[0].unit.toLowerCase() === row.unit.toLowerCase()) ? matches[0] : undefined;
+        return { ...emptyLine(), description: row.description, quantity: row.quantity, unitPrice: row.unitPrice,
+          discountPercent: row.discount, vatRate: row.vatRate, unit: row.unit || item?.unit || 'copë',
+          itemId: item?.id ?? '', accountId: item?.revenueAccountId ?? defaultAccount };
+      });
+      if (!next.length) {
+        for (const row of data.summary) next.push({ ...emptyLine(), description: `Shitje · TVSH ${row.vatRate}%`, vatRate: String(row.vatRate), unitPrice: row.base });
+      }
+      if ((source || lines.some(l => l.description || l.unitPrice) || partnerId) &&
+          !window.confirm('Të zëvendësohen rreshtat me të dhënat e skedarit të ri? Kontrollo edhe blerësin dhe datat.')) return;
+      setSource({ file, data });
+      setLines(next.length ? next : [emptyLine()]);
+      if (file.name.toLowerCase().endsWith('.pdf')) {
+        const customers = partners.filter(p => p.isCustomer && (data.nui ? p.nui === data.nui : p.name.trim().toLowerCase() === data.customer?.trim().toLowerCase()));
+        setPartnerId(customers.length === 1 ? customers[0].id : '');
+        setIssueDate(data.issueDate || '');
+        setDueDate(data.dueDate || '');
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setReadingBusy(false);
+    }
+  }
 
   function applyReading(r: InvoiceReading) {
     setReading(r);
@@ -245,6 +290,7 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
     if (!it) return setLine(i, { itemId: '' });
     const rate = vatAllowed ? String(Number(it.vatRate)) : '0';
     const patch: Partial<Line> = { itemId, description: it.name, unit: it.unit };
+    if (source && lines[i].unitPrice !== '') return setLine(i, { itemId, accountId: it.revenueAccountId, unit: it.unit });
     if (kind === 'sales') {
       // Çmimi i artikullit përfshin TVSH-në; në faturë shkruhet pa TVSH (4 decimale).
       const net = Number(it.salePrice) / (1 + Number(it.vatRate) / 100);
@@ -275,9 +321,20 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
         await api(`/businesses/${businessId}/client-documents/${documentId}/process`, { method: 'POST', json: { entity: 'invoice', entityId: saved.id } })
           .catch((err) => console.warn('Dokumenti i klientit nuk u lidh', err));
       }
+      if (source && attach && can('invoices.create')) {
+        const fd = new FormData();
+        fd.append('file', source.file);
+        try {
+          await api(`/businesses/${businessId}/attachments?entity=invoice&entityId=${saved.id}`, { method: 'POST', body: fd });
+        } catch (e) {
+          const message = 'Drafti u ruajt. Bashkëngjit skedarin nga faqja e faturës. ' + (e as Error).message;
+          router.replace(`/b/${businessId}/invoices/${saved.id}/edit?error=${encodeURIComponent(message)}`);
+          return;
+        }
+      }
       if (thenIssue) {
         try {
-          await api(`/businesses/${businessId}/invoices/${saved.id}/issue`, { method: 'POST' });
+          await issueInvoice(businessId, saved.id);
         } catch (err) {
           // Drafti u ruajt; e hapim që përdoruesi ta shohë gabimin dhe ta rregullojë.
           router.replace(`/b/${businessId}/invoices/${saved.id}/edit?error=${encodeURIComponent((err as Error).message)}`);
@@ -293,7 +350,7 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
 
   const can = (p: string) => business?.access?.permissions.includes(p) ?? false;
   const showProjects = projects.some((p) => p.status === 'active') || lines.some((l) => l.projectId);
-  const valid = partnerId && issueDate && lines.length > 0 && lines.every((l) => l.description && l.accountId && num(l.quantity) > 0 && l.unitPrice !== '');
+  const valid = !readingBusy && partnerId && issueDate && lines.length > 0 && lines.every((l) => l.description && l.accountId && num(l.quantity) > 0 && l.unitPrice !== '' && (vatAllowed || l.vatRate === '0'));
 
   return (
     <div className="space-y-6">
@@ -305,6 +362,39 @@ export function InvoiceForm({ businessId, kind, invoice, documentId }: { busines
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
 
       {documentId && !invoice && <ClientDocumentPreview businessId={businessId} id={documentId} />}
+
+      {kind === 'sales' && !invoice && !documentId && (
+        <section className="card space-y-3 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-base font-medium">Importo një faturë shitjeje</h2>
+            <input className="hidden" ref={fileInput} type="file" accept=".xlsx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              aria-label="Fatura e shitjes" onChange={e => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void importSale(file);
+              }} />
+            <button type="button" className="btn-secondary" disabled={busy || readingBusy || !defaultAccount} onClick={() => fileInput.current?.click()}>
+              {readingBusy ? 'Duke lexuar…' : 'Zgjidh PDF ose Excel'}
+            </button>
+          </div>
+          <p>Excel (.xlsx) · Në fletën e parë përdor kolonat Përshkrimi, Sasia, Çmimi pa TVSH dhe TVSH (0, 8 ose 18). Kodi dhe Njësia janë opsionale. Vendos çmimin pas zbritjes.{' '}
+            <a className="underline" href={`/api/businesses/${businessId}/ocr/sales/template.xlsx`} download>Shkarko modelin Excel</a>
+          </p>
+          {source && <div className="space-y-2 break-words" role="status">
+            <p className="font-medium">{source.file.name} · {source.data.items.length} artikuj të lexuar</p>
+            {source.file.name.toLowerCase().endsWith('.pdf') && <>
+              <p>Blerësi në PDF · {source.data.customer || 'I palexuar'} · Nr. {source.data.number || '—'} · Totali {source.data.total ?? '—'} €</p>
+              <p>Kontrollo të gjithë rreshtat, datat, TVSH-në dhe totalin. Fatura merr numër të ri kur lëshohet. Mos e regjistro dy herë.</p>
+              {source.data.warnings?.map(w => <p key={w} className="font-semibold">{w}</p>)}
+              {!source.data.items.length && <p>{source.data.summary.length ? 'U lexuan vetëm shumat sipas TVSH-së. Zëvendësoji me artikujt për të lëvizur stokun.' : 'Nuk u dalluan rreshtat. Plotësoji me dorë.'}</p>}
+              {source.data.total && Math.abs(Number(source.data.total) - totals.total) >= 0.005 && <p role="alert" className="font-semibold">Totali i formularit ndryshon nga PDF-ja.</p>}
+            </>}
+            {unlinked > 0 && <p className="font-semibold">{unlinked} rreshta pa lidhje me magazinën. Zgjidh artikullin për kontrollin e stokut.</p>}
+            {!vatAllowed && lines.some(l => l.vatRate !== '0') && <p role="alert">Kontrollo datën dhe TVSH-në. Normat e importuara nuk lejohen për këtë datë.</p>}
+            {can('invoices.create') && <label className="flex items-center gap-2"><input type="checkbox" checked={attach} onChange={e => setAttach(e.target.checked)} /> Bashkëngjit origjinalin kur ruaj faturën</label>}
+          </div>}
+        </section>
+      )}
 
       {canRead && (
         <div className="card space-y-3">

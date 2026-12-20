@@ -3,6 +3,7 @@ export class ApiError extends Error {
     public status: number,
     message: string,
     public issues?: { path: string; message: string }[],
+    public stockConfirmation?: string,
   ) {
     super(message);
   }
@@ -30,9 +31,20 @@ export async function api<T = unknown>(path: string, init?: RequestInit & { json
     }
     const issues = body.issues as { path: string; message: string }[] | undefined;
     const msg = issues?.length ? issues.map((i) => `${i.path}: ${i.message}`).join('; ') : body.message;
-    throw new ApiError(res.status, msg ?? 'Diçka shkoi keq', issues);
+    throw new ApiError(res.status, msg ?? 'Diçka shkoi keq', issues, body.stockConfirmation);
   }
   return body as T;
+}
+
+export async function issueInvoice(businessId: string, id: string) {
+  const path = `/businesses/${businessId}/invoices/${id}/issue`;
+  try {
+    await api(path, { method: 'POST' });
+  } catch (e) {
+    if (!(e instanceof ApiError) || !e.stockConfirmation) throw e;
+    if (!window.confirm(`${e.message}\n\nNga magazina zbritet vetëm sasia e disponueshme. Kostoja e pjesës që mungon duhet regjistruar veçmas.\n\nLësho faturën e plotë? Nëse anulon, fatura mbetet draft.`)) return;
+    await api(path, { method: 'POST', json: { stockConfirmation: e.stockConfirmation } });
+  }
 }
 
 /**
@@ -151,6 +163,7 @@ export type InvoiceLine = {
 export type WithholdingCategory = { key: string; label: string; hint: string; rate: string; verified: boolean };
 
 export type Invoice = Omit<InvoiceSummary, 'partnerName'> & {
+  stockShortages?: { name: string; missing: string }[];
   notes: string | null;
   /** Tatimi i mbajtur në burim (vetëm blerje) */
   whtCategory: string | null;

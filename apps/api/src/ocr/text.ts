@@ -48,7 +48,7 @@ export async function ocrImage(img: Buffer) {
 type PdfJs = typeof import('pdfjs-dist/legacy/build/pdf.mjs');
 const pdfjs = (): Promise<PdfJs> => import('pdfjs-dist/legacy/build/pdf.mjs');
 
-export type ExtractedText = { text: string; source: 'pdf-text' | 'pdf-ocr' | 'image-ocr'; pages: number; confidence?: number };
+export type ExtractedText = { text: string; source: 'pdf-text' | 'pdf-ocr' | 'image-ocr'; pages: number; confidence?: number; truncated?: boolean };
 
 export async function extractText(buffer: Buffer, mime: string): Promise<ExtractedText> {
   if (mime.startsWith('image/')) {
@@ -76,7 +76,7 @@ export async function extractText(buffer: Buffer, mime: string): Promise<Extract
       }
       text += [...rows.entries()].sort((a, b) => b[0] - a[0]).map(([, r]) => r.sort((a, b) => a.x - b.x).map((x) => x.s).join(' ')).join('\n') + '\n';
     }
-    if (text.replace(/\s/g, '').length >= 40) return { text, source: 'pdf-text', pages };
+    if (text.replace(/\s/g, '').length >= 40) return { text, source: 'pdf-text', pages, truncated: pages < doc.numPages };
     // PDF e skanuar: faqet vizatohen (2x) dhe kalojnë në OCR
     const { createCanvas } = req('@napi-rs/canvas') as typeof import('@napi-rs/canvas');
     let ocr = '';
@@ -91,7 +91,7 @@ export async function extractText(buffer: Buffer, mime: string): Promise<Extract
       ocr += r.text + '\n';
       conf += r.confidence;
     }
-    return { text: ocr, source: 'pdf-ocr', pages, confidence: conf / pages };
+    return { text: ocr, source: 'pdf-ocr', pages, confidence: conf / pages, truncated: pages < doc.numPages };
   } finally {
     await task.destroy();
   }
