@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, Get, HttpCode, Logger, Param, ParseUUIDPipe, Post, Put, Req, Res, UnauthorizedException } from '@nestjs/common';
+import { Body, ConflictException, Controller, ForbiddenException, Get, Header, HttpCode, Logger, Param, ParseUUIDPipe, Post, Put, Req, Res, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { hash, verify } from '@node-rs/argon2';
 import { and, eq, sql } from 'drizzle-orm';
@@ -41,8 +41,16 @@ export class AuthController {
   ) {}
 
   @Public()
+  @Get('registration')
+  @Header('Cache-Control', 'no-store')
+  registration() {
+    return { enabled: (process.env.PUBLIC_REGISTRATION_ENABLED ?? 'true') === 'true' };
+  }
+
+  @Public()
   @Post('register')
   async register(@Body(new ZodPipe(RegisterSchema)) body: z.infer<typeof RegisterSchema>, @Res({ passthrough: true }) res: Response) {
+    if (!this.registration().enabled) throw new ForbiddenException('Regjistrimi publik është mbyllur.');
     const email = body.email.toLowerCase();
     const passwordHash = await hash(body.password);
     const userId = randomUUID();

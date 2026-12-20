@@ -4,10 +4,26 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api } from '@/lib/api';
+import { useRegistration } from '@/lib/use-registration';
 import { PasswordField } from '@/components/password-field';
 import { ThemePicker } from '@/components/theme';
 
 export default function RegisterPage() {
+  const status = useRegistration();
+  if (status === 'open') return <RegisterForm />;
+  return (
+    <main className="mx-auto max-w-md px-5 py-16">
+      <p role="status" className="mb-4">
+        {status === 'loading' ? 'Po kontrollojmë regjistrimin…'
+          : status === 'closed' ? 'Regjistrimi publik është mbyllur. Nëse ke ftesë, përdor lidhjen e ftesës.'
+          : 'Nuk mund të kontrollojmë regjistrimin. Rifresko faqen për të provuar përsëri.'}
+      </p>
+      <Link href="/login" className="underline">Kthehu te kyçja</Link>
+    </main>
+  );
+}
+
+function RegisterForm() {
   const router = useRouter();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);

@@ -24,6 +24,21 @@ describe('Rikuperimi i llogarisë', () => {
     await app?.close();
   });
 
+  it('mbyll regjistrimin publik edhe kur kërkesa dërgohet drejtpërdrejt', async () => {
+    const original = process.env.PUBLIC_REGISTRATION_ENABLED;
+    try {
+      for (const value of ['false', 'invalid']) {
+        vi.stubEnv('PUBLIC_REGISTRATION_ENABLED', value);
+        await agent().get('/auth/registration').expect(200, { enabled: false });
+        await agent().post('/auth/register').send({ firmName: 'Zyra test', fullName: 'Emër Test', email, password }).expect(403);
+      }
+      vi.stubEnv('PUBLIC_REGISTRATION_ENABLED', undefined);
+      await agent().get('/auth/registration').expect(200, { enabled: true });
+    } finally {
+      vi.stubEnv('PUBLIC_REGISTRATION_ENABLED', original);
+    }
+  });
+
   it('ruan profilin, kufizon kërkesat dhe pranon lidhjen vetëm një herë', async () => {
     const send = vi.spyOn(Mailer.prototype, 'send').mockResolvedValue({ status: 'logged' });
     const current = agent();

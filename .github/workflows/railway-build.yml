@@ -40,3 +40,12 @@ jobs:
           curl -fsS -H 'Content-Type: application/json' \
             -d '{"firmName":"Test CI","fullName":"Test User","email":"test@example.org","password":"temporary-ci-only"}' \
             http://127.0.0.1:4000/auth/register -o /dev/null || { docker logs api; exit 1; }
+      - name: Verify a disposable restore and detect damaged files
+        if: matrix.service == 'api'
+        run: |
+          set -eo pipefail
+          node --test deploy/verify-restore.test.cjs
+          docker exec db createdb -U postgres restored
+          docker exec db pg_dump -U postgres -Fc postgres | docker exec -i db pg_restore --exit-on-error -U postgres -d restored
+          docker run --rm --network test-net -v uploads:/data:ro \
+            -e RESTORE_DATABASE_URL=postgres://postgres:ci-only@db/restored app node verify-restore.cjs

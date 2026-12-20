@@ -17,6 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends gosu ca-certifi
 COPY --from=build /out/api/node_modules ./node_modules
 COPY --from=build /repo/apps/api/dist ./dist
 COPY --from=build /repo/apps/api/drizzle ./drizzle
+COPY deploy/verify-restore.cjs ./
 EXPOSE 4000
 # Railway mounts /data at runtime. Only the attachments folder needs write access.
 # The separate pre-deploy command runs migrations before this CMD.

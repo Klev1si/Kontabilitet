@@ -60,6 +60,12 @@ Migrimet e reja ekzekutohen vetë para se të niset API-ja; nëse dështojnë, A
 
 ## 4. Kopjet rezervë
 
+Për Railway ndiq [udhëzuesin e sigurisë dhe rikthimit](railway-recovery.md).
+Komandat më poshtë vlejnë për Docker Compose në Linux. Për kopjet e reja kërko
+të tre skedarët me të njëjtën datë. Brenda dosjes së kopjeve ekzekuto
+`sha256sum -c km-DATA.sha256` para rikthimit. Arkivi `attachments-DATA.tar.gz`
+duhet shpaketuar veçmas në një vëllim bosh te `/data` për të rikthyer edhe dokumentet.
+
 ```bash
 bash /opt/kontabilist/deploy/backup.sh           # baza + bashkëngjitjet në /var/backups/kontabilist, mban 14 ditë
 crontab -e                                       # çdo natë në 02:30:
