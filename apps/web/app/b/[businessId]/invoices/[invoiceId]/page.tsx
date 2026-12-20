@@ -240,6 +240,7 @@ export default function InvoicePage() {
                         ? <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/credit-notes/${p.creditNoteId}`}>me notë krediti · {p.creditNoteNumber}</Link>
                         : 'me bankë'}
                     {' '}· {eur(p.amount)} €
+                    {p.farmerTax != null && <Link className="underline" href={`/b/${businessId}/withholding?year=${p.date.slice(0, 4)}&month=${Number(p.date.slice(5, 7))}`}> + {eur(p.farmerTax)} € tatim në burim (3%)</Link>}
                   </li>
                 ))}
               </ul>

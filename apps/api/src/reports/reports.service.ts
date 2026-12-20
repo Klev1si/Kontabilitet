@@ -322,7 +322,9 @@ export class ReportsService {
            where i.partner_id = ${partnerId} and i.kind = ${kind} and i.status = 'cancelled' and not i.opening
           union all
           select pay.date, 'payment', i.id, i.number,
-                 coalesce(cd.number, 'Notë krediti ' || cn.number, 'Banka' || coalesce(': ' || nullif(bt.description, ''), '')), 0, pay.amount, 2
+                 coalesce(cd.number, 'Notë krediti ' || cn.number, 'Banka' || coalesce(': ' || nullif(bt.description, ''), ''))
+                   || case when pay.farmer_tax is null then '' else ' · neto ' || (pay.amount - pay.farmer_tax)::text || ' + tatim ' || pay.farmer_tax::text end,
+                 0, pay.amount, 2
             from invoice_payments pay
             join invoices i on i.id = pay.invoice_id
             left join cash_documents cd on cd.id = pay.cash_document_id

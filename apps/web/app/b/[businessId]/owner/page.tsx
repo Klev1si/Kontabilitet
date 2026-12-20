@@ -1,6 +1,6 @@
 'use client';
 
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { api, eur, type Account } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
@@ -45,7 +45,8 @@ export default function OwnerTaxPage() {
   const business = useBusiness();
   const can = (p: string) => business?.access?.permissions.includes(p) ?? false;
   const base = `/businesses/${businessId}/owner-tax`;
-  const [year, setYear] = useState(new Date().getFullYear());
+  const requestedYear = Number(useSearchParams().get('year'));
+  const [year, setYear] = useState(Number.isInteger(requestedYear) && requestedYear >= 2020 && requestedYear <= 2100 ? requestedYear : new Date().getFullYear());
   const [o, setO] = useState<Overview>();
   const [form, setForm] = useState<Settings>();
   const [codesText, setCodesText] = useState('');
@@ -127,7 +128,7 @@ export default function OwnerTaxPage() {
           <div>
             <label className="label" htmlFor="year">Viti</label>
             <select className="input" id="year" value={year} onChange={(e) => setYear(Number(e.target.value))}>
-              {[0, 1, 2, 3].map((d) => new Date().getFullYear() - d).map((y) => <option key={y}>{y}</option>)}
+              {Array.from({ length: new Date().getFullYear() - 2018 }, (_, i) => new Date().getFullYear() + 1 - i).map(y => <option key={y}>{y}</option>)}
             </select>
           </div>
           {can('business.manage') && <button className="btn-secondary" onClick={() => setEditing((e) => !e)}>Cilësimet</button>}

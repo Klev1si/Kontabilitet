@@ -5,7 +5,7 @@ import type { BusinessContext } from '../businesses/business-access';
 import type { Permission } from '../common/permissions';
 import { PERMISSION_LABELS } from '../common/permissions';
 import { DbService } from '../db/db.service';
-import { attachments, clientDocuments, users } from '../db/schema';
+import { attachments, clientDocuments, taxDeclarations, users } from '../db/schema';
 import { AttachmentStorage } from './storage';
 
 export const ATTACHMENT_ENTITIES = ['invoice', 'asset', 'declaration', 'cash_document', 'journal_entry', 'customs', 'credit_note'] as const;
@@ -61,13 +61,18 @@ export class AttachmentsService {
     private readonly storage: AttachmentStorage,
   ) {}
 
-  private check(ctx: BusinessContext, entity: AttachmentEntity, kind: 'read' | 'write') {
+  private async check(ctx: BusinessContext, entity: AttachmentEntity, id: string, kind: 'read' | 'write') {
     const p = ATTACHMENT_ACCESS[entity][kind];
     if (!ctx.permissions.includes(p)) throw new ForbiddenException(`Roli juaj nuk lejon ${PERMISSION_LABELS[p]}`);
+    if (entity === 'declaration' && !ctx.permissions.includes(kind === 'read' ? 'payroll.read' : 'payroll.manage')) {
+      const [payroll] = await this.dbs.inBusiness(ctx.userId, ctx.businessId, tx => tx.select({ id: taxDeclarations.id })
+        .from(taxDeclarations).where(and(eq(taxDeclarations.id, id), eq(taxDeclarations.kind, 'payroll'))));
+      if (payroll) throw new ForbiddenException('Kërkohet leja për pagat.');
+    }
   }
 
-  list(ctx: BusinessContext, entity: AttachmentEntity, entityId: string) {
-    this.check(ctx, entity, 'read');
+  async list(ctx: BusinessContext, entity: AttachmentEntity, entityId: string) {
+    await this.check(ctx, entity, entityId, 'read');
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => tx
       .select({
         id: attachments.id, fileName: attachments.fileName, mimeType: attachments.mimeType, size: attachments.size, sha256: attachments.sha256,
@@ -79,7 +84,7 @@ export class AttachmentsService {
   }
 
   async upload(ctx: BusinessContext, entity: AttachmentEntity, entityId: string, file: UploadedFile | undefined) {
-    this.check(ctx, entity, 'write');
+    await this.check(ctx, entity, entityId, 'write');
     if (!file) throw new BadRequestException('Zgjidh një skedar');
     const { name, mime, sha256 } = checkUpload(file);
     const type = { mime };
@@ -103,14 +108,14 @@ export class AttachmentsService {
 
   async download(ctx: BusinessContext, id: string) {
     const a = await this.load(ctx, id);
-    this.check(ctx, a.entity, 'read');
+    await this.check(ctx, a.entity, a.entityId, 'read');
     const body = await this.storage.get(a.storageKey).catch(() => { throw new NotFoundException('Skedari mungon në ruajtje'); });
     return { body, fileName: a.fileName, mimeType: a.mimeType };
   }
 
   async remove(ctx: BusinessContext, id: string) {
     const a = await this.load(ctx, id);
-    this.check(ctx, a.entity, 'write');
+    await this.check(ctx, a.entity, a.entityId, 'write');
     const stillUsed = await this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       await tx.update(attachments).set({ deletedAt: new Date(), deletedBy: ctx.userId }).where(eq(attachments.id, id));
       await tx.execute(sql`insert into audit_log (business_id, user_id, action, entity, entity_id, data)

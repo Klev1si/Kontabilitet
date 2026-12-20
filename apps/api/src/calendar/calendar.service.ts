@@ -11,7 +11,7 @@ import { businesses, calendarEventDone, calendarEvents, calendarFeeds } from '..
 import { kosovoDate } from '../fiscal/fiscal.service';
 import { periodBounds } from '../vat/vat.service';
 
-export type CalendarKind = 'vat' | 'withholding' | 'payroll' | 'prepayment' | 'annual_return' | 'request' | 'payables' | 'receivables' | 'event';
+export type CalendarKind = 'vat' | 'withholding' | 'payroll' | 'prepayment' | 'annual_return' | 'agreement' | 'request' | 'payables' | 'receivables' | 'event';
 export type CalendarItem = {
   key: string; kind: CalendarKind; title: string; date: string; done: boolean; overdue: boolean; daysLeft: number;
   amount?: string; note?: string; href: string; eventId?: string; remindDays?: number; repeat?: string;
@@ -74,6 +74,11 @@ export class CalendarService {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => this.collect(tx, ctx, from, to, today));
   }
 
+  taxYear(ctx: BusinessContext, year: number, today: string) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, tx =>
+      this.collect(tx, ctx, `${year}-01-01`, `${year + 1}-04-30`, today, true));
+  }
+
   /** Të gjitha bizneset e përdoruesit në një kalendar. */
   async all(userId: string, from: string, to: string, today = kosovoDate(new Date())) {
     const list = await this.accessible(userId);
@@ -94,7 +99,7 @@ export class CalendarService {
     });
   }
 
-  private async collect(tx: Tx, ctx: BusinessContext, from: string, to: string, today: string): Promise<CalendarItem[]> {
+  private async collect(tx: Tx, ctx: BusinessContext, from: string, to: string, today: string, taxOnly = false): Promise<CalendarItem[]> {
     const can = (p: Permission) => ctx.permissions.includes(p);
     const [biz] = await tx.select({ name: businesses.name, vatRegistered: businesses.vatRegistered, vatFrom: businesses.vatRegisteredFrom })
       .from(businesses).where(eq(businesses.id, ctx.businessId));
@@ -116,7 +121,9 @@ export class CalendarService {
     if (can('reports.read')) {
       const wht = (await tx.execute<{ ym: string }>(sql`
         select distinct to_char(issue_date, 'YYYY-MM') as ym from invoices
-         where kind = 'purchase' and status = 'issued' and wht_amount > 0 and issue_date >= ${addMonths(from, -5)}::date and issue_date <= ${to}::date`)).rows.map((r) => r.ym);
+         where kind = 'purchase' and status = 'issued' and wht_amount > 0 and issue_date >= ${addMonths(from, -5)}::date and issue_date <= ${to}::date
+        union select to_char(date, 'YYYY-MM') from invoice_payments
+         where farmer_tax is not null and date between ${addMonths(from, -5)}::date and ${to}::date`)).rows.map((r) => r.ym);
       const recentWht = wht.some((ym) => ym >= addMonths(today, -3).slice(0, 7) && ym <= today.slice(0, 7));
       for (const { y, m } of periods) {
         const p = periodBounds(y, m);
@@ -157,7 +164,7 @@ export class CalendarService {
       }
     }
 
-    if (can('payroll.read') || can('reports.read')) {
+    if (can('payroll.read') || (!taxOnly && can('reports.read'))) {
       const emp = (await tx.execute<{ start_date: string; end_date: string | null }>(sql`select start_date::text, end_date::text from employees`)).rows;
       for (const { y, m } of periods) {
         const p = periodBounds(y, m);
@@ -168,6 +175,26 @@ export class CalendarService {
           items.push({ key: `payroll:${y}-${m}`, kind: 'payroll', title: `Pagat dhe kontributet · ${monthName(y, m)}`, date: due, done: !!d,
             amount: d?.amount, note: d ? filedNote(d) : undefined, href: 'payroll' });
         }
+      }
+    }
+
+    const result = () => items
+      .map((i) => ({ ...i, businessId: ctx.businessId, businessName: biz.name, daysLeft: daysBetween(today, i.date), overdue: !i.done && i.date < today }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    if (taxOnly) return result();
+
+    if (can('reports.read')) {
+      const installments = await tx.execute<{ id: string; position: number; due: string; remaining: string }>(sql`
+        select i.agreement_id as id, i.position, i.due::text,
+               (i.amount - coalesce(sum(r.amount),0))::text as remaining
+        from atk_installments i left join atk_receipts r using (business_id, agreement_id, position)
+        where i.due between ${from}::date and ${to}::date
+        group by i.agreement_id, i.position, i.due, i.amount`);
+      for (const r of installments.rows) {
+        const done = Number(r.remaining) === 0;
+        items.push({ key: `agreement:${r.id}:${r.position}`, kind: 'agreement',
+          title: `Marrëveshja me ATK · Kësti ${r.position}`, date: r.due, done,
+          amount: done ? undefined : r.remaining, href: 'agreements#plan-' + r.id });
       }
     }
 
@@ -209,9 +236,7 @@ export class CalendarService {
       }
     }
 
-    return items
-      .map((i) => ({ ...i, businessId: ctx.businessId, businessName: biz.name, daysLeft: daysBetween(today, i.date), overdue: !i.done && i.date < today }))
-      .sort((a, b) => a.date.localeCompare(b.date));
+    return result();
   }
 
   // ---------- Afatet e veta ----------

@@ -15,7 +15,7 @@ const ROUTES: [RegExp, Need][] = [
   [/^invoices\/new$/, 'invoices.create'],
   [/^invoices\/[^/]+\/edit$/, 'invoices.create'],
   [/^credit-notes\/new$/, 'invoices.issue'],
-  [/^(sales|purchases|imports|partners|reminders|invoices|credit-notes|purchase-credit-notes)(\/|$)/, 'invoices.read'],
+  [/^(sales|purchases|farmers|imports|partners|reminders|invoices|credit-notes|purchase-credit-notes)(\/|$)/, 'invoices.read'],
   [/^fiscal\/backup(\/|$)/, 'fiscal.read'],
   [/^fiscal(\/|$)/, ['fiscal.read', 'fiscal.issue']],
   [/^inventory(\/|$)/, 'inventory.read'],
@@ -29,7 +29,7 @@ const ROUTES: [RegExp, Need][] = [
   [/^documents(\/|$)/, 'documents.upload'],
   [/^users(\/|$)/, 'members.manage'],
   [/^projects(\/|$)/, 'projects.manage'],
-  [/^(analytics|withholding|prepayments|annual-return)(\/|$)/, 'reports.read'],
+  [/^(analytics|agreements|declarations|owner|withholding|prepayments|annual-return)(\/|$)/, 'reports.read'],
   [/^(calendar|settings)(\/|$)/, 'office'],
 ];
 

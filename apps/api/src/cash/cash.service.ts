@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import Decimal from 'decimal.js';
+import { checkReversal, farmerCandidate, paymentNet, postAllocation, settlement } from '../common/farmer-payment';
 import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -19,13 +20,14 @@ export const RegisterSchema = z.object({ name: z.string().trim().min(2, 'Shëno 
 
 export const CashDocSchema = z
   .object({
+    farmerRequestId: z.uuid().optional(),
     cashRegisterId: z.uuid(),
     kind: z.enum(['receipt', 'payment']),
     date: z.iso.date(),
     partnerId: z.uuid().nullish().transform((v) => v ?? null),
     person: z.string().trim().max(120).nullish().transform((v) => v || null),
     description: z.string().trim().min(2, 'Shëno përshkrimin').max(300),
-    allocations: z.array(z.object({ invoiceId: z.uuid(), amount: money })).max(100).default([]),
+    allocations: z.array(z.object({ invoiceId: z.uuid(), amount: money, farmerGross: money.nullish() })).max(100).default([]),
     lines: z.array(z.object({ accountId: z.uuid(), amount: money, memo: z.string().trim().max(200).optional() })).max(50).default([]),
   })
   .refine((v) => v.allocations.length + v.lines.length > 0, 'Zgjidh të paktën një faturë ose llogari');
@@ -135,6 +137,12 @@ export class CashService {
       if (!reg) throw new NotFoundException('Arka nuk u gjet');
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`cash:${reg.id}`}))`);
       const receipt = input.kind === 'receipt';
+      if (input.allocations.some(a => a.farmerGross != null)) {
+        if (!input.farmerRequestId) throw new BadRequestException('Mungon identifikuesi i pagesës së fermerit.');
+        const [previous] = await tx.select({ id: cashDocuments.id }).from(cashDocuments)
+          .where(eq(cashDocuments.farmerRequestId, input.farmerRequestId));
+        if (previous) throw new BadRequestException('Ky mandat është ruajtur tashmë. Kontrollo arkën para një pagese tjetër.');
+      }
       const side = (d: Decimal, toDebit: boolean) => (toDebit ? { debit: d.toFixed(2), credit: '0' } : { debit: '0', credit: d.toFixed(2) });
       const amount = [...input.allocations, ...input.lines].reduce((s, x) => s.plus(x.amount), D(0));
 
@@ -160,7 +168,7 @@ export class CashService {
           if (partnerId && inv.partnerId !== partnerId) throw new BadRequestException(`Fatura ${inv.number} është e një partneri tjetër`);
           journal.push({
             accountId: control[inv.kind === 'sales' ? CONTROL_ACCOUNTS.receivables : CONTROL_ACCOUNTS.payables],
-            ...side(D(a.amount), !receipt), memo: `Fatura ${inv.number} · ${inv.partnerName}`,
+            ...side(await postAllocation(tx, a, inv, input.date, journal), !receipt), memo: `Fatura ${inv.number} · ${inv.partnerName}`,
           });
         }
         const owners = new Set(open.filter((i) => seen.has(i.id)).map((i) => i.partnerId));
@@ -188,12 +196,13 @@ export class CashService {
       });
       const id = randomUUID();
       await tx.insert(cashDocuments).values({
+        farmerRequestId: input.farmerRequestId,
         id, businessId: ctx.businessId, cashRegisterId: reg.id, kind: input.kind, date: input.date, partnerId, person: input.person,
         description: input.description, amount: amount.toFixed(2), journalEntryId: entryId, createdBy: ctx.userId,
       });
       if (input.allocations.length) {
         await tx.insert(invoicePayments).values(input.allocations.map((a) => ({
-          businessId: ctx.businessId, invoiceId: a.invoiceId, cashDocumentId: id, amount: D(a.amount).toFixed(2), date: input.date,
+          businessId: ctx.businessId, invoiceId: a.invoiceId, cashDocumentId: id, ...settlement(a), date: input.date,
         })));
       }
       if (!receipt) await this.assertNotNegative(tx, reg.ledgerAccountId, input.date);
@@ -268,7 +277,7 @@ export class CashService {
     }
     if (!allocations.length) return;
     const prior = (await tx.execute<{ invoiceId: string; number: string; cash: string }>(sql`
-      select i.id as "invoiceId", i.number, coalesce(sum(p.amount) filter (where p.cash_document_id is not null), 0)::text as cash
+      select i.id as "invoiceId", i.number, coalesce(sum(p.amount - coalesce(p.farmer_tax,0)) filter (where p.cash_document_id is not null), 0)::text as cash
         from invoices i left join invoice_payments p on p.invoice_id = i.id
        where i.id in (${sql.join(allocations.map((a) => sql`${a.invoiceId}`), sql`, `)})
        group by i.id, i.number`)).rows;
@@ -289,6 +298,7 @@ export class CashService {
       const [reg] = await tx.select().from(cashRegisters).where(eq(cashRegisters.id, doc.cashRegisterId));
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`cash:${reg.id}`}))`);
       const on = date ?? doc.date;
+      await checkReversal(tx, 'cash', id, on);
       await tx.delete(invoicePayments).where(eq(invoicePayments.cashDocumentId, id));
       const reversalId = await this.ledger.reverseInTx(tx, ctx, doc.journalEntryId, on, `Anulim i mandatit ${doc.number}`);
       await tx.update(cashDocuments).set({ status: 'cancelled', reversalEntryId: reversalId }).where(eq(cashDocuments.id, id));
@@ -344,8 +354,8 @@ export class CashService {
   /** Faturat e papaguara për formën e mandatit (arkëtari nuk ka qasje te Banka). */
   listOpenInvoices(ctx: BusinessContext, kind?: 'sales' | 'purchase') {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) =>
-      (await tx.execute<{ id: string; kind: 'sales' | 'purchase'; number: string; issueDate: string; total: string; remaining: string; partnerId: string; partnerName: string }>(sql`
-        select i.id, i.kind, i.number, i.issue_date::text as "issueDate", i.total::text as total, i.partner_id as "partnerId", pt.name as "partnerName",
+      (await tx.execute<{ id: string; kind: 'sales' | 'purchase'; number: string; issueDate: string; farmerCandidate: boolean; total: string; remaining: string; partnerId: string; partnerName: string }>(sql`
+        select i.id, i.kind, i.number, i.issue_date::text as "issueDate", i.total::text as total, i.partner_id as "partnerId", pt.name as "partnerName", ${farmerCandidate} as "farmerCandidate",
                (i.total - coalesce((select sum(p.amount) from invoice_payments p where p.invoice_id = i.id), 0))::numeric(18,2)::text as remaining
           from invoices i join partners pt on pt.id = i.partner_id
          where i.status = 'issued' and (${kind ?? null}::text is null or i.kind::text = ${kind ?? null})
@@ -372,8 +382,8 @@ export class CashService {
 
   private openInvoices(tx: Tx, ids: string[]) {
     return tx
-      .execute<{ id: string; kind: 'sales' | 'purchase'; number: string; partnerId: string; partnerName: string; remaining: string }>(sql`
-        select i.id, i.kind, i.number, i.partner_id as "partnerId", pt.name as "partnerName",
+      .execute<{ id: string; kind: 'sales' | 'purchase'; number: string; issueDate: string; farmerCandidate: boolean; partnerId: string; partnerName: string; remaining: string }>(sql`
+        select i.id, i.kind, i.number, i.issue_date::text as "issueDate", i.partner_id as "partnerId", pt.name as "partnerName", ${farmerCandidate} as "farmerCandidate",
                (i.total - coalesce((select sum(p.amount) from invoice_payments p where p.invoice_id = i.id), 0))::numeric(18,2)::text as remaining
           from invoices i join partners pt on pt.id = i.partner_id
          where i.status = 'issued' and i.id in (${sql.join(ids.map((x) => sql`${x}::uuid`), sql`, `)})`)
@@ -389,7 +399,7 @@ export class CashService {
       .where(eq(cashDocuments.id, id));
     if (!doc) throw new NotFoundException('Mandati nuk u gjet');
     const payments = await tx
-      .select({ invoiceId: invoicePayments.invoiceId, amount: invoicePayments.amount, number: invoices.number, kind: invoices.kind })
+      .select({ invoiceId: invoicePayments.invoiceId, amount: paymentNet, number: invoices.number, kind: invoices.kind })
       .from(invoicePayments)
       .innerJoin(invoices, eq(invoices.id, invoicePayments.invoiceId))
       .where(eq(invoicePayments.cashDocumentId, id));

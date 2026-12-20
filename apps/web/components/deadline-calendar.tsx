@@ -6,14 +6,14 @@ import { useCan } from '@/components/business-context';
 import { api, eur } from '@/lib/api';
 
 export type CalendarItem = {
-  key: string; kind: 'vat' | 'withholding' | 'payroll' | 'prepayment' | 'annual_return' | 'request' | 'payables' | 'receivables' | 'event';
+  key: string; kind: 'vat' | 'withholding' | 'payroll' | 'prepayment' | 'annual_return' | 'agreement' | 'request' | 'payables' | 'receivables' | 'event';
   title: string; date: string; done: boolean; overdue: boolean; daysLeft: number; amount?: string; note?: string; href: string;
   eventId?: string; remindDays?: number; repeat?: string; businessId: string; businessName: string;
 };
 type Event = { id: string; title: string; date: string; repeat: 'none' | 'monthly' | 'quarterly' | 'yearly'; until: string | null; note: string | null; amount: string | null; remindDays: number };
 
 const GROUPS = {
-  tax: { label: 'Tatimet', kinds: ['vat', 'withholding', 'payroll', 'prepayment', 'annual_return'], dot: 'bg-blue-600', chip: 'bg-blue-50 text-blue-900 border-blue-200' },
+  tax: { label: 'Tatimet', kinds: ['vat', 'withholding', 'payroll', 'prepayment', 'annual_return', 'agreement'], dot: 'bg-blue-600', chip: 'bg-blue-50 text-blue-900 border-blue-200' },
   invoices: { label: 'Faturat', kinds: ['payables', 'receivables'], dot: 'bg-slate-500', chip: 'bg-slate-50 text-slate-800 border-slate-200' },
   documents: { label: 'Dokumentet', kinds: ['request'], dot: 'bg-violet-600', chip: 'bg-violet-50 text-violet-900 border-violet-200' },
   own: { label: 'Afatet e veta', kinds: ['event'], dot: 'bg-emerald-600', chip: 'bg-emerald-50 text-emerald-900 border-emerald-200' },

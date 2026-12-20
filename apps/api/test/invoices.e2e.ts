@@ -59,6 +59,19 @@ describe('Faturat e shitjes dhe blerjes', () => {
     expect(suppliers.body.map((p: { name: string }) => p.name)).toEqual(['Furnitori Beta']);
   });
 
+  it('profili i fermerit lidhet vetëm me furnitorin dhe ruan identifikuesit veçmas', async () => {
+    const url = `/businesses/${b}/partners`;
+    const data = { name: 'Fermeri Test', isCustomer: false, farmerType: 'individual', farmerNumber: ' 0012 ', farmerTaxId: '0099' };
+    expect((await http.post(url).send(data)).status).toBe(400);
+    expect((await http.post(url).send({ ...data, isSupplier: true, farmerType: null })).status).toBe(400);
+    const saved = await http.post(url).send({ ...data, isSupplier: true });
+    expect(saved.status).toBe(201);
+    const rows = await http.get(url + '?role=supplier');
+    expect(rows.body).toContainEqual(expect.objectContaining({
+      id: saved.body.id, farmerType: 'individual', farmerNumber: '0012', farmerTaxId: '0099',
+    }));
+  });
+
   it('fatura e shitjes: draft pa numër, totale me TVSH sipas normës', async () => {
     const r = await http.post(`/businesses/${b}/invoices`).send({
       kind: 'sales', partnerId: customer, issueDate: '2026-11-15', dueDate: '2026-11-30',

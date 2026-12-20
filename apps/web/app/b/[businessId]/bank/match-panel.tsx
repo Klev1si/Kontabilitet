@@ -1,11 +1,13 @@
 'use client';
 
+import { FarmerAllocation, paymentAllocation, type Allocation as Alloc } from '@/components/farmer-allocation';
+
 import { useMemo, useState } from 'react';
 import { eur, type Account, type BankAccount, type BankTransaction, type OpenInvoice } from '@/lib/api';
 
-type Alloc = { invoiceId: string; amount: string };
+
 type Line = { accountId: string; amount: string; memo: string };
-export type MatchBody = { allocations: Alloc[]; lines: { accountId: string; amount: string; memo?: string }[] };
+export type MatchBody = { allocations: ReturnType<typeof paymentAllocation>[]; lines: { accountId: string; amount: string; memo?: string }[] };
 
 /** Shuma në cent nga teksti (pranon presje dhjetore); NaN nëse nuk është shumë e vlefshme. */
 const cents = (v: string) => {
@@ -45,9 +47,11 @@ export function MatchPanel({ tx, bank, open, accounts, onSubmit, onCancel }: {
   const [lines, setLines] = useState<Line[]>([]);
   const [busy, setBusy] = useState(false);
 
-  const used = [...allocs, ...lines].reduce((s, x) => s + (cents(x.amount) || 0), 0);
+  const payments = allocs.map(a => paymentAllocation(a, cents(a.amount)));
+  const used = [...payments, ...lines].reduce((s, x) => s + (cents(x.amount) || 0), 0);
   const left = target - used;
-  const invalid = [...allocs, ...lines].some((x) => !(cents(x.amount) > 0)) || lines.some((l) => !l.accountId);
+  const invalid = allocs.some((a, i) => (byId.get(a.invoiceId)?.farmerCandidate && !a.treatment) ||
+    (a.treatment === 'tax' && !/^\d{1,12}\.\d{2}$/.test(payments[i].farmerGross ?? ''))) || [...allocs, ...lines].some((x) => !(cents(x.amount) > 0)) || lines.some((l) => !l.accountId);
   const over = allocs.find((a) => cents(a.amount) > Math.round(Number(byId.get(a.invoiceId)?.remaining ?? 0) * 100));
 
   const addInvoice = (id: string) => {
@@ -65,7 +69,7 @@ export function MatchPanel({ tx, bank, open, accounts, onSubmit, onCancel }: {
     setBusy(true);
     try {
       await onSubmit({
-        allocations: allocs.map((a) => ({ invoiceId: a.invoiceId, amount: fromCents(cents(a.amount)) })),
+        allocations: payments,
         lines: lines.map((l) => ({ accountId: l.accountId, amount: fromCents(cents(l.amount)), memo: l.memo.trim() || undefined })),
       });
     } finally {
@@ -93,7 +97,7 @@ export function MatchPanel({ tx, bank, open, accounts, onSubmit, onCancel }: {
             const inv = byId.get(a.invoiceId);
             const tooMuch = inv && cents(a.amount) > Math.round(Number(inv.remaining) * 100);
             return (
-              <div key={a.invoiceId} className="flex items-center gap-2 text-sm">
+              <div key={a.invoiceId} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="flex-1 truncate">
                   <span className="font-medium">{inv?.number}</span> · {inv?.partnerName}
                   <span className="text-xs text-slate-500"> · {inv?.issueDate} · mbeten {inv && eur(inv.remaining)}</span>
@@ -103,6 +107,8 @@ export function MatchPanel({ tx, bank, open, accounts, onSubmit, onCancel }: {
                     onChange={(e) => setAllocs((x) => x.map((y, i) => (i === k ? { ...y, amount: e.target.value } : y)))} />
                 </div>
                 <button className="text-slate-400 hover:text-red-700" aria-label="Hiqe" onClick={() => setAllocs((x) => x.filter((_, i) => i !== k))}>×</button>
+                {inv?.farmerCandidate && <FarmerAllocation row={a} cents={cents(a.amount)}
+                  onChange={treatment => setAllocs(rows => rows.map((r,i) => i === k ? { ...r, treatment } : r))} />}
               </div>
             );
           })}
