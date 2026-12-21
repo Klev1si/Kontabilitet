@@ -249,6 +249,7 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     const r = await coupon(testDevice, [{ name: 'Çokollatë', quantity: 1, unitPrice: '1.99', tax: '18' }], [{ kind: 'cash', amount: '1.99' }]);
     atk.mode = 'up';
     expect(r.body).toMatchObject({ status: 'rejected', lastError: "ATK: /pos/coupon: details and signature don't match" });
+    await http.post(`/businesses/${b}/fiscal/coupons/${r.body.id}/prints`).expect(400);
     const rejected = await http.get(`/businesses/${b}/audit-log?entityId=${r.body.id}&action=send_rejected`).expect(200);
     expect(rejected.body.rows[0].data).toMatchObject({ attempt: 1, httpStatus: 400, outcome: 'rejected' });
     expect((await http.post(`/businesses/${b}/fiscal/send-pending`)).body).toEqual({ sent: 0, failed: 0, pending: 0 });

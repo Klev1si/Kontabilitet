@@ -95,12 +95,14 @@ function Receipt() {
               const imgs = Array.from(document.querySelectorAll<HTMLImageElement>('.sef-paper img'));
               await Promise.all(imgs.map(img => img.decode()));
               const result = await api<{ kind: 'original' | 'copy' }>(`/businesses/${businessId}/fiscal/coupons/${couponId}/prints`, { method: 'POST' });
-              flushSync(() => setOriginal(result.kind === 'original'));
+              flushSync(() => {
+                setC({ ...c, printed: true });
+                setOriginal(result.kind === 'original');
+              });
               window.print();
             } catch (e) { setError((e as Error).message); }
             finally {
               setOriginal(false);
-              setC({ ...c, printed: true });
               setPrinting(false);
             }
           }}>{c.printed ? 'Printo kopjen' : 'Printo'}</button>
@@ -193,7 +195,10 @@ function Receipt() {
         </div>
 
         {Number(c.totalDiscount) > 0 && (
-          <div className="mt-1 flex justify-between border-t border-dashed border-black pt-1"><span>Zbritje gjithsej</span><span>−{eur(c.totalDiscount)}</span></div>
+          <div className="mt-1 border-t border-dashed border-black pt-1">
+            <div className="flex justify-between"><span>Nëntotali</span><span>{sign}{eur(Number(c.total) + Number(c.totalDiscount))}</span></div>
+            <div className="flex justify-between"><span>Zbritje gjithsej</span><span>{c.type === 'sale' ? '−' : '+'}{eur(c.totalDiscount)}</span></div>
+          </div>
         )}
         <div className="mt-1 flex justify-between border-t border-dashed border-black pt-1 text-[15px] font-bold">
           <span>TOTALI €</span><span>{sign}{eur(c.total)}</span>

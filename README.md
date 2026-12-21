@@ -660,6 +660,25 @@ i ATK-së; ndryshohen te `apps/api/src/common/backup-coupons.ts`. Protokolli i A
 lidhja ruhet vetëm në aplikacion; nuk është provuar nëse ATK-ja e pranon një kupon me kohë disa ditë më të vjetër
 (nëse jo, kuponi del "i refuzuar").
 
+### Kuponi fiskal dhe printimi (SEF 8.2)
+
+- Migrimi 0075 shton të dhënat e lëshuesit dhe arsyen e anulimit. Shitjet e kaluara
+  mbeten të pandryshuara. Për to përdoret profili aktual kur mungon kopja historike.
+- Numri ditor është rendi i kuponit brenda pajisjes për datën lokale të Kosovës, sipas
+  numrit të pandryshueshëm të kuponit. Përfshihen edhe kthimet dhe anulimet. Sinkronizimi
+  i mëvonshëm nuk rinumëron kuponët ekzistues. Kodi i operatorit është një identifikues
+  i brendshëm i qëndrueshëm për përdoruesin brenda biznesit. Verifiko me ATK nëse kërkohet
+  identifikues i caktuar prej tyre. ID SEF përdor numrin e njësisë, NUI-n dhe POS-in.
+- Anulimi kërkon `reason` (1–240 karaktere). Arsyeja ruhet dhe shtypet në kuponin e anulimit.
+  Referenca në protokollin e ATK mbetet numri i shitjes origjinale.
+- Zgjidh gjerësinë 58, 76, 80 ose 100 mm dhe vendos të njëjtën letër te printeri, në shkallë
+  100%, pa kokë dhe fund të faqes. Provo leximin e QR-së nga letra. Kërkesa e parë nga butoni
+  Printo rezervon origjinalin, edhe kur dialogu mbyllet pa shtypje. Kërkesat pasuese dhe
+  shtypja e drejtpërdrejtë nga shfletuesi shënohen si kopje. Shfletuesi nuk konfirmon daljen fizike.
+- Pamja bazohet në [shtojcën e SEF](https://www.atk-ks.org/wp-content/uploads/2016/04/Kerkesat-Specifike-Teknike-dhe-Funksionale-per-Pajisjet-Elektronike-FiskaleSistemet-FiskaleSoftueret-Elektronike-Fiskale.pdf#page=80).
+  Përdoret [stema e Kosovës nga Kuvendi, CC0](https://commons.wikimedia.org/wiki/File:Kosovo_symbol.svg)
+  në të zezë me tekstin RKS MF. Konfirmo variantin grafik me ATK para prodhimit.
+
 ### Arka pa lidhje
 
 Kur kompjuteri i arkës nuk arrin serverin (interneti ra, serveri u rindez), arka në **Fiskalizimi → Arka fiskale** nuk ndalet:

@@ -705,13 +705,16 @@ export class FiscalService {
 
   async recordPrint(ctx: BusinessContext, id: string) {
     const coupon = await this.get(ctx, id);
+    if (coupon.status === 'rejected') throw new BadRequestException('Kuponi i refuzuar nuk mund të printohet si kupon fiskal.');
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async tx => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('sef_print:' || ${id}))`);
       const [{ printed }] = (await tx.execute<{ printed: boolean }>(sql`
         select exists(select 1 from audit_log where business_id=${ctx.businessId} and entity_id=${id}
           and entity='fiscal_coupon' and action='print_requested') as printed`)).rows;
       const kind = printed ? 'copy' : 'original';
-      await this.ledger.audit(tx, ctx, 'print_requested', 'fiscal_coupon', id, { couponNo: coupon.couponNo, kind });
+      await this.ledger.audit(tx, ctx, 'print_requested', 'fiscal_coupon', id, {
+        couponNo: coupon.couponNo, kind, offline: coupon.issuedOffline,
+      });
       return { ok: true, kind };
     });
   }
@@ -738,7 +741,9 @@ export class FiscalService {
       const [paper] = (await tx.execute<{ daily: number; offline: boolean; printed: boolean }>(sql`
         select (select count(*)::int from fiscal_coupons where business_id=${ctx.businessId}
           and device_id=${coupon.deviceId} and date=${coupon.date} and coupon_no<=${coupon.couponNo}) as daily,
-          exists(select 1 from fiscal_offline_sales where fiscal_coupon_id=${id}) as offline,
+          (exists(select 1 from fiscal_offline_sales where fiscal_coupon_id=${id}) or
+           exists(select 1 from audit_log where business_id=${ctx.businessId} and entity_id=${id}
+             and entity='fiscal_coupon' and action='print_requested' and data->>'offline'='true')) as offline,
           exists(select 1 from audit_log where business_id=${ctx.businessId} and entity_id=${id}
             and entity='fiscal_coupon' and action='print_requested') as printed`)).rows;
       const operatorCode = createHash('sha256').update(ctx.businessId + ':' + coupon.createdBy).digest('hex').slice(0, 12).toUpperCase();
