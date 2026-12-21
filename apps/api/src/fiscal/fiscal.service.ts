@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { buildControlReport } from './control-report';
 import Decimal from 'decimal.js';
+import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { cashLimitOn, fmtEur } from '../common/cash-limit';
@@ -572,8 +573,8 @@ export class FiscalService {
   /** Dërgon kuponët në pritje me radhë; ndalet te gabimi i parë i lidhjes (ATK e pret radhën e numrave). */
   async sendPending(ctx: BusinessContext, limit = 50) {
     const running = this.sending.get(ctx.businessId);
-    if (running) await running.catch(() => undefined);
-    const p = this.sendPendingNow(ctx, limit);
+    // Publish the tail before awaiting it, including when multiple callers are already waiting.
+    const p = Promise.resolve(running).catch(() => undefined).then(() => this.sendPendingNow(ctx, limit));
     this.sending.set(ctx.businessId, p);
     try {
       return await p;
@@ -608,12 +609,21 @@ export class FiscalService {
   private async sendPendingNow(ctx: BusinessContext, limit: number) {
     const pending = await this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) =>
       tx.select({ id: fiscalCoupons.id, environment: fiscalCoupons.environment, details: fiscalCoupons.detailsB64, signature: fiscalCoupons.signature,
-        couponNo: fiscalCoupons.couponNo, publicKey: fiscalDevices.publicKeyPem })
+        couponNo: fiscalCoupons.couponNo, publicKey: fiscalDevices.publicKeyPem, total: fiscalCoupons.total,
+        deviceId: fiscalCoupons.deviceId, attempts: fiscalCoupons.attempts })
         .from(fiscalCoupons).innerJoin(fiscalDevices, eq(fiscalDevices.id, fiscalCoupons.deviceId))
         .where(eq(fiscalCoupons.status, 'pending')).orderBy(asc(fiscalCoupons.environment), asc(fiscalCoupons.couponNo)).limit(limit));
     let sent = 0;
     let failed = 0;
     for (const p of pending) {
+      const attempt = {
+        attemptId: randomUUID(), attempt: p.attempts + 1, environment: p.environment, deviceId: p.deviceId,
+        couponNo: p.couponNo, total: p.total, startedAt: new Date().toISOString(), scheduled: ctx.role === 'system',
+      };
+      // Commit the start first. An unmatched start signals an interrupted/unknown outcome.
+      await this.dbs.inBusiness(ctx.userId, ctx.businessId, tx =>
+        this.ledger.audit(tx, ctx, 'send_started', 'fiscal_coupon', p.id, attempt));
+      let httpStatus: number | undefined;
       let update: Partial<typeof fiscalCoupons.$inferInsert>;
       let stop = false;
       try {
@@ -629,13 +639,19 @@ export class FiscalService {
         sent++;
       } catch (e) {
         const err = e instanceof AtkError ? e : new AtkError((e as Error).message, false);
+        httpStatus = err.status;
         update = err.permanent ? { status: 'rejected', lastError: err.message } : { lastError: err.message };
         failed++;
         stop = !err.permanent;
-        this.log.warn(`Kuponi ${p.couponNo}: ${err.message}`);
+        this.log.warn(`Kuponi ${p.couponNo}: ${err.permanent ? 'refuzuar' : 'në pritje'} (${httpStatus ?? 'pa status HTTP'})`);
       }
-      await this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) =>
-        tx.update(fiscalCoupons).set({ ...update, attempts: sql`${fiscalCoupons.attempts} + 1` }).where(eq(fiscalCoupons.id, p.id)));
+      await this.dbs.inBusiness(ctx.userId, ctx.businessId, async tx => {
+        await tx.update(fiscalCoupons).set({ ...update, attempts: sql`${fiscalCoupons.attempts} + 1` }).where(eq(fiscalCoupons.id, p.id));
+        const outcome = update.status ?? 'pending';
+        await this.ledger.audit(tx, ctx, 'send_' + outcome, 'fiscal_coupon', p.id, {
+          ...attempt, outcome, finishedAt: new Date().toISOString(), httpStatus, transactionNo: update.transactionNo,
+        });
+      });
       if (stop) break;
     }
     const [{ n }] = await this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) =>

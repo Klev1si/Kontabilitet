@@ -664,7 +664,15 @@ lidhja ruhet vetëm në aplikacion; nuk është provuar nëse ATK-ja e pranon nj
 
 Kur kompjuteri i arkës nuk arrin serverin (interneti ra, serveri u rindez), arka në **Fiskalizimi → Arka fiskale** nuk ndalet:
 
-- Shitja ruhet në këtë shfletues (localStorage) me **kohën e saj** dhe blerësi merr **kupon të përkohshëm** (shkruan qartë
+- Shitjet në pritje ruhen në IndexedDB me AES-GCM, çelës 256-bit të paeksportueshëm dhe IV të ri
+  për çdo shkrim. Përdor HTTPS dhe shfletues me Web Crypto, IndexedDB dhe Web Locks. Kur hapet arka
+  me leje lëshimi, shitjet e vjetra në localStorage hiqen vetëm pasi kopja e enkriptuar lexohet dhe verifikohet.
+  Mbylli skedat e versionit të vjetër gjatë përditësimit. Në rast gabimi mos pastro të dhënat e faqes.
+  Çelësi ruhet në të njëjtin profil shfletuesi. Skriptet me qasje në të njëjtën origjinë mund ta përdorin.
+  Fshirja e profilit mund të humbasë shitjet e pasinkronizuara. Sinkronizimi kërkon arkën të hapur.
+- Për çdo dërgim të kuponit të biznesit ditari regjistron nisjen dhe rezultatin me të njëjtin attemptId.
+  Një nisje pa rezultat kërkon verifikim. Kontrollo numrin e kuponit në portal para ndërhyrjes manuale.
+- Shitja ruhet me **kohën e saj** dhe blerësi merr **kupon të përkohshëm** (shkruan qartë
   "nuk është kupon fiskal"). Faqja tregon "Pa lidhje me serverin" dhe listën e shitjeve që presin.
 - Kur lidhja kthehet, shitjet dërgohen vetë (edhe çdo 30 sekonda, ose me **Dërgo tani**) te `POST /fiscal/offline/sync`:
   secila bëhet kupon fiskal me kohën e shitjes, në libër, TVSH dhe magazinë në atë ditë, dhe shkon te ATK-ja si zakonisht.

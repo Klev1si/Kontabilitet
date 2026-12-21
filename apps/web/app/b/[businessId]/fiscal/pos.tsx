@@ -142,7 +142,11 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, onIssued, on
     });
   }, [filled]);
 
+  const uncertain = useRef<{ fingerprint: string; clientId: string; soldAt: string } | null>(null);
+  const submitting = useRef(false);
   async function issue() {
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError(undefined);
     const payments: { kind: PaymentKind; amount: string }[] = [];
@@ -157,8 +161,12 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, onIssued, on
         ...(l.discount.trim() ? { discountPercent: l.discount.trim().replace(',', '.') } : {}),
       })),
     };
-    const soldAt = new Date().toISOString();
+    const fingerprint = JSON.stringify([businessId, sale.deviceId, sale.payments, sale.items]);
+    const previous = uncertain.current?.fingerprint === fingerprint ? uncertain.current : null;
+    if (previous) sale.clientId = previous.clientId;
+    const soldAt = previous?.soldAt ?? new Date().toISOString();
     const reset = () => {
+      uncertain.current = null;
       setLines([emptyLine(defaultTax)]);
       setCash('');
       setCard('');
@@ -179,13 +187,20 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, onIssued, on
         const queuedSale: OfflineSale = {
           ...sale, soldAt, total: fromCents(total), deviceName: devices.find((d) => d.id === deviceId)?.name ?? '',
         };
-        enqueue(businessId, queuedSale);
+        try {
+          await enqueue(businessId, queuedSale);
+        } catch (err) {
+          uncertain.current = { fingerprint, clientId: sale.clientId, soldAt };
+          setError((err as Error).message + ' Shitja nuk është konfirmuar. Kontrollo kuponët përpara se ta përsëritësh.');
+          return;
+        }
         reset();
         onQueued(queuedSale);
       } else {
         setError((e as Error).message);
       }
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }

@@ -220,6 +220,20 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     const s = await http.post(`/businesses/${b}/fiscal/send-pending`);
     expect(s.body).toEqual({ sent: 2, failed: 0, pending: 0 });
     expect(atk.received.map((x) => x.CouponId)).toEqual(['1', '2', '3']);
+    const log = await http.get(`/businesses/${b}/audit-log?entityId=${k2.body.id}`).expect(200);
+    const events = log.body.rows.filter((row: { action: string }) => row.action.startsWith('send_'));
+    expect(events).toHaveLength(6);
+    for (const n of [1, 2, 3]) {
+      const pair = events.filter((row: { data: { attempt: number } }) => row.data.attempt === n);
+      expect(pair).toHaveLength(2);
+      expect(pair[0].data.attemptId).toBe(pair[1].data.attemptId);
+      expect(pair).toEqual(expect.arrayContaining([
+        expect.objectContaining({ action: 'send_started' }),
+        expect.objectContaining({ action: n === 3 ? 'send_sent' : 'send_pending' }),
+      ]));
+    }
+    expect(JSON.stringify(events)).not.toContain('service unavailable');
+    expect((await http.get(`/businesses/${b}/audit-log/verify`)).body.ok).toBe(true);
     expect((await http.get(`/businesses/${b}/fiscal/coupons/${k3.body.id}`)).body).toMatchObject({ status: 'sent', transactionNo: '1003' });
   });
 
@@ -228,6 +242,8 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     const r = await coupon(testDevice, [{ name: 'Çokollatë', quantity: 1, unitPrice: '1.99', tax: '18' }], [{ kind: 'cash', amount: '1.99' }]);
     atk.mode = 'up';
     expect(r.body).toMatchObject({ status: 'rejected', lastError: "ATK: /pos/coupon: details and signature don't match" });
+    const rejected = await http.get(`/businesses/${b}/audit-log?entityId=${r.body.id}&action=send_rejected`).expect(200);
+    expect(rejected.body.rows[0].data).toMatchObject({ attempt: 1, httpStatus: 400, outcome: 'rejected' });
     expect((await http.post(`/businesses/${b}/fiscal/send-pending`)).body).toEqual({ sent: 0, failed: 0, pending: 0 });
     expect((await http.post(`/businesses/${b}/fiscal/coupons/${r.body.id}/cancel`)).body.message).toContain('refuzuar');
   });

@@ -47,16 +47,22 @@ export function OfflineQueue({ businessId, canIssue, onSynced }: { businessId: s
   const [error, setError] = useState<string>();
 
   useEffect(() => {
-    const read = () => setList(queued(businessId));
+    if (!canIssue) return;
+    let active = true;
+    const read = () => {
+      queued(businessId).then(rows => { if (active) setList(rows); })
+        .catch(e => { if (active) setError(e.message); });
+    };
     read();
-    return onQueueChange(read);
-  }, [businessId]);
+    const stop = onQueueChange(read);
+    return () => { active = false; stop(); };
+  }, [businessId, canIssue]);
 
   const waiting = list.filter((s) => !s.error);
   const failed = list.filter((s) => s.error);
 
   const sync = useCallback(async () => {
-    if (!canIssue || queued(businessId).every((s) => s.error)) return;
+    if (!canIssue) return;
     setBusy(true);
     setError(undefined);
     try {
@@ -68,7 +74,7 @@ export function OfflineQueue({ businessId, canIssue, onSynced }: { businessId: s
         onSynced();
       }
     } catch (e) {
-      if (isConnectionError(e)) setUnreachable(true);
+      if (isConnectionError(e) || (e as Error).name === 'TimeoutError') setUnreachable(true);
       else setError((e as Error).message);
     } finally {
       setBusy(false);
@@ -83,6 +89,7 @@ export function OfflineQueue({ businessId, canIssue, onSynced }: { businessId: s
     return () => clearInterval(t);
   }, [online, waiting.length, sync]);
 
+  if (!canIssue) return null;
   const offline = !online || unreachable;
   if (!offline && list.length === 0 && !done && !error) return null;
   const nos = done?.map((r) => r.coupon!.couponNo).sort((a, b) => a - b) ?? [];
@@ -92,7 +99,7 @@ export function OfflineQueue({ businessId, canIssue, onSynced }: { businessId: s
     <div className="space-y-2 print:hidden">
       {offline && (
         <p className="rounded-md bg-red-50 p-3 text-sm text-red-800">
-          <strong>Pa lidhje me serverin.</strong> Arka vazhdon: shitjet ruhen në këtë kompjuter me kohën e tyre dhe kuponi fiskal
+          <strong>Pa lidhje me serverin.</strong> Prit konfirmimin e ruajtjes së enkriptuar në këtë pajisje. Kuponi fiskal
           lëshohet kur të kthehet lidhja. Blerësit i jepet kuponi i përkohshëm. Mos e pastro shfletuesin dhe mos e ndërro kompjuterin deri atëherë.
         </p>
       )}
@@ -125,9 +132,9 @@ export function OfflineQueue({ businessId, canIssue, onSynced }: { businessId: s
                     {s.error ? (
                       <>
                         <span className="text-red-700">{s.error}</span>
-                        {canIssue && <button className="ml-2 underline" onClick={() => retry(businessId, s.clientId)}>Provo sërish</button>}
+                        {canIssue && <button className="ml-2 underline" onClick={() => retry(businessId, s.clientId).catch(e => setError(e.message))}>Provo sërish</button>}
                         <button className="ml-2 underline" onClick={() => {
-                          if (confirm('Kjo shitje nuk do të fiskalizohet nga arka. Regjistroje ndryshe (p.sh. me bllokun rezervë ose faturë). Ta heq?')) remove(businessId, s.clientId);
+                          if (confirm('Kjo shitje nuk do të fiskalizohet nga arka. Regjistroje ndryshe (p.sh. me bllokun rezervë ose faturë). Ta heq?')) remove(businessId, s.clientId).catch(e => setError(e.message));
                         }}>Hiq</button>
                       </>
                     ) : <span className="text-amber-800">në pritje</span>}

@@ -1,8 +1,10 @@
+import { queue } from './offline-vault';
+export { onQueueChange, queue as queued } from './offline-vault';
 import { ApiError, api } from './api';
 import type { PaymentKind, TaxCode } from './fiscal';
 
 /**
- * Arka pa lidhje: kur serveri nuk arrihet, shitja ruhet në këtë shfletues (localStorage) me kohën e saj
+ * Arka pa lidhje: kur serveri nuk arrihet, shitja ruhet në këtë shfletues (IndexedDB, e enkriptuar) me kohën e saj
  * dhe dërgohet më vonë. Çdo shitje ka ID-në e vet, ndaj dërgimi i dytë nuk lëshon kupon të dytë.
  */
 export type OfflineSale = {
@@ -21,39 +23,18 @@ export type SyncResult = {
   coupon?: { id: string; couponNo: number; status: 'pending' | 'sent' | 'rejected'; total: string };
 };
 
-const key = (businessId: string) => `kontabilist.offline-sales.${businessId}`;
-const EVENT = 'kontabilist-offline-queue';
-
-export function queued(businessId: string): OfflineSale[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    return JSON.parse(localStorage.getItem(key(businessId)) ?? '[]');
-  } catch {
-    return [];
-  }
-}
-function save(businessId: string, list: OfflineSale[]) {
-  localStorage.setItem(key(businessId), JSON.stringify(list));
-  window.dispatchEvent(new Event(EVENT));
-}
 export function enqueue(businessId: string, sale: OfflineSale) {
-  save(businessId, [...queued(businessId), sale]);
+  return queue(businessId, rows => {
+    const previous = rows.find(s => s.clientId === sale.clientId);
+    if (previous && JSON.stringify(previous) !== JSON.stringify(sale)) throw new Error('Conflicting sale');
+    return previous ? rows : [...rows, sale];
+  });
 }
 export function remove(businessId: string, clientId: string) {
-  save(businessId, queued(businessId).filter((s) => s.clientId !== clientId));
+  return queue(businessId, rows => rows.filter(s => s.clientId !== clientId || !s.error));
 }
 export function retry(businessId: string, clientId: string) {
-  save(businessId, queued(businessId).map((s) => (s.clientId === clientId ? { ...s, error: undefined } : s)));
-}
-/** Njoftim kur radha ndryshon (edhe nga një skedë tjetër e shfletuesit). */
-export function onQueueChange(fn: () => void) {
-  const storage = (e: StorageEvent) => e.key?.startsWith('kontabilist.offline-sales.') && fn();
-  window.addEventListener(EVENT, fn);
-  window.addEventListener('storage', storage);
-  return () => {
-    window.removeEventListener(EVENT, fn);
-    window.removeEventListener('storage', storage);
-  };
+  return queue(businessId, rows => rows.map(s => s.clientId === clientId ? { ...s, error: undefined } : s));
 }
 
 /** UUID v4 edhe pa kontekst të sigurt (p.sh. arka në rrjetin lokal me http). */
@@ -74,31 +55,28 @@ export function isConnectionError(e: unknown) {
   return e instanceof TypeError || (e instanceof ApiError && e.status >= 500);
 }
 
-let running: Promise<SyncResult[]> | null = null;
-
-/** Dërgon shitjet në radhë (pa ato me gabim), deri në 100 njëherësh; një dërgim në të njëjtën kohë. */
-export function syncQueue(businessId: string): Promise<SyncResult[]> {
-  running ??= (async () => {
-    try {
-      const all: SyncResult[] = [];
-      for (;;) {
-        const batch = queued(businessId).filter((s) => !s.error && !all.some((r) => r.clientId === s.clientId)).slice(0, 100);
-        if (batch.length === 0) return all;
-        const res = await api<{ results: SyncResult[] }>(`/businesses/${businessId}/fiscal/offline/sync`, {
-          method: 'POST',
-          json: { sales: batch.map(({ clientId, deviceId, soldAt, items, payments }) => ({ clientId, deviceId, soldAt, items, payments })) },
-        });
-        const byId = new Map(res.results.map((r) => [r.clientId, r]));
-        save(businessId, queued(businessId).flatMap((s) => {
-          const r = byId.get(s.clientId);
-          if (!r) return [s];
-          return r.ok ? [] : [{ ...s, error: r.error ?? 'Serveri e refuzoi shitjen' }];
-        }));
-        all.push(...res.results);
-      }
-    } finally {
-      running = null;
+// Only remove acknowledged sales from the submitted snapshot.
+export async function syncQueue(businessId: string): Promise<SyncResult[]> {
+  return navigator.locks.request('pos:sync:' + businessId, async () => {
+    const all: SyncResult[] = [];
+    for (;;) {
+      const batch = (await queue(businessId)).filter(s => !s.error).slice(0, 100);
+      if (!batch.length) return all;
+      const res = await api<{ results: SyncResult[] }>(`/businesses/${businessId}/fiscal/offline/sync`, {
+        method: 'POST', signal: AbortSignal.timeout(60_000),
+        json: { sales: batch.map(({ clientId, deviceId, soldAt, items, payments }) => ({ clientId, deviceId, soldAt, items, payments })) },
+      });
+      const byId = new Map(res.results.map(r => [r.clientId, r]));
+      if (byId.size !== batch.length || res.results.length !== batch.length || batch.some(s => {
+        const r = byId.get(s.clientId);
+        return !r || (r.ok !== false && (r.ok !== true || !r.coupon?.id || !r.coupon.couponNo));
+      })) throw new Error('Përgjigjja e sinkronizimit është e paplotë. Shitjet mbeten në radhë.');
+      await queue(businessId, rows => rows.flatMap(s => {
+        const result = byId.get(s.clientId);
+        if (!result) return [s];
+        return result.ok ? [] : [{ ...s, error: result.error || 'Serveri e refuzoi shitjen' }];
+      }));
+      all.push(...res.results);
     }
-  })();
-  return running;
+  });
 }
