@@ -1068,6 +1068,27 @@ async function main() {
     }
     console.log(`Të dhënat demo deri më ${TODAY}…`);
     const t0 = Date.now();
+    if (process.env.CODESPACES === 'true' && process.env.POS_CAMERA_DEMO === '1') {
+      const name = 'Market Demo';
+      const business = await api.post('/businesses', {
+        firmId, name, categoryKey: 'retail', legalForm: 'shpk', vatRegistered: true,
+        nui: '810123456', vatNumber: '330123456', address: 'Prishtinë', municipality: 'Prishtinë',
+      });
+      const b = new Biz(api, business.id, name);
+      await b.load();
+      const cash = await api.post(b.p('/cash/registers'), { name: 'Arka demo' });
+      for (const [code, barcode, product, salePrice] of [
+        ['K001', '4006381333931', 'Kafe demo', '4.80'],
+        ['U001', '5901234123457', 'Ujë demo', '0.45'],
+      ]) {
+        await api.post(b.p('/inventory/items'), { code, barcode, name: product, unit: 'copë', vatRate: 18, salePrice });
+      }
+      await api.post(b.p('/fiscal/devices'), {
+        name: 'Arka demo', branchId: 1, posId: 1, location: 'Prishtinë',
+        cashRegisterId: cash.id, revenueAccountId: b.acc['4100'],
+      });
+      return;
+    }
     const m = await market(api, firmId);
     console.log(`  ✓ ${m.b.name}: ${m.b.stats.sales} fatura shitjeje, ${m.b.stats.purchases} blerjeje, ${m.b.stats.bankTx} lëvizje bankare, ${m.b.stats.cashDocs} mandate arke, ${m.coupons} kuponë fiskalë, ${m.reminders?.sent ?? m.reminders?.emails?.length ?? 0} kujtesa`);
     const s = await studio(api, firmId);

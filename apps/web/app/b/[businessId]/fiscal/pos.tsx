@@ -8,6 +8,11 @@ type PosItem = Pick<Item, 'id' | 'code' | 'barcode' | 'name' | 'unit' | 'vatRate
 import { TAX_LABEL, type Coupon, type FiscalDevice, type PaymentKind, type TaxCode } from '@/lib/fiscal';
 import { enqueue, isConnectionError, newClientId, type OfflineSale } from '@/lib/offline-pos';
 import { findItem } from '@/lib/barcode';
+import dynamic from 'next/dynamic';
+
+const CameraScanner = process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_POS_CAMERA === '1'
+  ? dynamic(() => import('./camera-scanner'), { ssr: false })
+  : null;
 
 /** Sinjal i shkurtër kur barkodi nuk njihet (arkëtari shpesh nuk shikon ekranin gjatë skanimit). */
 function beep() {
@@ -78,11 +83,11 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, onIssued, on
    * Barkodi nga lexuesi (ose i peshores), kodi ose emri; "3*barkodi" shet 3 copë.
    * I njëjti artikull rrit sasinë; artikujt e peshuar dalin gjithmonë në rresht të veçantë.
    */
-  function addItem(term: string) {
-    const r = findItem(items, term);
+  function addItem(term: string, source: 'input' | 'camera' = 'input') {
+    const r = findItem(items, term, source);
     if (!r) return;
     setSearch('');
-    focusScan();
+    if (source === 'input') focusScan();
     if ('error' in r) {
       beep();
       return setError(r.error);
@@ -105,6 +110,7 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, onIssued, on
       const rest = ls.filter((l) => l.name.trim() || l.unitPrice.trim());
       return [...rest, line];
     });
+    return it.name;
   }
 
   useEffect(() => { if (items.length) focusScan(); }, [items.length, focusScan]);
@@ -229,6 +235,9 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, onIssued, on
               value={search} onChange={(e) => { const v = e.target.value; if (items.some((i) => `${i.code} · ${i.name}` === v)) addItem(v); else setSearch(v); }}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addItem(search); } }} />
             <datalist id="pos-items">{items.map((i) => <option key={i.id} value={`${i.code} · ${i.name}`}>{fiscalUnitPrice(i.salePrice)} €</option>)}</datalist>
+            {CameraScanner && !busy && devices.find((d) => d.id === deviceId)?.environment === 'simulation' && (
+              <CameraScanner key={deviceId} onScan={(code) => addItem(code, 'camera')} />
+            )}
           </div>
         )}
         <table className="table">
