@@ -6,9 +6,9 @@ import type { AddressInfo } from 'node:net';
 import { webcrypto } from 'node:crypto';
 import { Client } from 'pg';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PosCouponMsg, verifyBase64 } from '../src/fiscal/atk-protocol';
-import { kosovoDate } from '../src/fiscal/fiscal.service';
+import { FiscalService, kosovoDate } from '../src/fiscal/fiscal.service';
 import { inspectCertificate } from '../src/fiscal/pos-certificate';
 
 let app: INestApplication;
@@ -279,6 +279,14 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     expect((await http.get(`/businesses/${b}/fiscal/coupons?status=pending`)).body).toHaveLength(2);
 
     atk.mode = 'up';
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(new Date().getTime() + 61 * 86400000);
+    try {
+      const run = await app.get(FiscalService).runScheduled();
+      expect(run.pending).toBeGreaterThanOrEqual(2);
+      expect(atk.received).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+    }
     const s = await http.post(`/businesses/${b}/fiscal/send-pending`);
     expect(s.body).toEqual({ sent: 2, failed: 0, pending: 0 });
     expect(atk.received.map((x) => x.CouponId)).toEqual(['1', '2', '3']);
@@ -403,6 +411,8 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     const sale = { deviceId: testDevice, items: [{ name: 'Kafe', quantity: 1, unitPrice: '1', tax: '18' }], payments: [{ kind: 'cash', amount: '1' }] };
     const k = await cashier.post(`/businesses/${b}/fiscal/coupons`).send(sale);
     await cashier.get(`/businesses/${b}/fiscal/internal`).query({ date: today, environment: 'test', registerId: arka }).expect(403);
+    await cashier.get(`/businesses/${b}/fiscal/devices/health`).expect(403);
+    await cashier.get(`/businesses/${b}/fiscal/devices/${testDevice}/attempts?date=${today}`).expect(403);
     expect(k.body).toMatchObject({ status: 'sent', operator: 'Blerim Arkëtari' });
     // Arka i duhen cilësimet dhe pajisjet; kuponin e vet e sheh për ta shtypur
     for (const path of ['settings', 'devices', 'items', `coupons/${k.body.id}`]) expect((await cashier.get(`/businesses/${b}/fiscal/${path}`)).status, path).toBe(200);
