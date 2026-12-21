@@ -167,6 +167,7 @@ function Fiscal() {
         provisional
           ? <ProvisionalReceipt sale={provisional} businessName={business?.name} nui={business?.nui ?? null} onClose={() => setProvisional(undefined)} />
           : <Pos key={settings.environment} businessId={businessId} devices={activeDevices} vatRegistered={business?.vatRegistered ?? true} canPrice={can('fiscal.price')}
+              cameraAllowed={settings.cameraScanner === true && settings.environment === 'simulation'}
               onIssued={(c) => router.push(`/b/${businessId}/fiscal/${c.id}?new=1`)} onQueued={setProvisional} />
       )}
 

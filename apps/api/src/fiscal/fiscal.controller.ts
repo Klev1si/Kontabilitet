@@ -30,9 +30,14 @@ export class FiscalController {
   }
 
   @Get('settings')
+  @Header('Cache-Control', 'private, no-store')
   @RequirePermission('fiscal.read', 'fiscal.issue')
-  settings(@Ctx() ctx: BusinessContext) {
-    return this.fiscal.getSettings(ctx);
+  async settings(@Ctx() ctx: BusinessContext) {
+    const settings = await this.fiscal.getSettings(ctx);
+    if (settings.environment === 'simulation' && ctx.permissions.includes('fiscal.issue') && await this.fiscal.isCameraTester(ctx.userId)) {
+      return { ...settings, cameraScanner: true };
+    }
+    return settings;
   }
 
   @Put('settings')

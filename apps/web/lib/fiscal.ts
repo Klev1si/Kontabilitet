@@ -17,7 +17,7 @@ export const PAYMENT_LABEL: Record<PaymentKind, string> = {
 export type KeyStore = 'local' | 'aws-kms';
 export const KEY_STORE_LABEL: Record<KeyStore, string> = { local: 'Çelës lokal i enkriptuar', 'aws-kms': 'AWS KMS' };
 
-export type FiscalSettings = { environment: FiscalEnv; fiscalizationNo: string | null; applicationId: string | null; keyStore?: KeyStore };
+export type FiscalSettings = { environment: FiscalEnv; fiscalizationNo: string | null; applicationId: string | null; keyStore?: KeyStore; cameraScanner?: boolean };
 
 export type FiscalDevice = {
   id: string; name: string; environment: FiscalEnv; branchId: number; posId: number; location: string; active: boolean;
