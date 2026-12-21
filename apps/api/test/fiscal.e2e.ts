@@ -9,6 +9,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PosCouponMsg, verifyBase64 } from '../src/fiscal/atk-protocol';
 import { kosovoDate } from '../src/fiscal/fiscal.service';
+import { inspectCertificate } from '../src/fiscal/pos-certificate';
 
 let app: INestApplication;
 
@@ -35,7 +36,13 @@ async function handle(path: string, body: Record<string, unknown>): Promise<[num
     atk.csrSubjects.push(csr.subject);
     const spki = Buffer.from(csr.publicKey.rawData).toString('base64').match(/.{1,64}/g)!.join('\n');
     atk.keys.set(`${body.branch_id}/${body.pos_id}`, `-----BEGIN PUBLIC KEY-----\n${spki}\n-----END PUBLIC KEY-----\n`);
-    return [200, { signed_certificate: '-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----' }];
+    if (body.pos_id === 99) return [200, { signed_certificate: 'invalid' }];
+    const ca = await webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const cert = await x509.X509CertificateGenerator.create({
+      issuer: 'CN=Test', subject: csr.subject, publicKey: csr.publicKey, signingKey: ca.privateKey as CryptoKey,
+      notBefore: new Date(Date.now() - 60000), notAfter: new Date(Date.now() + 60 * 86400000),
+    });
+    return [200, { signed_certificate: cert.toString('pem') }];
   }
   if (path === '/pos/coupon') {
     if (atk.mode === 'down') return [503, { error: 'service unavailable' }];
@@ -222,6 +229,29 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     expect(old.body.message).toContain('mjedisin "simulation"');
   });
 
+  it('kontrollon afatin dhe çelësin e certifikatës pa ekspozuar PEM', async () => {
+    const devices = (await http.get(`/businesses/${b}/fiscal/devices`).expect(200)).body;
+    expect(devices).toContainEqual(expect.objectContaining({ id: testDevice,
+      certificate: expect.objectContaining({ status: 'valid', blocked: false }) }));
+    expect(JSON.stringify(devices)).not.toMatch(/KeyPem|certificatePem|privateKeyEnc|BEGIN CERTIFICATE/);
+    const rejected = await http.post(`/businesses/${b}/fiscal/devices`).send({ name: 'Provë', branchId: 2, posId: 99,
+      location: 'Prizren', cashRegisterId: arka, revenueAccountId: acc['4100'] });
+    expect(rejected.status).toBe(400);
+    expect(rejected.body.message).toMatch(/nuk lexohet/);
+    expect((await http.get(`/businesses/${b}/fiscal/devices`)).body).toHaveLength(devices.length);
+    const pair = await webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const now = Date.now();
+    const cert = await x509.X509CertificateGenerator.create({ issuer: 'CN=Test', subject: 'CN=POS',
+      publicKey: pair.publicKey as CryptoKey, signingKey: pair.privateKey as CryptoKey,
+      notBefore: new Date(now - 60000), notAfter: new Date(now + 86400000) });
+    const d = { environment: 'production', certificatePem: cert.toString('pem'), publicKeyPem: cert.publicKey.toString('pem') };
+    expect(inspectCertificate(d, now)).toMatchObject({ status: 'expiring', blocked: false });
+    expect(inspectCertificate(d, now + 86400000)).toMatchObject({ status: 'expired', blocked: true });
+    expect(inspectCertificate(d, now - 120000)).toMatchObject({ status: 'future', blocked: true });
+    expect(inspectCertificate({ ...d, publicKeyPem: atk.keys.get('2/7')! })).toMatchObject({ status: 'mismatch', blocked: true });
+    expect(inspectCertificate({ ...d, certificatePem: null })).toMatchObject({ status: 'missing', blocked: true });
+  });
+
   it('kuponi shkon te ATK: Protobuf me të dhënat e biznesit, nënshkrim i vlefshëm, numri i transaksionit', async () => {
     const r = await coupon(testDevice, [{ name: 'Bukë', unit: 'copë', quantity: '3', unitPrice: '0.40', tax: '8' }], [{ kind: 'cash', amount: '1.20' }]);
     expect(r.body).toMatchObject({ couponNo: 1, status: 'sent', transactionNo: '1001', environment: 'test' });
@@ -265,6 +295,15 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
       ]));
     }
     expect(JSON.stringify(events)).not.toContain('service unavailable');
+    const api = `/businesses/${b}/fiscal/devices`;
+    const history = (await http.get(`${api}/${testDevice}/attempts?date=${today}`).expect(200)).body;
+    const rows = history.filter((a: { couponNo: string }) => a.couponNo === '2');
+    expect(rows.map((a: { outcome: string }) => a.outcome)).toEqual(['sent', 'pending', 'pending']);
+    expect(rows[1].http).toBe('503');
+    expect(JSON.stringify(history)).not.toMatch(/service unavailable|signature|detailsB64|BEGIN CERTIFICATE/);
+    expect((await http.get(`${api}/health`).expect(200)).body).toContainEqual(expect.objectContaining({
+      deviceId: testDevice, pending: 0, rejected: 0, lastSent: expect.any(String),
+    }));
     expect((await http.get(`/businesses/${b}/audit-log/verify`)).body.ok).toBe(true);
     expect((await http.get(`/businesses/${b}/fiscal/coupons/${k3.body.id}`)).body).toMatchObject({ status: 'sent', transactionNo: '1003' });
   });

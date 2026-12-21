@@ -46,7 +46,23 @@ export class FiscalController {
     return this.fiscal.saveSettings(ctx, body);
   }
 
+  @Get('devices/health')
+  @Header('Cache-Control', 'private, no-store')
+  @RequirePermission('fiscal.read')
+  health(@Ctx() ctx: BusinessContext) {
+    return this.fiscal.deviceHealth(ctx);
+  }
+
+  @Get('devices/:id/attempts')
+  @Header('Cache-Control', 'private, no-store')
+  @RequirePermission('audit.read')
+  attempts(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string,
+    @Query('date', new ZodPipe(z.iso.date())) date: string) {
+    return this.fiscal.attempts(ctx, id, date);
+  }
+
   @Get('devices')
+  @Header('Cache-Control', 'private, no-store')
   @RequirePermission('fiscal.read', 'fiscal.issue')
   devices(@Ctx() ctx: BusinessContext) {
     return this.fiscal.listDevices(ctx);
