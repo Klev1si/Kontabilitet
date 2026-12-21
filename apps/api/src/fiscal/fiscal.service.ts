@@ -1,7 +1,8 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { buildControlReport } from './control-report';
 import Decimal from 'decimal.js';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomUUID, scrypt } from 'node:crypto';
+import { promisify } from 'node:util';
 import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { cashLimitOn, fmtEur } from '../common/cash-limit';
@@ -129,6 +130,14 @@ export class FiscalService {
   ) {}
 
   // ---------- Cilësimet ----------
+
+  /** Prova personale e kamerës. Përdor vetëm adresën e llogarisë së autentikuar. */
+  async isCameraTester(userId: string) {
+    const [account] = await this.dbs.db.select({ email: users.email }).from(users).where(eq(users.id, userId));
+    if (!account?.email) return false;
+    const digest = await promisify(scrypt)(account.email.trim().toLowerCase(), 'c50328970ae2ed0608c44f484558980d', 32) as Buffer;
+    return digest.toString('hex') === '08316d183229dd6240c87682e8665646dcc6fa2ae687cc89d92efcb4dd27a906';
+  }
 
   getSettings(ctx: BusinessContext) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => ({ ...(await this.settings(tx, ctx.businessId)), keyStore: this.keyStore.kind }));

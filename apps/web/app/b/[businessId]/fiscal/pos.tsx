@@ -8,6 +8,9 @@ type PosItem = Pick<Item, 'id' | 'code' | 'barcode' | 'name' | 'unit' | 'vatRate
 import { TAX_LABEL, type Coupon, type FiscalDevice, type PaymentKind, type TaxCode } from '@/lib/fiscal';
 import { enqueue, isConnectionError, newClientId, type OfflineSale } from '@/lib/offline-pos';
 import { findItem } from '@/lib/barcode';
+import dynamic from 'next/dynamic';
+
+const CameraScanner = dynamic(() => import('./camera-scanner'), { ssr: false });
 
 /** Sinjal i shkurtër kur barkodi nuk njihet (arkëtari shpesh nuk shikon ekranin gjatë skanimit). */
 function beep() {
@@ -47,7 +50,8 @@ const lineCents = (l: Line) => amounts(l)?.total ?? null;
 let nextKey = 1;
 const emptyLine = (tax: TaxCode): Line => ({ key: nextKey++, name: '', quantity: '1', unitPrice: '', tax, discount: '' });
 
-export function Pos({ businessId, devices, vatRegistered, canPrice, onIssued, onQueued }: {
+export function Pos({ businessId, devices, vatRegistered, canPrice, cameraAllowed, onIssued, onQueued }: {
+  cameraAllowed: boolean;
   businessId: string; devices: FiscalDevice[]; vatRegistered: boolean; onIssued: (c: Coupon) => void;
   /** Mund të ndryshojë çmimin, të japë zbritje dhe të shesë artikuj jashtë listës (mbikëqyrësi, kontabilisti) */
   canPrice: boolean;
@@ -78,11 +82,11 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, onIssued, on
    * Barkodi nga lexuesi (ose i peshores), kodi ose emri; "3*barkodi" shet 3 copë.
    * I njëjti artikull rrit sasinë; artikujt e peshuar dalin gjithmonë në rresht të veçantë.
    */
-  function addItem(term: string) {
-    const r = findItem(items, term);
+  function addItem(term: string, source: 'input' | 'camera' = 'input') {
+    const r = findItem(items, term, source);
     if (!r) return;
     setSearch('');
-    focusScan();
+    if (source === 'input') focusScan();
     if ('error' in r) {
       beep();
       return setError(r.error);
@@ -105,6 +109,7 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, onIssued, on
       const rest = ls.filter((l) => l.name.trim() || l.unitPrice.trim());
       return [...rest, line];
     });
+    return it.name;
   }
 
   useEffect(() => { if (items.length) focusScan(); }, [items.length, focusScan]);
@@ -229,6 +234,12 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, onIssued, on
               value={search} onChange={(e) => { const v = e.target.value; if (items.some((i) => `${i.code} · ${i.name}` === v)) addItem(v); else setSearch(v); }}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addItem(search); } }} />
             <datalist id="pos-items">{items.map((i) => <option key={i.id} value={`${i.code} · ${i.name}`}>{fiscalUnitPrice(i.salePrice)} €</option>)}</datalist>
+          </div>
+        )}
+        {cameraAllowed && !busy && devices.some((d) => d.id === deviceId && d.active && d.environment === 'simulation') && (
+          <div className="px-4">
+            <CameraScanner key={deviceId} onScan={(code) => addItem(code, 'camera')} />
+            {!items.length && <p className="text-sm text-amber-800">Lista e artikujve nuk është ngarkuar ose është bosh. Kontrollo artikujt aktivë te Inventari.</p>}
           </div>
         )}
         <table className="table">

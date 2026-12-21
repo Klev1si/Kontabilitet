@@ -32,11 +32,11 @@ export type ScanResult<T> =
  * "3*3800123456789" shet 3 copë. Barkodet (vetëm shifra) kërkohen saktësisht, pa kërkim sipas emrit,
  * që skanimi i një barkodi të panjohur të mos shtojë gabimisht një artikull tjetër.
  */
-export function findItem<T extends ScanItem>(items: T[], raw: string): ScanResult<T> | null {
+export function findItem<T extends ScanItem>(items: T[], raw: string, source: 'input' | 'camera' = 'input'): ScanResult<T> | null {
   let term = raw.trim();
   if (!term) return null;
   let times: number | null = null;
-  const m = /^(\d{1,4}(?:[.,]\d{1,3})?)\s*[*xX×]\s*(.+)$/.exec(term);
+  const m = source === 'input' && /^(\d{1,4}(?:[.,]\d{1,3})?)\s*[*xX×]\s*(.+)$/.exec(term);
   if (m) {
     times = Number(m[1].replace(',', '.'));
     term = m[2].trim();
@@ -44,7 +44,13 @@ export function findItem<T extends ScanItem>(items: T[], raw: string): ScanResul
   }
   const qty = (q: number) => String(Number((q * (times ?? 1)).toFixed(3)));
   const t = term.toLowerCase();
-  const exact = items.find((i) => i.barcode === term) ?? items.find((i) => i.code.toLowerCase() === t);
+  // UPC-A mund të lexohet si EAN-13 me zero në fillim.
+  const alternate = source === 'camera' && gtinValid(term)
+    ? term.length === 12 ? '0' + term : /^0\d{12}$/.test(term) ? term.slice(1) : null
+    : null;
+  const exact = items.find((i) => i.barcode === term)
+    ?? (alternate && items.find((i) => i.barcode === alternate))
+    ?? items.find((i) => i.code.toLowerCase() === t);
   if (exact) return { item: exact, quantity: qty(1), weighed: false };
 
   if (/^\d+$/.test(term)) {
@@ -56,6 +62,7 @@ export function findItem<T extends ScanItem>(items: T[], raw: string): ScanResul
     }
     return { error: `Barkodi ${term} nuk është në listën e artikujve` };
   }
+  if (source === 'camera') return { error: `Barkodi ${term} nuk është në listën e artikujve` };
   const it = items.find((i) => `${i.code} · ${i.name}`.toLowerCase() === t)
     ?? items.find((i) => i.name.toLowerCase() === t)
     ?? items.find((i) => i.name.toLowerCase().includes(t));
