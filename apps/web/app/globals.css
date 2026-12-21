@@ -1,5 +1,11 @@
 @import 'tailwindcss';
 
+[data-theme="dark"] .brand-logo {
+  background: white;
+  border-radius: 0.5rem;
+  padding: 0.375rem 0.5rem;
+}
+
 :root {
   color-scheme: light;
   --surface: #fff;

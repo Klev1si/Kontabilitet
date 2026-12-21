@@ -1,4 +1,4 @@
-# KM Kontabiliteti
+# Klemora
 
 Ky version përdor një bazë të vetme për faturat, arkën, bankën, inventarin, pagat dhe fiskalizimin.
 Për instalim të ri përdor një bazë bosh. Skema e vjetër me 13 migrime nuk është e përputhshme.
@@ -211,7 +211,7 @@ Dy role për dyqanin, që nuk shohin librat, faturat, kostot apo panelin financi
 
 ### Gjendja fillestare
 
-Kur një biznes fillon në Kontabilist (në fillim të vitit ose gjatë vitit, nga një program tjetër), faqja
+Kur një biznes fillon në Klemora (në fillim të vitit ose gjatë vitit, nga një program tjetër), faqja
 **Gjendja fillestare** merr saldot e llogarive në atë datë dhe faturat që ishin ende të papaguara.
 
 - Saldot shkruhen për çdo llogari (debi ose kredi); shumat pranohen edhe si `1.000,00`. Diferenca mund të çohet
@@ -520,7 +520,7 @@ Te **Faturë blerjeje** butoni "Lexo faturën (PDF/foto)" plotëson furnitorin, 
 
 Klemora instalohet si aplikacion (Chrome/Edge/Android: "Instalo aplikacionin" lart ose te menyja; iPhone: Safari → Ndaj → Shto në ekranin bazë) dhe hapet pa shiritin e shfletuesit.
 
-- **Dërgo dokument** (`/share`): "Fotografo" hap kamerën direkt; ose zgjidhen PDF/foto. Pas instalimit, Kontabilist del te **Ndaj** i galerisë, email-it dhe aplikacioneve të skanimit: skedarët mbahen në telefon derisa përdoruesi zgjedh biznesin (edhe nëse duhet të kyçet më parë) dhe shkojnë te Dokumentet.
+- **Dërgo dokument** (`/share`): "Fotografo" hap kamerën direkt; ose zgjidhen PDF/foto. Pas instalimit, Klemora del te **Ndaj** i galerisë, email-it dhe aplikacioneve të skanimit: skedarët mbahen në telefon derisa përdoruesi zgjedh biznesin (edhe nëse duhet të kyçet më parë) dhe shkojnë te Dokumentet.
 - Pa lidhje shfaqet faqja "Pa lidhje"; arka punon si më parë pa lidhje. Në dalje fshihen kopjet në telefon.
 
 ## Faza 4: analitika, kategoritë e specializuara, e-fatura dhe bankat

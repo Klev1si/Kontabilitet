@@ -50,7 +50,7 @@ export type DigestBusiness = {
 
 export function digestEmail(p: { fullName: string; date: string; businesses: DigestBusiness[]; settingsUrl: string }) {
   const soonest = Math.min(...p.businesses.flatMap((b) => b.deadlines.map((d) => d.daysLeft)));
-  const subject = soonest < 0 ? 'Kontabilist: afate të kaluara' : soonest === 0 ? 'Kontabilist: afate sot' : `Kontabilist: afatet e ${soonest === 1 ? 'nesërme' : `${soonest} ditëve të ardhshme`}`;
+  const subject = soonest < 0 ? 'Klemora: afate të kaluara' : soonest === 0 ? 'Klemora: afate sot' : `Klemora: afatet e ${soonest === 1 ? 'nesërme' : `${soonest} ditëve të ardhshme`}`;
   const when = (n: number) => n < 0 ? `kaloi ${-n} ditë më parë` : n === 0 ? 'sot' : n === 1 ? 'nesër' : `pas ${n} ditësh`;
   const text = [
     `Përshëndetje ${p.fullName},`, '', `Afatet dhe detyrat më ${dmy(p.date)}:`, '',
@@ -77,7 +77,7 @@ ${b.overdueReceivables ? `<li>Borxhe të klientëve me afat të kaluar: ${eur(b.
 export function invitationEmail(p: { businessName: string; firmName: string; roleName: string; invitedBy: string; link: string; expiresAt: Date; existingUser: boolean }) {
   const until = dmy(p.expiresAt.toISOString().slice(0, 10));
   const action = p.existingUser ? 'Kyçuni me llogarinë tuaj dhe pranoni ftesën' : 'Krijoni fjalëkalimin dhe pranoni ftesën';
-  const subject = `Ftesë për ${p.businessName} në Kontabilist`;
+  const subject = `Ftesë për ${p.businessName} në Klemora`;
   const text = [
     'Përshëndetje,', '',
     `${p.invitedBy} (${p.firmName}) ju fton të keni qasje në ${p.businessName} si "${p.roleName}".`, '',

@@ -141,7 +141,7 @@ export default function InvoicePage() {
         {inv.opening ? (
           <section className="rounded-md border border-slate-200 bg-slate-50 p-4 text-sm">
             <p>
-              Faturë e papaguar nga para fillimit në Kontabilist, e hyrë me{' '}
+              Faturë e papaguar nga para fillimit në Klemora, e hyrë me{' '}
               <Link className="text-blue-700 hover:underline print:no-underline" href={`/b/${businessId}/opening`}>gjendjen fillestare</Link>.
               Rreshtat dhe TVSH janë në programin e vjetër; këtu mbahet vetëm shuma e papaguar.
             </p>

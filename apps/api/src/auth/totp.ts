@@ -75,7 +75,7 @@ export function verifyTotp(secret: string, code: string, lastStep: number | null
   return null;
 }
 
-export function otpauthUri(secret: string, account: string, issuer = 'Kontabilist') {
+export function otpauthUri(secret: string, account: string, issuer = 'Klemora') {
   const label = encodeURIComponent(`${issuer}:${account}`);
   return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=${DIGITS}&period=${TOTP_PERIOD}`;
 }

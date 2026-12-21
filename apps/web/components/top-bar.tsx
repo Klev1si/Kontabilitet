@@ -1,5 +1,6 @@
 'use client';
 
+import { BrandLogo } from '@/components/brand-logo';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api, type Me } from '@/lib/api';
@@ -24,7 +25,7 @@ export function TopBar({ me, title, children }: { me?: Me; title?: React.ReactNo
   return (
     <header className="border-b border-slate-200 bg-white print:hidden">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 px-4 py-1 sm:flex-nowrap sm:px-6 sm:py-3">
-        <Link href="/" className="inline-flex items-center font-semibold text-blue-800 max-sm:min-h-11">KM Kontabiliteti</Link>
+        <Link href="/" className="inline-flex shrink-0 items-center max-sm:min-h-11"><BrandLogo compact /></Link>
         {title && (
           <>
             <span className="hidden text-slate-300 sm:inline" aria-hidden>/</span>

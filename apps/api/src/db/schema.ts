@@ -575,7 +575,7 @@ export const creditNoteLines = pgTable('credit_note_lines', {
 export const openingStatus = pgEnum('opening_status', ['draft', 'posted']);
 
 /**
- * Gjendja fillestare e biznesit kur fillon të punojë në Kontabilist: saldot e llogarive dhe faturat e papaguara.
+ * Gjendja fillestare e biznesit kur fillon të punojë në Klemora: saldot e llogarive dhe faturat e papaguara.
  * Si draft ruhet këtu (jsonb); postimi krijon regjistrimin kontabël dhe faturat hapëse.
  */
 export const openingBalances = pgTable('opening_balances', {

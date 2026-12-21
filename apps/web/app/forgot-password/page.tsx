@@ -1,5 +1,6 @@
 'use client';
 
+import { BrandLogo } from '@/components/brand-logo';
 import Link from 'next/link';
 import { useState } from 'react';
 import { api } from '@/lib/api';
@@ -25,6 +26,7 @@ export default function ForgotPassword() {
   }
 
   return <main className="mx-auto mt-12 max-w-sm space-y-5 px-4">
+    <BrandLogo />
     <h1 className="text-2xl font-semibold">Rikupero fjalëkalimin</h1>
     {sent ? <p role="status" className="card">Nëse emaili është i regjistruar, do të marrësh një lidhje që vlen 15 minuta. Kontrollo edhe dosjen e mesazheve të padëshiruara.</p> :
       <form className="card space-y-4" onSubmit={submit}>

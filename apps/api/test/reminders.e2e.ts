@@ -212,7 +212,7 @@ describe('Kujtesat me email: hapat, grupimi sipas klientit, dorë, dështimi, nj
       await db.query('begin');
       await db.query(`select set_config('app.user_id', $1, true)`, [userId]);
       const [row] = (await db.query(`select subject, text from email_outbox where kind = 'deadline_digest'`)).rows;
-      expect(row.subject).toBe('Kontabilist: afatet e 2 ditëve të ardhshme');
+      expect(row.subject).toBe('Klemora: afatet e 2 ditëve të ardhshme');
       expect(row.text).toContain('Dyqani Arbëria');
       expect(row.text).toContain('Pagat dhe kontributet');
       await db.query('rollback');

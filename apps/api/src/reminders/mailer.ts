@@ -25,9 +25,9 @@ export class Mailer {
 
   /** Adresa e dërguesit nga MAIL_FROM; emri që shfaqet mund të jetë i biznesit. */
   private from(name?: string) {
-    const raw = process.env.MAIL_FROM ?? 'Kontabilist <no-reply@localhost>';
+    const raw = process.env.MAIL_FROM ?? 'Klemora <no-reply@localhost>';
     const address = raw.match(/<([^>]+)>/)?.[1] ?? raw.trim();
-    const display = (name ?? raw.replace(/<[^>]+>/, '').trim()) || 'Kontabilist';
+    const display = (name ?? raw.replace(/<[^>]+>/, '').trim()) || 'Klemora';
     return { name: display.replace(/["\r\n]/g, ''), address };
   }
 

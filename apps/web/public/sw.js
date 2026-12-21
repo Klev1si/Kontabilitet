@@ -5,7 +5,7 @@
  * artikujt), që faqja e Fiskalizimit të hapet edhe kur serveri nuk arrihet. Shitjet ruhen nga vetë faqja (localStorage).
  * Kujtesa e të dhënave fshihet kur përdoruesi del (top-bar.tsx).
  */
-const STATIC = 'kontabilist-static-v2';
+const STATIC = 'kontabilist-static-v3';
 const SHARE = 'kontabilist-share';
 const OFFLINE = '/offline';
 const DATA = 'kontabilist-data';
@@ -28,7 +28,7 @@ self.addEventListener('install', (e) => {
 });
 
 /**
- * "Ndaj" → Kontabilist: skedarët ruhen në kujtesën e shfletuesit (jo në server) dhe faqja /share i ngarkon
+ * "Ndaj" → Klemora: skedarët ruhen në kujtesën e shfletuesit (jo në server) dhe faqja /share i ngarkon
  * te biznesi që zgjedh përdoruesi. Kështu funksionon edhe kur përdoruesi duhet të kyçet më parë.
  */
 async function receiveShare(request) {

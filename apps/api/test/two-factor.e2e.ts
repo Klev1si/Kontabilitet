@@ -90,7 +90,7 @@ describe('Verifikimi me dy hapa (TOTP)', () => {
     expect((await owner.post('/auth/2fa/setup').send({ password: 'gabim' })).status).toBe(401);
     const s = await owner.post('/auth/2fa/setup').send({ password: PASSWORD });
     expect(s.status).toBe(200);
-    expect(s.body.uri).toBe(`otpauth://totp/Kontabilist%3A2fa-owner%40test.ks?secret=${s.body.secret}&issuer=Kontabilist&algorithm=SHA1&digits=6&period=30`);
+    expect(s.body.uri).toBe(`otpauth://totp/Klemora%3A2fa-owner%40test.ks?secret=${s.body.secret}&issuer=Klemora&algorithm=SHA1&digits=6&period=30`);
     secret = s.body.secret;
     expect((await owner.get('/auth/2fa')).body).toMatchObject({ enabled: false, pending: true });
     expect((await owner.post('/auth/2fa/enable').send({ code: '000000' })).status).toBe(401);

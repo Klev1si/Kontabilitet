@@ -1,4 +1,4 @@
-# Kontabilist në një server testimi
+# Klemora në një server testimi
 
 Një server Linux me Docker: Postgres, migrimet, API, web dhe Caddy (HTTPS automatik nga Let's Encrypt).
 Vetëm portet 80 dhe 443 janë të hapura; baza dhe API-ja shihen vetëm brenda Docker.

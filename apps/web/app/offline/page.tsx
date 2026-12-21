@@ -1,6 +1,6 @@
 import Link from 'next/link';
 
-export const metadata = { title: 'Pa lidhje · Kontabilist' };
+export const metadata = { title: 'Pa lidhje · Klemora' };
 
 /** Shfaqet nga puna e faqes kur rrjeti mungon dhe faqja e kërkuar nuk është ruajtur. */
 export default function OfflinePage() {
@@ -10,7 +10,7 @@ export default function OfflinePage() {
       <img src="/icons/icon-192.png" alt="" width={72} height={72} className="mx-auto rounded-2xl" />
       <h1 className="text-xl font-semibold">Pa lidhje me internetin</h1>
       <p className="text-sm text-slate-600">
-        Kontabilist ka nevojë për lidhje që të shfaqë të dhënat e fundit. Arka (Fiskalizimi) punon edhe pa lidhje nëse është hapur më parë në këtë pajisje:
+        Klemora ka nevojë për lidhje që të shfaqë të dhënat e fundit. Arka (Fiskalizimi) punon edhe pa lidhje nëse është hapur më parë në këtë pajisje:
         shitjet ruhen dhe dërgohen vetë kur kthehet interneti.
       </p>
       <div className="flex justify-center gap-3">

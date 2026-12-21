@@ -35,7 +35,7 @@ describe('TOTP (RFC 6238)', () => {
   });
 
   it('URI për aplikacionin dhe sekreti i enkriptuar', () => {
-    expect(otpauthUri('ABC', 'a@b.ks')).toBe('otpauth://totp/Kontabilist%3Aa%40b.ks?secret=ABC&issuer=Kontabilist&algorithm=SHA1&digits=6&period=30');
+    expect(otpauthUri('ABC', 'a@b.ks')).toBe('otpauth://totp/Klemora%3Aa%40b.ks?secret=ABC&issuer=Klemora&algorithm=SHA1&digits=6&period=30');
     const sealed = sealSecret(RFC);
     expect(sealed).toMatch(/^t1:/);
     expect(sealed).not.toContain(RFC);

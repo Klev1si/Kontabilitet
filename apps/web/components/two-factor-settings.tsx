@@ -12,7 +12,7 @@ const codeInput = { inputMode: 'numeric' as const, autoComplete: 'one-time-code'
 
 /** Kodet rezervë shfaqen vetëm një herë: kopjo ose shkarko. */
 function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
-  const text = `Kontabilist: kodet rezervë të verifikimit me dy hapa\nSecili kod përdoret vetëm një herë.\n\n${codes.join('\n')}\n`;
+  const text = `Klemora: kodet rezervë të verifikimit me dy hapa\nSecili kod përdoret vetëm një herë.\n\n${codes.join('\n')}\n`;
   const [copied, setCopied] = useState(false);
   return (
     <div className="space-y-3 rounded-md border border-amber-300 bg-amber-50 p-4">
@@ -25,7 +25,7 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
       </ul>
       <div className="flex flex-wrap gap-2">
         <button className="btn-secondary" onClick={() => navigator.clipboard.writeText(text).then(() => setCopied(true))}>{copied ? 'U kopjuan' : 'Kopjo'}</button>
-        <a className="btn-secondary" download="kontabilist-kodet-rezerve.txt" href={`data:text/plain;charset=utf-8,${encodeURIComponent(text)}`}>Shkarko .txt</a>
+        <a className="btn-secondary" download="klemora-kodet-rezerve.txt" href={`data:text/plain;charset=utf-8,${encodeURIComponent(text)}`}>Shkarko .txt</a>
         <button className="btn" onClick={onDone}>I ruajta</button>
       </div>
     </div>
@@ -172,7 +172,7 @@ export function TwoFactorSettings({ me, onChanged }: { me: Me; onChanged: () => 
             }}>
               <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-700">
                 <li>Në aplikacionin e autentifikimit zgjidh “Shto llogari” dhe skano kodin QR.</li>
-                <li>Shkruaj këtu kodin 6-shifror që shfaqet për Kontabilist.</li>
+                <li>Shkruaj këtu kodin 6-shifror që shfaqet për Klemora.</li>
               </ol>
               <div className="flex flex-wrap items-center gap-5">
                 {/* eslint-disable-next-line @next/next/no-img-element */}

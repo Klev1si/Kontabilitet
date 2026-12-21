@@ -90,7 +90,7 @@ export type EdiRow = {
   /** NUI/NF/NP ose kodi i veçantë i ATK-së (1 kuponët, 2 shërbime jashtë, 3 eksport, 8 import, 11 shpenzime jashtë, 0 libër i zbrazët) */
   nui: string;
   vatNumber: string;
-  /** Lloji i dokumentit në Kontabilist (për shfaqje) */
+  /** Lloji i dokumentit në Klemora (për shfaqje) */
   source: EdiLine['source'];
   docId: string;
   event: EdiLine['event'];

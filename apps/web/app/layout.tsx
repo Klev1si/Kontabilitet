@@ -5,10 +5,10 @@ import { UpdateProvider } from '@/components/app-updates';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'KM Kontabiliteti',
+  title: 'Klemora',
   description: 'Kontabiliteti për zyrat dhe bizneset në Kosovë',
-  applicationName: 'KM Kontabiliteti',
-  appleWebApp: { capable: true, title: 'KM Kontabiliteti', statusBarStyle: 'default' },
+  applicationName: 'Klemora',
+  appleWebApp: { capable: true, title: 'Klemora', statusBarStyle: 'default' },
   formatDetection: { telephone: false },
 };
 

@@ -43,7 +43,7 @@ function kosovoDateTime(v: string | Date) {
 export function renderCreditNotePdf(p: CreditNotePdfInput): Promise<Buffer> {
   const { business: b, note: n } = p;
   const title = `${n.title} ${n.documentNumber}`;
-  const pdf = new PDFDocument({ size: 'A4', layout: 'landscape', margins: { top: M, bottom: M, left: M, right: M }, bufferPages: true, info: { Title: title, Author: b.name, Creator: 'Kontabilist' } });
+  const pdf = new PDFDocument({ size: 'A4', layout: 'landscape', margins: { top: M, bottom: M, left: M, right: M }, bufferPages: true, info: { Title: title, Author: b.name, Creator: 'Klemora' } });
   const chunks: Buffer[] = [];
   pdf.on('data', (c: Buffer) => chunks.push(c));
   const done = new Promise<Buffer>((resolve) => pdf.on('end', () => resolve(Buffer.concat(chunks))));
