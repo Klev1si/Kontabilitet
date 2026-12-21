@@ -679,6 +679,24 @@ lidhja ruhet vetëm në aplikacion; nuk është provuar nëse ATK-ja e pranon nj
   Përdoret [stema e Kosovës nga Kuvendi, CC0](https://commons.wikimedia.org/wiki/File:Kosovo_symbol.svg)
   në të zezë me tekstin RKS MF. Konfirmo variantin grafik me ATK para prodhimit.
 
+### Raportet e brendshme X dhe Z (8.2.1)
+
+Te **Fiskalizimi → Raportet X / Z**, zgjidh arkën, mjedisin dhe datën e Kosovës.
+X përmbledh kuponët e të gjitha pajisjeve të lidhura me atë arkë. Rifreskoje për gjendjen
+aktuale. Z ruan gjendjen e lexuar vetëm një herë për atë kombinim. Numri rendor i Z është
+i veçantë për çdo biznes dhe mjedis. Për lexim nevojiten lejet e leximit të arkës dhe
+fiskalizimit. Për mbylljen nevojitet edhe leja e mbikëqyrësit për kthime.
+
+Para mbylljes sinkronizo të gjitha pajisjet dhe kontrollo kuponët e refuzuar ose në pritje.
+Shfletuesi kontrollon vetëm radhën e vet. Totali përfshin edhe kuponët e parealizuar në ATK
+që janë postuar në libra. Hyrjet dhe daljet e tjera të arkës përfshihen një herë, pavarësisht
+nga mjedisi i POS-it. Për krahasimin me paratë fizike përdor numërimin te turnet.
+
+Z është raport i brendshëm pa vlerë fiskale. Ai nuk dërgon të dhëna në ATK, nuk mbyll turnin,
+nuk ndalon shitjet dhe nuk fshin regjistrat. Zgjidh përsëri të njëjtën datë për të parë,
+printuar ose shkarkuar mbylljen në PDF. Në rast ndryshimesh pas mbylljes, kontrollo X dhe
+krahasoje me Z. Sinkronizimi i vonuar nuk e ndryshon dokumentin e ruajtur.
+
 ### Arka pa lidhje
 
 Kur kompjuteri i arkës nuk arrin serverin (interneti ra, serveri u rindez), arka në **Fiskalizimi → Arka fiskale** nuk ndalet:

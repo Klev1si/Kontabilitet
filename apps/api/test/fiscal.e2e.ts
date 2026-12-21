@@ -335,6 +335,12 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     await pg.connect();
     try {
       const setCtx = () => pg.query(`select set_config('app.business_id', $1, true)`, [b]);
+      for (const stmt of ['update fiscal_internal_z set number=99','delete from fiscal_internal_z']) {
+        await pg.query('begin');
+        await setCtx();
+        await expect(pg.query(stmt)).rejects.toThrow(/permission denied|nuk ndryshohet/);
+        await pg.query('rollback');
+      }
       for (const q of [
         `update fiscal_coupons set total = 1 where id = '${c.b}'`,
         `delete from fiscal_coupons where id = '${c.b}'`,
