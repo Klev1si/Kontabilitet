@@ -1,7 +1,7 @@
 name: Railway build
 on:
   pull_request:
-    branches: [main]
+    branches: [main, codex/sef-phase82]
 
 permissions:
   contents: read
@@ -32,6 +32,7 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/update-test/node_modules" node deploy/check-app-updates.cjs
           NODE_PATH="$RUNNER_TEMP/update-test/node_modules" node deploy/check-offline-pos.cjs
           NODE_PATH="$RUNNER_TEMP/update-test/node_modules" node deploy/check-sef-paper.cjs
+          NODE_PATH="$RUNNER_TEMP/update-test/node_modules" node deploy/check-internal-xz.cjs
       - name: Check migrations and API on a disposable database
         if: matrix.service == 'api'
         run: |

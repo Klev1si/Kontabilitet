@@ -152,6 +152,24 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     expect((await coupon(simDevice, [{ name: 'Falas', quantity: 1, unitPrice: '0', tax: '18' }], [{ kind: 'cash', amount: '0.01' }])).body.message).toContain('vlerë zero');
   });
 
+  it('X ndan kartelën nga paratë fizike dhe Z mbyllet vetëm një herë edhe me kërkesa paralele', async () => {
+    const path = `/businesses/${b}/fiscal/internal`;
+    const filter = { date: today, environment: 'simulation', registerId: arka };
+    const { x, z } = (await http.get(path).query(filter).expect(200)).body;
+    expect(z).toBeNull();
+    expect(x).toMatchObject({ total: '7.50', count: 1, pending: 0, rejected: 0 });
+    expect(x.parts[1].lines).toContainEqual(['Kartelë', '2,50 €']);
+    expect(x.parts[2].lines).toContainEqual(['Gjendja e pritshme', '5,00 €']);
+    const payload = { ...filter, confirm: true, revision: x.revision };
+    await http.post(path + '/close').send({ ...payload, confirm: false }).expect(400);
+    await http.post(path + '/close').send({ ...payload, revision: 'a'.repeat(64) }).expect(409);
+    const pair = await Promise.all([1,2].map(() => http.post(path + '/close').send(payload)));
+    expect(pair.map(r => r.status).sort()).toEqual([201,409]);
+    expect(pair.find(r => r.status === 201)!.body.z).toMatchObject({ number: 1, total: '7.50' });
+    await http.get(path + '/pdf').query({ ...filter, kind:'Z', revision:x.revision }).expect(200).expect('Content-Type', /pdf/);
+    await http.get(path).query({ ...filter, date: '2099-01-01' }).expect(400);
+  });
+
   it('anulimi: kupon Cancel me referencë, storno; jo dy herë, jo nga Regjistrimet', async () => {
     for (const reason of ['', '   ', 'x'.repeat(241)]) {
       await http.post(`/businesses/${b}/fiscal/coupons/${c.a}/cancel`).send({ reason }).expect(400);
@@ -179,6 +197,10 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     const d = (await http.get(`/businesses/${b}/fiscal/daily?date=${today}`)).body;
     expect(d.totals).toMatchObject({ sales: 2, cancels: 1, total: '10.00', firstNo: 1, lastNo: 3, pending: 0 });
     expect(d.totals.byPayment).toEqual(expect.arrayContaining([{ kind: 'cash', amount: '10.00' }, { kind: 'card', amount: '0.00' }]));
+    const reports = (await http.get(`/businesses/${b}/fiscal/internal`).query({ date: today, environment: 'simulation', registerId: arka }).expect(200)).body;
+    expect(reports.x.total).toBe('10.00');
+    expect(reports.z.total).toBe('7.50');
+    expect(reports.x.revision).not.toBe(reports.z.revision);
     expect(d.totals.byTax).toEqual(expect.arrayContaining([{ tax: '18', gross: '10.00', net: '8.47', vat: '1.53' }]));
   });
 
@@ -219,6 +241,9 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     expect(k2.status).toBe(201);
     expect(k2.body).toMatchObject({ couponNo: 2, issuedOffline: true, status: 'pending', attempts: 1, transactionNo: null });
     expect(k2.body.lastError).toContain('service unavailable');
+    const reports = (await http.get(`/businesses/${b}/fiscal/internal`).query({ date: today, environment: 'test', registerId: arka }).expect(200)).body;
+    expect(reports.z).toBeNull();
+    expect(reports.x).toMatchObject({ count: 2, pending: 1 });
     const k3 = await coupon(testDevice, [{ name: 'Vezë', quantity: 10, unitPrice: '0.15', tax: '8' }], [{ kind: 'card', amount: '1.50' }]);
     expect(k3.body.status).toBe('pending');
     expect((await http.get(`/businesses/${b}/fiscal/coupons?status=pending`)).body).toHaveLength(2);
@@ -310,6 +335,12 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     await pg.connect();
     try {
       const setCtx = () => pg.query(`select set_config('app.business_id', $1, true)`, [b]);
+      for (const stmt of ['update fiscal_internal_z set number=99','delete from fiscal_internal_z']) {
+        await pg.query('begin');
+        await setCtx();
+        await expect(pg.query(stmt)).rejects.toThrow(/permission denied|nuk ndryshohet/);
+        await pg.query('rollback');
+      }
       for (const q of [
         `update fiscal_coupons set total = 1 where id = '${c.b}'`,
         `delete from fiscal_coupons where id = '${c.b}'`,
@@ -332,6 +363,7 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     await http.post(`/businesses/${b}/members`).send({ userId: r.body.userId, roleKey: 'cashier' });
     const sale = { deviceId: testDevice, items: [{ name: 'Kafe', quantity: 1, unitPrice: '1', tax: '18' }], payments: [{ kind: 'cash', amount: '1' }] };
     const k = await cashier.post(`/businesses/${b}/fiscal/coupons`).send(sale);
+    await cashier.get(`/businesses/${b}/fiscal/internal`).query({ date: today, environment: 'test', registerId: arka }).expect(403);
     expect(k.body).toMatchObject({ status: 'sent', operator: 'Blerim Arkëtari' });
     // Arka i duhen cilësimet dhe pajisjet; kuponin e vet e sheh për ta shtypur
     for (const path of ['settings', 'devices', 'items', `coupons/${k.body.id}`]) expect((await cashier.get(`/businesses/${b}/fiscal/${path}`)).status, path).toBe(200);
