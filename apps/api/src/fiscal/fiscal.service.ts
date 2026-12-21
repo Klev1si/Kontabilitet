@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { buildControlReport } from './control-report';
 import Decimal from 'decimal.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { cashLimitOn, fmtEur } from '../common/cash-limit';
@@ -315,7 +315,7 @@ export class FiscalService {
   }
 
   /** Anulimi: kupon i ri i llojit Cancel me të njëjtët artikuj dhe storno e regjistrimit të shitjes. */
-  async cancel(ctx: BusinessContext, couponId: string) {
+  async cancel(ctx: BusinessContext, couponId: string, reason: string) {
     const id = await this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('fiscal_coupon:' || ${ctx.businessId}))`);
       const [orig] = await tx.select().from(fiscalCoupons).where(eq(fiscalCoupons.id, couponId));
@@ -335,7 +335,7 @@ export class FiscalService {
         discountPercent: new Decimal(l.discountPercent).toFixed(2), discountCents: toUnits(new Decimal(l.discount).toFixed(2), 2),
       }));
       const payments = (orig.payments as { kind: PaymentKind; amount: string }[]).map((p) => ({ kind: p.kind, amountCents: toUnits(p.amount, 2) }));
-      return this.createCoupon(tx, ctx, device, { type: 'cancel', items, payments, reference: orig });
+      return this.createCoupon(tx, ctx, device, { type: 'cancel', items, payments, reference: orig, reason });
     });
     await this.sendPendingSafe(ctx);
     return this.get(ctx, id);
@@ -445,7 +445,7 @@ export class FiscalService {
     const b = await step('Shitje me kartelë', () => this.issue(ctx, {
       deviceId, payments: [{ kind: 'card', amount: '0.20' }], items: [{ name: 'PROVË ATK - Çamçakëz', unit: 'copë', quantity: '1', unitPrice: '0.20', tax: '18' }],
     }));
-    if (b) await step('Anulim i shitjes me kartelë (Cancel me ReferenceNo)', () => this.cancel(ctx, b.id));
+    if (b) await step('Anulim i shitjes me kartelë (Cancel me ReferenceNo)', () => this.cancel(ctx, b.id, 'Anulim gjatë provës së SEF'));
     return { environment: s.environment, ok: steps.length === 4 && steps.every((x) => x.ok), steps };
   }
 
@@ -462,7 +462,7 @@ export class FiscalService {
 
   private async createCoupon(
     tx: Tx, ctx: BusinessContext, device: Awaited<ReturnType<FiscalService['device']>>,
-    c: { type: 'sale' | 'cancel' | 'return'; items: CouponItemInput[]; payments: { kind: PaymentKind; amountCents: bigint }[]; reference: typeof fiscalCoupons.$inferSelect | null; issuedAt?: Date; clientId?: string },
+    c: { type: 'sale' | 'cancel' | 'return'; items: CouponItemInput[]; payments: { kind: PaymentKind; amountCents: bigint }[]; reference: typeof fiscalCoupons.$inferSelect | null; issuedAt?: Date; clientId?: string; reason?: string },
   ) {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('fiscal_coupon:' || ${ctx.businessId}))`);
     if (!c.issuedAt) {
@@ -477,7 +477,8 @@ export class FiscalService {
     if (device.environment !== s.environment) {
       throw new BadRequestException(`Pajisja është regjistruar në mjedisin "${device.environment}", ndërsa cilësimet janë "${s.environment}"`);
     }
-    const [biz] = await tx.select({ nui: businesses.nui }).from(businesses).where(eq(businesses.id, ctx.businessId));
+    const [biz] = await tx.select({ nui: businesses.nui, name: businesses.name, address: businesses.address,
+      municipality: businesses.municipality, vatNumber: businesses.vatNumber }).from(businesses).where(eq(businesses.id, ctx.businessId));
     const [user] = await tx.select({ name: users.fullName }).from(users).where(eq(users.id, ctx.userId));
     const [{ next }] = (await tx.execute<{ next: number }>(sql`
       select coalesce(max(coupon_no), 0)::bigint + 1 as next from fiscal_coupons where environment = ${device.environment}`)).rows;
@@ -534,6 +535,8 @@ export class FiscalService {
     const [row] = await tx.insert(fiscalCoupons).values({
       businessId: ctx.businessId, deviceId: device.id, couponNo, type: c.type, referenceId: c.reference?.id ?? null,
       environment: device.environment, verificationNo: vno, issuedAt: now, date, operator: user.name,
+      receiptHeader: { ...biz, location: device.location, branchId: device.branchId, posId: device.posId },
+      cancellationReason: c.reason ?? null,
       total: cents(built.total), totalTax: cents(built.totalTax), totalNoTax: cents(built.total - built.totalTax),
       totalDiscount: cents(c.items.reduce((a, i) => a + (i.discountCents ?? 0n), 0n)),
       taxGroups: built.groups.map((g) => ({ tax: g.tax, letter: g.letter, rate: TAX_RATE[g.tax], gross: cents(g.gross), net: cents(g.net), vat: cents(g.vat) })),
@@ -702,9 +705,18 @@ export class FiscalService {
 
   async recordPrint(ctx: BusinessContext, id: string) {
     const coupon = await this.get(ctx, id);
-    await this.dbs.inBusiness(ctx.userId, ctx.businessId, tx =>
-      this.ledger.audit(tx, ctx, 'print_requested', 'fiscal_coupon', id, { couponNo: coupon.couponNo }));
-    return { ok: true };
+    if (coupon.status === 'rejected') throw new BadRequestException('Kuponi i refuzuar nuk mund të printohet si kupon fiskal.');
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async tx => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('sef_print:' || ${id}))`);
+      const [{ printed }] = (await tx.execute<{ printed: boolean }>(sql`
+        select exists(select 1 from audit_log where business_id=${ctx.businessId} and entity_id=${id}
+          and entity='fiscal_coupon' and action='print_requested') as printed`)).rows;
+      const kind = printed ? 'copy' : 'original';
+      await this.ledger.audit(tx, ctx, 'print_requested', 'fiscal_coupon', id, {
+        couponNo: coupon.couponNo, kind, offline: coupon.issuedOffline,
+      });
+      return { ok: true, kind };
+    });
   }
 
   get(ctx: BusinessContext, id: string) {
@@ -725,7 +737,19 @@ export class FiscalService {
       const [stock] = await tx.select({ id: stockDocuments.id, number: stockDocuments.number, status: stockDocuments.status })
         .from(stockDocuments).where(eq(stockDocuments.couponId, id));
       const { detailsB64: _d, signature: _s, ...coupon } = c.coupon;
+      // Immutable, sequential coupon numbers keep this ordinal stable even for late offline arrivals.
+      const [paper] = (await tx.execute<{ daily: number; offline: boolean; printed: boolean }>(sql`
+        select (select count(*)::int from fiscal_coupons where business_id=${ctx.businessId}
+          and device_id=${coupon.deviceId} and date=${coupon.date} and coupon_no<=${coupon.couponNo}) as daily,
+          (exists(select 1 from fiscal_offline_sales where fiscal_coupon_id=${id}) or
+           exists(select 1 from audit_log where business_id=${ctx.businessId} and entity_id=${id}
+             and entity='fiscal_coupon' and action='print_requested' and data->>'offline'='true')) as offline,
+          exists(select 1 from audit_log where business_id=${ctx.businessId} and entity_id=${id}
+            and entity='fiscal_coupon' and action='print_requested') as printed`)).rows;
+      const operatorCode = createHash('sha256').update(ctx.businessId + ':' + coupon.createdBy).digest('hex').slice(0, 12).toUpperCase();
       return {
+        dailyNo: paper.daily, operatorCode, printed: paper.printed,
+        issuedOffline: paper.offline || coupon.status === 'pending' || coupon.attempts > 1,
         ...coupon, device: c.device, items, reference, cancelledBy, returns, stockDocument: stock ?? null,
         returnedTotal: returns.reduce((s, r) => s.plus(r.total), new Decimal(0)).toFixed(2),
         // E vjetra: kuponi i lidhur (shitja për anulimin/kthimin, anulimi për shitjen)

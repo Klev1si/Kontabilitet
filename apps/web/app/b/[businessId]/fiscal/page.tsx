@@ -96,9 +96,12 @@ function Fiscal() {
   });
 
   const cancel = (c: CouponSummary) => {
+    const reason = window.prompt('Shëno arsyen e anulimit për kuponin nr. ' + c.couponNo + ' (deri në 240 karaktere).')?.trim();
+    if (reason === undefined) return;
+    if (!reason || reason.length > 240) return setError('Arsyeja e anulimit duhet të ketë 1–240 karaktere.');
     if (!confirm(`Anulo kuponin nr. ${c.couponNo} (${eur(c.total)} €)? Lëshohet kupon anulimi te ATK dhe shitja stornohet në libra.`)) return;
     act(async () => {
-      const r = await api<Coupon>(`/businesses/${businessId}/fiscal/coupons/${c.id}/cancel`, { method: 'POST' });
+      const r = await api<Coupon>(`/businesses/${businessId}/fiscal/coupons/${c.id}/cancel`, { method: 'POST', json: { reason } });
       return `Kuponi nr. ${c.couponNo} u anulua me kuponin nr. ${r.couponNo}.`;
     });
   };

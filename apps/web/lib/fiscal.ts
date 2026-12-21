@@ -38,6 +38,9 @@ export type CouponSummary = {
 };
 
 export type Coupon = {
+  dailyNo: number; printed: boolean; issuedOffline: boolean; operatorCode: string; cancellationReason: string | null;
+  receiptHeader: { name: string; nui: string | null; address: string | null; municipality: string | null;
+    vatNumber: string | null; location: string; branchId: number; posId: number } | null;
   id: string; couponNo: number; type: CouponType; environment: FiscalEnv; verificationNo: string; issuedAt: string; date: string;
   operator: string; total: string; totalTax: string; totalNoTax: string; totalDiscount: string; taxGroups: TaxGroup[]; payments: Payment[]; qrCode: string;
   status: FiscalStatus; transactionNo: string | null; attempts: number; lastError: string | null; sentAt: string | null; journalEntryId: string;

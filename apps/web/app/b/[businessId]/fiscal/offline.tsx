@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { eur } from '@/lib/api';
+import { eur, fiscalUnitPrice } from '@/lib/api';
 import { TAX_LETTER, kosovoTime } from '@/lib/fiscal';
 import {
   isConnectionError, onQueueChange, queued, remove, retry, syncQueue, type OfflineSale, type SyncResult,
@@ -171,7 +171,7 @@ export function ProvisionalReceipt({ sale, businessName, nui, onClose }: { sale:
         <div className="text-center">
           <div className="font-bold">{businessName}</div>
           {nui && <div>NUI: {nui}</div>}
-          <div className="my-2 border-y border-dashed border-black py-1 font-bold">KUPON I PËRKOHSHËM<br />NUK ËSHTË KUPON FISKAL</div>
+          <div className="my-2 border-y border-dashed border-black py-1 font-bold">OFFLINE · KUPON I PËRKOHSHËM<br />NUK ËSHTË KUPON FISKAL</div>
         </div>
         <div>{kosovoTime(sale.soldAt)} · {sale.deviceName}</div>
         <div>Nr. i përkohshëm: {sale.clientId.slice(0, 8).toUpperCase()}</div>
@@ -181,7 +181,7 @@ export function ProvisionalReceipt({ sale, businessName, nui, onClose }: { sale:
           return (
             <div key={k}>
               <div>{i.name}</div>
-              <div className="flex justify-between"><span>{i.quantity} x {eur(i.unitPrice)}</span><span>{eur(total.toFixed(2))} {TAX_LETTER[i.tax]}</span></div>
+              <div className="flex justify-between"><span>{i.quantity} x {fiscalUnitPrice(i.unitPrice.replace(',', '.'))}</span><span>{eur(total.toFixed(2))} {TAX_LETTER[i.tax]}</span></div>
             </div>
           );
         })}

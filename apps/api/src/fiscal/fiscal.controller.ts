@@ -93,8 +93,9 @@ export class FiscalController {
 
   @Post('coupons/:id/cancel')
   @RequirePermission('fiscal.return')
-  cancel(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
-    return this.fiscal.cancel(ctx, id);
+  cancel(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(z.object({ reason: z.string().trim().min(1).max(240) }))) body: { reason: string }) {
+    return this.fiscal.cancel(ctx, id, body.reason);
   }
 
   @Post('coupons/:id/return')

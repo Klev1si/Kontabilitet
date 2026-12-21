@@ -526,6 +526,13 @@
       "when": 1797642486442,
       "tag": "0074_sef_test_coupon_id",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1797642486443,
+      "tag": "0075_sef_receipt",
+      "breakpoints": true
     }
   ]
 }
