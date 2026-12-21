@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { hash } from '@node-rs/argon2';
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
@@ -33,7 +33,14 @@ type Lookup = {
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
 function webOrigin() {
-  return (process.env.WEB_ORIGIN ?? 'http://localhost:3000').split(',')[0].replace(/\/$/, '');
+  const origin = (process.env.WEB_ORIGIN ?? 'http://localhost:3000').split(',')[0].trim().replace(/\/$/, '');
+  if (process.env.BREVO_INVITE_API_KEY) {
+    const url = URL.canParse(origin) ? new URL(origin) : null;
+    if (!url || url.protocol !== 'https:' || url.origin !== origin || url.hostname === 'localhost') {
+      throw new ServiceUnavailableException('Vendos adresën publike HTTPS të aplikacionit te WEB_ORIGIN.');
+    }
+  }
+  return origin;
 }
 
 @Injectable()
@@ -94,6 +101,7 @@ export class MembersService {
 
   /** Krijon ftesën (ose zëvendëson atë të hapur për të njëjtin email) dhe e dërgon me email. */
   async invite(ctx: BusinessContext, input: z.infer<typeof InviteSchema>) {
+    const origin = webOrigin();
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + INVITE_DAYS * 86400_000);
     const data = await this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
@@ -119,11 +127,12 @@ export class MembersService {
       const [me] = await tx.select({ fullName: users.fullName }).from(users).where(eq(users.id, ctx.userId));
       return { id: inv.id, business: b, role, inviter: me.fullName, existingUser: !!existing };
     });
-    return this.deliver(data, input.email, token, expiresAt);
+    return this.deliver(data, input.email, token, expiresAt, origin);
   }
 
   /** Ridërgon ftesën me një lidhje të re; e vjetra nuk vlen më. */
   async resend(ctx: BusinessContext, invitationId: string) {
+    const origin = webOrigin();
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + INVITE_DAYS * 86400_000);
     const data = await this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
@@ -139,13 +148,13 @@ export class MembersService {
       const [existing] = await tx.select({ id: users.id }).from(users).where(eq(sql`lower(${users.email})`, inv.email.toLowerCase()));
       return { id: inv.id, business: b, role, inviter: me.fullName, existingUser: !!existing, email: inv.email };
     });
-    return this.deliver(data, data.email, token, expiresAt);
+    return this.deliver(data, data.email, token, expiresAt, origin);
   }
 
-  private async deliver(d: { id: string; business: { name: string; firmName: string }; role: { name: string }; inviter: string; existingUser: boolean }, email: string, token: string, expiresAt: Date) {
-    const link = `${webOrigin()}/invite/${token}`;
+  private async deliver(d: { id: string; business: { name: string; firmName: string }; role: { name: string }; inviter: string; existingUser: boolean }, email: string, token: string, expiresAt: Date, origin: string) {
+    const link = `${origin}/invite/${token}`;
     const mail = invitationEmail({ businessName: d.business.name, firmName: d.business.firmName, roleName: d.role.name, invitedBy: d.inviter, link, expiresAt, existingUser: d.existingUser });
-    const sent = await this.mailer.send({ to: email, ...mail, fromName: d.business.firmName });
+    const sent = await this.mailer.sendInvitation({ to: email, ...mail, fromName: d.business.firmName });
     // Lidhja kthehet edhe te administratori, që ta japë vetë kur email-i nuk dërgohet.
     return { id: d.id, email, link, expiresAt, emailStatus: sent.status, emailError: sent.error ?? null };
   }

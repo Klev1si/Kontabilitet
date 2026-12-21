@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import type { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 let app: INestApplication;
 
@@ -27,6 +27,7 @@ describe('Përdoruesit e biznesit: ftesat, pranimi, rolet', () => {
 
   beforeAll(async () => {
     delete process.env.SMTP_URL;
+    delete process.env.BREVO_INVITE_API_KEY;
     const { createApp } = await import('../src/app.factory');
     app = await createApp();
     await app.init();
@@ -253,5 +254,47 @@ describe('Përdoruesit e biznesit: ftesat, pranimi, rolet', () => {
     expect((await admin.put(`/businesses/${b}/users/${chief.id}`).send({ roleKey: 'chief_accountant' })).status).toBe(200);
     expect((await chief.a.get(`/businesses/${b2}/users`)).status).toBe(404);
     expect((await asApp(chief.id, `select count(*)::int as n from business_members where business_id = $1`, [b2])).rows[0].n).toBe(0);
+  });
+
+  it('Brevo HTTPS: dërgimi, ridërgimi dhe gabimet pa zbulim të të dhënave private', async () => {
+    const requestMail = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ messageId: 'id-1' }, { status: 201 }))
+      .mockResolvedValueOnce(new Response('private-details', { status: 429 }))
+      .mockRejectedValueOnce(new Error('private-details'));
+    vi.stubGlobal('fetch', requestMail);
+    vi.stubEnv('BREVO_INVITE_API_KEY', 'test-key');
+    vi.stubEnv('BREVO_INVITE_FROM', 'ftesa@example.com');
+    vi.stubEnv('WEB_ORIGIN', 'http://localhost:3000');
+    try {
+      const path = `/businesses/${b}/invitations`;
+      const email = 'brevo@example.com';
+      const invite = () => admin.post(path).send({ email, roleKey: 'cashier' });
+      expect((await invite()).status).toBe(503);
+      expect(requestMail).not.toHaveBeenCalled();
+      vi.stubEnv('WEB_ORIGIN', 'https://web.example.com/');
+      const r = await invite();
+      expect(r.body).toMatchObject({ emailStatus: 'sent', link: expect.stringMatching(/^https:\/\/web\.example\.com\/invite\//) });
+      const [endpoint, options] = requestMail.mock.calls[0];
+      expect(endpoint).toBe('https://api.brevo.com/v3/smtp/email');
+      expect(options).toMatchObject({ method: 'POST', headers: { 'api-key': 'test-key' }, redirect: 'error' });
+      expect(JSON.parse(String(options?.body))).toMatchObject({
+        sender: { email: 'ftesa@example.com' }, to: [{ email }],
+        textContent: expect.stringContaining(r.body.link), htmlContent: expect.stringContaining(r.body.link),
+      });
+      const resend = () => admin.post(`${path}/${r.body.id}/resend`);
+      const retry = await resend();
+      expect(retry.body).toMatchObject({ emailStatus: 'failed', emailError: expect.stringContaining('kufiri') });
+      expect(retry.body.link).not.toBe(r.body.link);
+      expect(requestMail.mock.calls[1][1]?.body).toContain(retry.body.link);
+      const failed = await resend();
+      expect(failed.body.emailStatus).toBe('failed');
+      expect(failed.text).not.toContain('private-details');
+      vi.stubEnv('BREVO_INVITE_FROM', '');
+      expect((await resend()).body.emailError).toContain('BREVO_INVITE_FROM');
+      expect(requestMail).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
 });

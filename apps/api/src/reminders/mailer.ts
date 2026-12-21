@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { createTransport, type Transporter } from 'nodemailer';
+import { z } from 'zod';
 
 export type MailAttachment = { filename: string; content: Buffer; contentType: string };
 export type Mail = { to: string; subject: string; text: string; html: string; replyTo?: string | null; fromName?: string; attachments?: MailAttachment[] };
@@ -29,6 +30,34 @@ export class Mailer {
     const address = raw.match(/<([^>]+)>/)?.[1] ?? raw.trim();
     const display = (name ?? raw.replace(/<[^>]+>/, '').trim()) || 'Klemora';
     return { name: display.replace(/["\r\n]/g, ''), address };
+  }
+
+  async sendInvitation(m: Mail): Promise<MailResult> {
+    const key = process.env.BREVO_INVITE_API_KEY;
+    if (!key) return this.send(m);
+    const sender = z.email().safeParse(process.env.BREVO_INVITE_FROM?.trim());
+    if (!sender.success) return { status: 'failed', error: 'Kontrollo adresën BREVO_INVITE_FROM' };
+    try {
+      const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+        headers: { 'api-key': key.trim(), 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          sender: { email: sender.data, name: this.from(m.fromName).name },
+          to: [{ email: m.to }], subject: m.subject, htmlContent: m.html, textContent: m.text,
+        }),
+      });
+      // Never expose provider responses, which may contain private invitation data.
+      if (response.status === 201) {
+        const data = z.object({ messageId: z.string().min(1) }).parse(await response.json());
+        return { status: 'sent', messageId: data.messageId };
+      }
+      await response.body?.cancel();
+      return { status: 'failed', error: response.status === 429
+        ? 'U arrit kufiri i Brevo. Provo përsëri më vonë'
+        : `Brevo nuk pranoi ftesën (HTTP ${response.status})` };
+    } catch {
+      return { status: 'failed', error: 'Dërgimi nuk u konfirmua. Kontrollo historikun në Brevo para ridërgimit' };
+    }
   }
 
   async send(m: Mail): Promise<MailResult> {
