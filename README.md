@@ -401,7 +401,12 @@ Biznesi ngarkon faturat, ekstraktet dhe dokumentet e tjera; zyra i regjistron os
 Te **Përdoruesit** (menyja e biznesit, për pronarin/administratorin e zyrës dhe kontabilistin kryesor) ftohet dikush me email dhe rol: pronari i biznesit (sheh raportet, faturat dhe borxhet, ngarkon dokumente; nuk sheh regjistrimet kontabël dhe nuk regjistron), arkëtari, mbikëqyrësi i arkave, kontabilisti, kontabilisti kryesor, llogaritësi i pagave ose auditori.
 
 - I ftuari merr një lidhje që vlen 7 ditë dhe përdoret një herë. Pa llogari, krijon fjalëkalimin; me llogari, kyçet. Ftesën e pranon vetëm llogaria me email-in e ftesës.
-- Pa `SMTP_URL` email-i nuk dërgohet, por lidhja shfaqet te zyra për ta dërguar vetë (butoni "Kopjo").
+- Në Railway Hobby përdor Brevo për ftesat përmes HTTPS. Te variablat private të API-së vendos
+  `BREVO_INVITE_API_KEY` (çelës API i Brevo), `BREVO_INVITE_FROM` (vetëm adresa e verifikuar)
+  dhe `WEB_ORIGIN` (adresa publike HTTPS e web-it pa shteg). Pas deploy-it provo me një adresë
+  tënden te **Përdoruesit → Fto një përdorues**. Kontrollo pranimin edhe në kutinë e email-it.
+- Me këtë çelës vetëm ftesat dhe ridërgimet kalojnë në Brevo. Pa çelës përdoret `SMTP_URL`.
+  Kur mungojnë të dyja ose dërgimi dështon, përdor "Kopjo". Ridërgimi zëvendëson lidhjen e vjetër.
 - Ftesat ridërgohen (lidhja e vjetër nuk vlen më) ose anulohen; rolet ndryshohen dhe qasja hiqet nga e njëjta faqe.
 - Menyja, paneli dhe butonat e veprimeve shfaqin vetëm atë që lejon roli; një faqe pa leje (edhe me lidhje direkte) tregon "Nuk keni qasje në këtë faqe". Lejet i zbaton edhe API-ja (me mesazh si "Roli juaj nuk lejon krijimin dhe ndryshimin e faturave") dhe baza (RLS).
 - Kontabilisti kryesor fton, ndryshon rolet dhe heq qasjen vetëm në bizneset ku e ka këtë rol, por jo qasjen e vet:
