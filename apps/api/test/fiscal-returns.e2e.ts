@@ -100,10 +100,10 @@ describe('Kthimet në arkën fiskale: kupon kthimi, TVSH, arka dhe magazina', ()
     expect((await ret(sale.id, { items: [{ lineNo: 1, quantity: '3' }] })).body.message).toContain('mund të kthehen edhe 2');
     expect((await ret(sale.id, { items: [{ lineNo: 9, quantity: '1' }] })).body.message).toContain('rreshtin 9');
     expect((await ret(sale.id, { items: [{ lineNo: 1, quantity: '1' }], payments: [{ kind: 'cash', amount: '5' }] })).body.message).toContain('sa totali');
-    const c = await http.post(`/businesses/${b}/fiscal/coupons/${sale.id}/cancel`);
+    const c = await http.post(`/businesses/${b}/fiscal/coupons/${sale.id}/cancel`).send({ reason: 'Gabim në shitje' });
     expect(c.status).toBe(400);
     expect(c.body.message).toContain('ka kthime');
-    expect((await http.post(`/businesses/${b}/fiscal/coupons/${r.first}/cancel`)).body.message).toContain('vetëm kuponi i shitjes');
+    expect((await http.post(`/businesses/${b}/fiscal/coupons/${r.first}/cancel`).send({ reason: 'Gabim në shitje' })).body.message).toContain('vetëm kuponi i shitjes');
     expect((await ret(r.first, { items: [{ lineNo: 1, quantity: '1' }] })).body.message).toContain('kuponi shitjeje');
   });
 
@@ -134,7 +134,7 @@ describe('Kthimet në arkën fiskale: kupon kthimi, TVSH, arka dhe magazina', ()
 
   it('kuponi i anuluar nuk ka kthime', async () => {
     const s = await http.post(`/businesses/${b}/fiscal/coupons`).send({ deviceId: device, items: [{ name: 'Kafe 1kg', itemId: kafe, quantity: 1, unitPrice: '11.80', tax: '18' }], payments: [{ kind: 'cash', amount: '11.80' }] });
-    const c = await http.post(`/businesses/${b}/fiscal/coupons/${s.body.id}/cancel`);
+    const c = await http.post(`/businesses/${b}/fiscal/coupons/${s.body.id}/cancel`).send({ reason: 'Gabim në shitje' });
     expect(c.status).toBe(201);
     expect((await ret(s.body.id, { items: [{ lineNo: 1, quantity: '1' }] })).body.message).toContain('anuluar');
   });
@@ -152,7 +152,7 @@ describe('Kthimet në arkën fiskale: kupon kthimi, TVSH, arka dhe magazina', ()
     const r2 = await ret(s.body.id, { items: [{ lineNo: 1, quantity: '2' }] });
     expect(r2.body).toMatchObject({ total: '21.24', totalDiscount: '2.36' });
     const one = await sale10(1, '10.62');
-    const c = await http.post(`/businesses/${b}/fiscal/coupons/${one.body.id}/cancel`);
+    const c = await http.post(`/businesses/${b}/fiscal/coupons/${one.body.id}/cancel`).send({ reason: 'Gabim në shitje' });
     expect(c.body).toMatchObject({ type: 'cancel', total: '10.62', totalDiscount: '1.18' });
     const d = (await http.get(`/businesses/${b}/fiscal/daily?date=${today}`)).body;
     expect(d.totals.totalDiscount).toBe('0.00');

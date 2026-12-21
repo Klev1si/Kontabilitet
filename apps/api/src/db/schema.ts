@@ -695,6 +695,8 @@ export const fiscalCoupons = pgTable('fiscal_coupons', {
   /** Data në Kosovë (Europe/Belgrade): për librin kryesor dhe librin e shitjeve */
   date: date('date').notNull(),
   operator: text('operator').notNull(),
+  receiptHeader: jsonb('receipt_header').$type<{ name: string; nui: string | null; address: string | null; municipality: string | null; vatNumber: string | null; location: string; branchId: number; posId: number }>(),
+  cancellationReason: text('cancellation_reason'),
   total: numeric('total', { precision: 18, scale: 2 }).notNull(),
   totalTax: numeric('total_tax', { precision: 18, scale: 2 }).notNull(),
   totalNoTax: numeric('total_no_tax', { precision: 18, scale: 2 }).notNull(),
@@ -721,6 +723,7 @@ export const fiscalCoupons = pgTable('fiscal_coupons', {
   createdAt: createdAt(),
 }, (t) => [
   uniqueIndex('fiscal_coupons_no_uq').on(t.businessId, t.environment, t.couponNo),
+  index('fiscal_receipt_day_idx').on(t.businessId, t.deviceId, t.date, t.couponNo),
   uniqueIndex('fiscal_coupons_client_uq').on(t.businessId, t.clientId),
   uniqueIndex('fiscal_coupons_cancel_uq').on(t.referenceId).where(sql`${t.type} = 'cancel'`),
   index('fiscal_coupons_reference_idx').on(t.referenceId),

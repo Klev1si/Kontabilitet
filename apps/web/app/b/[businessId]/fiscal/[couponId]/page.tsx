@@ -1,5 +1,6 @@
 'use client';
 
+import { flushSync } from 'react-dom';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import QRCode from 'qrcode';
@@ -10,6 +11,30 @@ import { ENV_LABEL, PAYMENT_LABEL, STATUS_CLASS, STATUS_LABEL, TAX_LETTER, kosov
 
 const qty = (v: string) => String(Number(v)).replace('.', ',');
 
+// Group only on paper. Returns keep their original database line identifiers.
+function paperLines(items: Coupon['items']) {
+  const grouped = new Map<string, Coupon['items'][number]>();
+  const sum = (a: string, b: string, digits: number) => {
+    const units = (s: string) => {
+      const [whole, fraction = ''] = s.split('.');
+      return BigInt(whole + fraction.padEnd(digits, '0'));
+    };
+    const raw = (units(a) + units(b)).toString().padStart(digits + 1, '0');
+    return raw.slice(0, -digits) + '.' + raw.slice(-digits);
+  };
+  for (const item of items) {
+    const key = JSON.stringify([item.itemId, item.name, item.unit, item.unitPrice, item.tax, item.discountPercent]);
+    const row = grouped.get(key);
+    if (!row) grouped.set(key, { ...item });
+    else {
+      row.quantity = sum(row.quantity, item.quantity, 3);
+      row.total = sum(row.total, item.total, 2);
+      row.discount = sum(row.discount, item.discount, 2);
+    }
+  }
+  return [...grouped.values()];
+}
+
 function Receipt() {
   const { businessId, couponId } = useParams<{ businessId: string; couponId: string }>();
   const search = useSearchParams();
@@ -18,6 +43,10 @@ function Receipt() {
   const can = (p: string) => business?.access?.permissions.includes(p) ?? false;
   const [c, setC] = useState<Coupon>();
   const [qr, setQr] = useState<string>();
+  const [width, setWidth] = useState(80);
+  const [printing, setPrinting] = useState(false);
+  const [original, setOriginal] = useState(false);
+  const [logoReady, setLogoReady] = useState(false);
   const [error, setError] = useState<string>();
   const [returning, setReturning] = useState(search.get('return') === '1');
 
@@ -29,11 +58,16 @@ function Receipt() {
     load();
   }, [load]);
   useEffect(() => {
-    if (c) QRCode.toDataURL(c.qrCode, { errorCorrectionLevel: 'M', margin: 1, width: 360 }).then(setQr, () => undefined);
+    let active = true;
+    if (c) QRCode.toDataURL(c.qrCode, { errorCorrectionLevel: 'M', margin: 4, width: 480 })
+      .then(src => { if (active) setQr(src); }, () => { if (active) setError('Kodi QR nuk u krijua.'); });
+    return () => { active = false; };
   }, [c]);
 
   if (error) return <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>;
   if (!c) return <p className="text-sm text-slate-500">Duke ngarkuar…</p>;
+  const issuer = c.receiptHeader ?? business;
+  const device = c.receiptHeader ?? c.device;
   const sign = c.type !== 'sale' ? '−' : '';
   const returnable = c.type === 'sale' && !c.cancelledBy && c.status !== 'rejected'
     && c.items.some((i) => Number(i.quantity) > Number(i.returnedQuantity ?? 0));
@@ -44,18 +78,32 @@ function Receipt() {
         {can('fiscal.read')
           ? <Link className="text-sm text-slate-600 hover:underline" href={`/b/${businessId}/fiscal?tab=coupons&date=${c.date}`}>← Kuponët</Link>
           : <Link className="text-sm text-slate-600 hover:underline" href={`/b/${businessId}/fiscal?tab=pos`}>← Arka fiskale</Link>}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className={`rounded px-2 py-0.5 text-sm ${STATUS_CLASS[c.status]}`}>
             ATK: {STATUS_LABEL[c.status]}{c.transactionNo && ` · #${c.transactionNo}`}
           </span>
           {isNew && <Link className="btn-secondary" href={`/b/${businessId}/fiscal?tab=pos`}>Kupon i ri</Link>}
           {returnable && can('fiscal.return') && !returning && <button className="btn-secondary" onClick={() => setReturning(true)}>Kthim artikujsh</button>}
-          <button className="btn" onClick={async () => {
+          <label className="text-sm">Letra
+            <select className="ml-2 rounded border p-2" value={width} onChange={e => setWidth(Number(e.target.value))}>
+              {[58, 76, 80, 100].map(mm => <option key={mm} value={mm}>{mm} mm</option>)}
+            </select>
+          </label>
+          <button className="btn" disabled={printing || !qr || !logoReady || c.status === 'rejected'} onClick={async () => {
+            setPrinting(true);
             try {
-              await api(`/businesses/${businessId}/fiscal/coupons/${couponId}/prints`, { method: 'POST' });
+              const imgs = Array.from(document.querySelectorAll<HTMLImageElement>('.sef-paper img'));
+              await Promise.all(imgs.map(img => img.decode()));
+              const result = await api<{ kind: 'original' | 'copy' }>(`/businesses/${businessId}/fiscal/coupons/${couponId}/prints`, { method: 'POST' });
+              flushSync(() => setOriginal(result.kind === 'original'));
               window.print();
             } catch (e) { setError((e as Error).message); }
-          }}>Printo</button>
+            finally {
+              setOriginal(false);
+              setC({ ...c, printed: true });
+              setPrinting(false);
+            }
+          }}>{c.printed ? 'Printo kopjen' : 'Printo'}</button>
         </div>
       </div>
       {c.status !== 'sent' && c.lastError && (
@@ -102,23 +150,42 @@ function Receipt() {
         </ul>
       )}
 
-      <article className="receipt mx-auto w-[80mm] bg-white p-4 font-mono text-[12px] leading-snug text-black shadow print:w-[72mm] print:p-0 print:shadow-none">
+      {!c.receiptHeader && <p className="text-center text-sm print:hidden">Kupon i vjetër. Të dhënat e lëshuesit merren nga profili aktual.</p>}
+      <style>{`
+        .sef-paper { width: ${width}mm; max-width: 100%; padding: 4mm; overflow-wrap: anywhere; font-size: ${width === 58 ? 10 : 12}px; }
+        .sef-paper .sef-line, .sef-paper footer, .sef-paper tr { break-inside: avoid; }
+        .sef-paper table { font-size: ${width === 58 ? 9 : 11}px; table-layout: fixed; }
+        .sef-paper span { min-width: 0; }
+        @media print {
+          @page { margin: 0; }
+          .sef-paper { width: ${width}mm; max-width: 100%; padding: 3mm; margin: 0; }
+          .sef-paper img { print-color-adjust: exact; }
+        }
+      `}</style>
+      <article className="receipt sef-paper mx-auto bg-white font-mono leading-snug text-black shadow print:shadow-none">
+        <div className="text-center font-bold">
+          {original ? 'ORIGJINAL' : <span className={c.printed ? '' : 'hidden print:inline'}>KOPJE E KUPONIT</span>}
+          {c.issuedOffline && <div>OFFLINE</div>}
+          {c.status === 'rejected' && <div>REFUZUAR NGA ATK</div>}
+        </div>
         {c.environment === 'simulation' && <p className="mb-2 border border-black py-1 text-center font-bold">SIMULIM · PA VLERË FISKALE</p>}
         {c.environment === 'test' && <p className="mb-2 border border-black py-1 text-center font-bold">TEST · PA VLERË FISKALE</p>}
         <header className="text-center">
-          <p className="text-[14px] font-bold">{business?.name}</p>
-          {business?.address && <p>{business.address}{business.municipality && `, ${business.municipality}`}</p>}
-          <p>NUI: {business?.nui}{business?.vatNumber && ` · TVSH: ${business.vatNumber}`}</p>
-          <p>{c.device.location} · Dega {c.device.branchId} · POS {c.device.posId}</p>
+          <p className="text-[14px] font-bold">{issuer?.name}</p>
+          {issuer?.address && <p>{issuer.address}{issuer.municipality && `, ${issuer.municipality}`}</p>}
+          <p>NUI: {issuer?.nui}{issuer?.vatNumber && ` · TVSH: ${issuer.vatNumber}`}</p>
+          <p>{device.location} · Dega {device.branchId} · POS {device.posId}</p>
+          <p>ID SEF {device.branchId}-{issuer?.nui || '—'}-{device.posId}</p>
         </header>
         <p className="my-2 text-center font-bold">{c.type === 'cancel' ? 'KUPON ANULIMI' : c.type === 'return' ? 'KUPON KTHIMI' : 'KUPON FISKAL'}</p>
         {c.type === 'cancel' && c.reference && <p className="text-center">Anulon kuponin nr. {c.reference.couponNo}</p>}
+        {c.cancellationReason && <p className="mb-2">Arsyeja e anulimit · {c.cancellationReason}</p>}
         {c.type === 'return' && c.reference && <p className="text-center">Kthim për kuponin nr. {c.reference.couponNo}</p>}
 
         <div className="border-t border-dashed border-black pt-1">
-          {c.items.map((i) => (
-            <div key={i.lineNo} className="py-0.5">
-              <div className="flex justify-between gap-2"><span className="break-words">{i.name}</span><span className="whitespace-nowrap">{sign}{eur(i.total)} {TAX_LETTER[i.tax]}</span></div>
+          {paperLines(c.items).map((i) => (
+            <div key={i.lineNo} className="sef-line py-0.5">
+              <div className="flex justify-between gap-2"><span className="break-words">{i.name}</span><span className="shrink-0 max-w-[60%] text-right">{sign}{eur(i.total)} {TAX_LETTER[i.tax]}</span></div>
               <div className="text-[11px]">{qty(i.quantity)} {i.unit} × {fiscalUnitPrice(i.unitPrice)}</div>
               {Number(i.discount) > 0 && <div className="flex justify-between text-[11px]"><span>Zbritje {qty(i.discountPercent)}%</span><span>{c.type === 'sale' ? '−' : ''}{eur(i.discount)}</span></div>}
             </div>
@@ -126,7 +193,7 @@ function Receipt() {
         </div>
 
         {Number(c.totalDiscount) > 0 && (
-          <div className="mt-1 flex justify-between border-t border-dashed border-black pt-1"><span>Zbritje gjithsej</span><span>{eur(c.totalDiscount)}</span></div>
+          <div className="mt-1 flex justify-between border-t border-dashed border-black pt-1"><span>Zbritje gjithsej</span><span>−{eur(c.totalDiscount)}</span></div>
         )}
         <div className="mt-1 flex justify-between border-t border-dashed border-black pt-1 text-[15px] font-bold">
           <span>TOTALI €</span><span>{sign}{eur(c.total)}</span>
@@ -147,13 +214,22 @@ function Receipt() {
 
         <div className="mt-2 border-t border-dashed border-black pt-1 text-[11px]">
           <div className="flex justify-between"><span>Kuponi nr.</span><span>{c.couponNo}</span></div>
+          <div className="flex justify-between"><span>Kuponi ditor nr.</span><span>{c.dailyNo}</span></div>
           <div className="flex justify-between"><span>Data dhe ora</span><span>{kosovoTime(c.issuedAt)}</span></div>
-          <div className="flex justify-between"><span>Arkëtari</span><span>{c.operator}</span></div>
+          <div className="flex justify-between"><span>Arkëtari</span><span className="text-right">{c.operator}<br />ID {c.operatorCode}</span></div>
           <div className="flex justify-between"><span>Nr. i verifikimit</span><span>{c.verificationNo}</span></div>
           {c.transactionNo && <div className="flex justify-between"><span>Nr. ATK</span><span>{c.transactionNo}</span></div>}
         </div>
-        {qr && <img src={qr} alt="Kodi QR i verifikimit" className="mx-auto mt-2 w-[44mm]" />}
-        <p className="mt-1 text-center text-[11px]">Verifikoni kuponin me aplikacionin e ATK-së</p>
+        <footer className="mt-2 text-center">
+          {qr && <img src={qr} alt="Kodi QR i verifikimit" className="mx-auto w-[44mm] max-w-full" />}
+          <p className="text-[10px]">Verifikoni kuponin me aplikacionin e ATK-së</p>
+          <div className="mt-2 flex items-center justify-center gap-2 font-bold">
+            <img src="/rks.svg" alt="Stema e Kosovës" className="w-[9mm] brightness-0" onLoad={() => setLogoReady(true)}
+              onError={() => setError('Stema nuk u ngarkua. Rifresko faqen para printimit.')} />
+            <span>RKS MF</span>
+          </div>
+          <p className="font-bold italic">e-kuponi</p>
+        </footer>
         {c.environment !== 'production' && <p className="mt-1 text-center text-[10px]">Mjedisi: {ENV_LABEL[c.environment]}</p>}
       </article>
     </div>
@@ -247,9 +323,10 @@ function ReturnForm({ coupon: c, businessId, onCancel }: { coupon: Coupon; busin
 }
 
 export default function ReceiptPage() {
+  const { couponId } = useParams<{ couponId: string }>();
   return (
     <Suspense>
-      <Receipt />
+      <Receipt key={couponId} />
     </Suspense>
   );
 }

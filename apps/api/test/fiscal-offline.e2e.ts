@@ -84,6 +84,9 @@ describe('Arka pa lidhje: shitjet e ruajtura në shfletues bëhen kuponë fiskal
     expect(coupons[0].couponNo).toBeLessThan(coupons[1].couponNo);
     expect(coupons[1].couponNo).toBeLessThan(coupons[2].couponNo);
     const c0 = (await http.get(`/businesses/${b}/fiscal/coupons/${coupons[0].id}`)).body;
+    expect(c0).toMatchObject({ dailyNo: 1, issuedOffline: true });
+    const nextDay = (await http.get(`/businesses/${b}/fiscal/coupons/${coupons[1].id}`)).body;
+    expect(nextDay.dailyNo).toBe(1);
     expect(c0.date).toBe(kosovoDate(new Date(Date.now() - 50 * H)));
     const [row] = (await asApp(`select details_b64, issued_at from fiscal_coupons where id = $1`, [coupons[0].id])).rows;
     const msg = PosCouponMsg.toObject(PosCouponMsg.decode(Buffer.from(row.details_b64, 'base64')), { longs: String });

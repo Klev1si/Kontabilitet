@@ -114,6 +114,8 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     ], [{ kind: 'cash', amount: '5' }, { kind: 'card', amount: '2.50' }]);
     expect(r.status).toBe(201);
     c.a = r.body.id;
+    expect(r.body).toMatchObject({ dailyNo: 1, printed: false, issuedOffline: false,
+      operatorCode: expect.stringMatching(/^[A-F0-9]{12}$/), receiptHeader: { name: expect.any(String) } });
     expect(r.body).toMatchObject({
       couponNo: 1, type: 'sale', environment: 'simulation', status: 'sent', transactionNo: 'SIM-1', date: today, operator: 'Arta Krasniqi',
       total: '7.50', totalTax: '0.91', totalNoTax: '6.59',
@@ -127,9 +129,11 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     expect(control.body).toMatchObject({ net: { total: 7.5, tax: 0.91 }, integrity: { checked: 1, ok: true } });
     const audit = await http.get(`/businesses/${b}/audit-log/verify`).expect(200);
     expect(audit.body.ok).toBe(true);
-    await http.post(`/businesses/${b}/fiscal/coupons/${r.body.id}/prints`).expect(201);
+    const print = () => http.post(`/businesses/${b}/fiscal/coupons/${r.body.id}/prints`).expect(201);
+    expect((await Promise.all([print(), print()])).map(p => p.body.kind).sort()).toEqual(['copy', 'original']);
+    expect((await http.get(`/businesses/${b}/fiscal/coupons/${r.body.id}`)).body.printed).toBe(true);
     const after = await http.get(`/businesses/${b}/audit-log/verify`).expect(200);
-    expect(after.body).toMatchObject({ ok: true, checked: audit.body.checked + 1 });
+    expect(after.body).toMatchObject({ ok: true, checked: audit.body.checked + 2 });
     expect(audit.body.checked).toBeGreaterThan(0);
     expect(r.body.verificationNo).toMatch(/^\d{16}$/);
     expect(r.body.qrCode).toMatch(/^[A-Za-z0-9+/=]+\|[A-Za-z0-9+/=]+$/);
@@ -149,11 +153,14 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
   });
 
   it('anulimi: kupon Cancel me referencë, storno; jo dy herë, jo nga Regjistrimet', async () => {
-    const r = await http.post(`/businesses/${b}/fiscal/coupons/${c.a}/cancel`);
+    for (const reason of ['', '   ', 'x'.repeat(241)]) {
+      await http.post(`/businesses/${b}/fiscal/coupons/${c.a}/cancel`).send({ reason }).expect(400);
+    }
+    const r = await http.post(`/businesses/${b}/fiscal/coupons/${c.a}/cancel`).send({ reason: 'Gabim në shitje' });
     expect(r.status).toBe(201);
-    expect(r.body).toMatchObject({ couponNo: 2, type: 'cancel', total: '7.50', status: 'sent', related: { couponNo: 1, type: 'sale' } });
+    expect(r.body).toMatchObject({ couponNo: 2, dailyNo: 2, cancellationReason: 'Gabim në shitje', type: 'cancel', total: '7.50', status: 'sent', related: { couponNo: 1, type: 'sale' } });
     expect((await tb())['1100']).toEqual(['5.00', '5.00']);
-    expect((await http.post(`/businesses/${b}/fiscal/coupons/${c.a}/cancel`)).body.message).toContain('anuluar tashmë');
+    expect((await http.post(`/businesses/${b}/fiscal/coupons/${c.a}/cancel`).send({ reason: 'Gabim në shitje' })).body.message).toContain('anuluar tashmë');
     const sale = (await http.get(`/businesses/${b}/fiscal/coupons/${c.a}`)).body;
     expect(sale.related).toMatchObject({ couponNo: 2, type: 'cancel' });
     const entries = (await http.get(`/businesses/${b}/journal`)).body as { id: string; source: string }[];
@@ -210,7 +217,7 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     atk.mode = 'down';
     const k2 = await coupon(testDevice, [{ name: 'Qumësht', quantity: 1, unitPrice: '1.10', tax: '8' }], [{ kind: 'cash', amount: '1.10' }]);
     expect(k2.status).toBe(201);
-    expect(k2.body).toMatchObject({ couponNo: 2, status: 'pending', attempts: 1, transactionNo: null });
+    expect(k2.body).toMatchObject({ couponNo: 2, issuedOffline: true, status: 'pending', attempts: 1, transactionNo: null });
     expect(k2.body.lastError).toContain('service unavailable');
     const k3 = await coupon(testDevice, [{ name: 'Vezë', quantity: 10, unitPrice: '0.15', tax: '8' }], [{ kind: 'card', amount: '1.50' }]);
     expect(k3.body.status).toBe('pending');
@@ -245,7 +252,7 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     const rejected = await http.get(`/businesses/${b}/audit-log?entityId=${r.body.id}&action=send_rejected`).expect(200);
     expect(rejected.body.rows[0].data).toMatchObject({ attempt: 1, httpStatus: 400, outcome: 'rejected' });
     expect((await http.post(`/businesses/${b}/fiscal/send-pending`)).body).toEqual({ sent: 0, failed: 0, pending: 0 });
-    expect((await http.post(`/businesses/${b}/fiscal/coupons/${r.body.id}/cancel`)).body.message).toContain('refuzuar');
+    expect((await http.post(`/businesses/${b}/fiscal/coupons/${r.body.id}/cancel`).send({ reason: 'Gabim në shitje' })).body.message).toContain('refuzuar');
   });
 
   it('puna në sfond i ridërgon kuponët në pritje pa ndërhyrje', async () => {
@@ -330,7 +337,7 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     const other = await http.post(`/businesses/${b}/fiscal/coupons`).send(sale);
     expect((await cashier.get(`/businesses/${b}/fiscal/coupons/${other.body.id}`)).status).toBe(404);
     for (const path of ['coupons', `daily?date=${other.body.date}`, 'backup']) expect((await cashier.get(`/businesses/${b}/fiscal/${path}`)).status, path).toBe(403);
-    expect((await cashier.post(`/businesses/${b}/fiscal/coupons/${k.body.id}/cancel`)).status).toBe(403);
+    expect((await cashier.post(`/businesses/${b}/fiscal/coupons/${k.body.id}/cancel`).send({ reason: 'Gabim në shitje' })).status).toBe(403);
     expect((await cashier.post(`/businesses/${b}/fiscal/coupons/${k.body.id}/return`).send({ items: [] })).status).toBe(403);
     expect((await cashier.post(`/businesses/${b}/fiscal/backup/outages`).send({})).status).toBe(403);
     expect((await cashier.put(`/businesses/${b}/fiscal/settings`).send({ environment: 'simulation' })).status).toBe(403);
@@ -340,7 +347,7 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     const r2 = await sup.post('/auth/register').send({ firmName: 'Firma e mbikëqyrëses', fullName: 'Vjosa Mbikëqyrësja', email: 'mbikeqyrese-fiskal@test.ks', password: 'fjalekalim-i-gjate' });
     await http.post(`/businesses/${b}/members`).send({ userId: r2.body.userId, roleKey: 'cash_supervisor' });
     for (const path of ['coupons', `daily?date=${other.body.date}`, 'backup', `coupons/${k.body.id}`]) expect((await sup.get(`/businesses/${b}/fiscal/${path}`)).status, path).toBe(200);
-    const cancel = await sup.post(`/businesses/${b}/fiscal/coupons/${k.body.id}/cancel`);
+    const cancel = await sup.post(`/businesses/${b}/fiscal/coupons/${k.body.id}/cancel`).send({ reason: 'Gabim në shitje' });
     expect(cancel.status).toBe(201);
     expect(cancel.body).toMatchObject({ type: 'cancel', operator: 'Vjosa Mbikëqyrësja' });
     // Blloku: lejohet (vetëm të dhënat e pavlefshme refuzohen), por jo regjistrimi i librave të bllokut
