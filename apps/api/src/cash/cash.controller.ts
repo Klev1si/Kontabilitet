@@ -1,4 +1,5 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
 import { ZodPipe } from '../common/zod.pipe';
@@ -23,8 +24,9 @@ export class CashController {
 
   @Get('registers/:id/shifts/current')
   @RequirePermission('cash.read', 'cash.shift')
-  currentShift(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string) {
-    return this.shifts.current(ctx, id);
+  async currentShift(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    // Nest sends an empty body for null. Keep "no open shift" explicit on the wire.
+    res.json(await this.shifts.current(ctx, id));
   }
 
   @Post('registers/:id/shifts')

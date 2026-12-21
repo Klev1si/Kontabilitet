@@ -234,6 +234,13 @@ describe('Librat e EDI-së, kyçjet, gjurmët, fatura PDF/email, turnet e arkës
   // ---------- 11. Turnet e arkës ----------
 
   it('turni: hapja me prerjet, raporti X me lëvizjet, mbyllja me mungesë që postohet', async () => {
+    const expectNoShift = async () => {
+      const res = await http.get(`/businesses/${b}/cash/registers/${arka}/shifts/current`);
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toContain('application/json');
+      expect(res.text).toBe('null');
+    };
+    await expectNoShift();
     expect((await http.post(`/businesses/${b}/cash/documents`).send({
       cashRegisterId: arka, kind: 'receipt', date: '2026-10-01', description: 'Gjendja e parë', lines: [{ accountId: acc['3100'], amount: '100' }],
     })).status).toBe(201);
@@ -253,6 +260,7 @@ describe('Librat e EDI-së, kyçjet, gjurmët, fatura PDF/email, turnet e arkës
     expect(close.status).toBe(200);
     expect(close.body).toMatchObject({ status: 'closed', expected: '125.50', counted: '125.00', difference: '-0.50', closedBy: 'Besa Gashi' });
     expect(close.body.differenceEntryId).toBeTruthy();
+    await expectNoShift();
     const regs = (await http.get(`/businesses/${b}/cash/registers`)).body;
     expect(regs.find((r: { id: string }) => r.id === arka).balance).toBe('125.00');
     expect((await http.post(`/businesses/${b}/cash/shifts/${open.body.id}/close`).send({ counted: '1' })).status).toBe(409);

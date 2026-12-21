@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useCan } from '@/components/business-context';
-import { api, eur } from '@/lib/api';
+import { api, ApiError, eur } from '@/lib/api';
 
 type Shift = {
   id: string; status: 'open' | 'closed'; register: { id: string; name: string; code: string };
@@ -62,8 +62,14 @@ function CountForm({ label, onSubmit, busy }: { label: string; busy: boolean; on
 }
 
 /** Turnet e arkës: hapja me numërim, raporti X gjatë turnit dhe mbyllja me numërim (raporti Z i arkës). */
-export function CashShifts({ businessId, registerId, onChange }: { businessId: string; registerId: string; onChange: () => void }) {
+type ShiftProps = { businessId: string; registerId: string; onChange: () => void };
+export function CashShifts(props: ShiftProps) {
+  return <RegisterShifts key={props.businessId + '/' + props.registerId} {...props} />;
+}
+
+function RegisterShifts({ businessId, registerId, onChange }: ShiftProps) {
   const can = useCan();
+  const history = can('cash.read');
   const [current, setCurrent] = useState<Shift | ForeignShift | null>();
   const [list, setList] = useState<ShiftRow[]>([]);
   const [report, setReport] = useState<Shift>();
@@ -75,12 +81,28 @@ export function CashShifts({ businessId, registerId, onChange }: { businessId: s
     const [c, l] = await Promise.all([
       api<Shift | ForeignShift | null>(`${base}/registers/${registerId}/shifts/current`),
       // Historiku dhe barazimet e të gjithë arkëtarëve: vetëm mbikëqyrësi dhe kontabilisti
-      can('cash.read') ? api<{ shifts: ShiftRow[] }>(`${base}/registers/${registerId}/shifts`) : Promise.resolve({ shifts: [] }),
+      history ? api<{ shifts: ShiftRow[] }>(`${base}/registers/${registerId}/shifts`) : Promise.resolve({ shifts: [] }),
     ]);
+    if (!Array.isArray(l?.shifts) || (c !== null && (
+      !c?.id || c.status !== 'open' || !Number.isFinite(Date.parse(c.openedAt)) ||
+      (!('foreign' in c) && (!c.register?.name || !Array.isArray(c.movements) || !Array.isArray(c.coupons)))
+    ))) throw new Error('Të dhënat e turnit janë të paplota.');
     setCurrent(c);
     setList(l.shifts);
-  }, [base, registerId]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setReport(undefined); load().catch((e) => setError(e.message)); }, [load]);
+  }, [base, registerId, history]);
+  const refresh = useCallback(async () => {
+    setError(undefined);
+    setCurrent(undefined);
+    setBusy(true);
+    try {
+      await load();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Nuk u lexua gjendja e turnit. Kontrollo lidhjen dhe provo përsëri.');
+    } finally {
+      setBusy(false);
+    }
+  }, [load]);
+  useEffect(() => { void refresh(); }, [refresh]);
 
   const act = async (path: string, body: object) => {
     setBusy(true);
@@ -88,10 +110,15 @@ export function CashShifts({ businessId, registerId, onChange }: { businessId: s
     try {
       const r = await api<Shift>(path, { method: 'POST', json: body });
       if (r.status === 'closed') setReport(r);
-      await load();
       onChange();
+      await refresh();
     } catch (e) {
-      setError((e as Error).message);
+      if (e instanceof ApiError && e.status < 500) {
+        setError(e.message);
+      } else {
+        setCurrent(undefined);
+        setError('Veprimi nuk u konfirmua. Rilexo gjendjen e turnit para se të vazhdosh.');
+      }
     } finally {
       setBusy(false);
     }
@@ -99,7 +126,11 @@ export function CashShifts({ businessId, registerId, onChange }: { businessId: s
 
   return (
     <div className="space-y-4">
-      {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {error && <div role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-700">
+        <p>{error}</p>
+        <button type="button" className="btn-secondary mt-2" disabled={busy} onClick={refresh}>Provo përsëri</button>
+      </div>}
+      {current === undefined && !error && <p role="status">Duke lexuar gjendjen e turnit…</p>}
       {current === null && can('cash.shift') && (
         <div className="card space-y-3">
           <h2 className="font-medium">Hap turnin</h2>
