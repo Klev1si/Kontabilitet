@@ -34,6 +34,7 @@ import { ReportsService } from './reports/reports.service';
 import { YearsController } from './years/years.controller';
 import { YearsService } from './years/years.service';
 import { AtkClient } from './fiscal/atk-client';
+import { InternalXZController } from './fiscal/internal-xz.controller';
 import { FiscalController } from './fiscal/fiscal.controller';
 import { FiscalScheduler } from './fiscal/fiscal.scheduler';
 import { FiscalKeyStore } from './fiscal/key-store';
@@ -90,7 +91,7 @@ import { OwnerTaxController } from './owner-tax/owner-tax.controller';
 
 @Module({
   imports: [DbModule, AuthModule],
-  controllers: [SefDeveloperController, AgreementsController, OwnerTaxController, BusinessesController, LedgerController, InvoicesController, CreditNotesController, CustomsController, BankController, VatController, OpeningController, CashController, ReportsController, YearsController, FiscalController, PayrollController, InventoryController, DashboardController, RemindersController, NotificationsController, MembersController, InvitationsController, AssetsController, ExportsController, WithholdingController, PrepaymentsController, AnnualReturnController, FiscalBackupController, FiscalOfflineController, DeclarationsController, AuditController, LoginsController, AttachmentsController, InvoiceDocumentsController, CreditNoteDocumentsController, PortalController, BusinessCalendarController, CalendarController, OcrController, AnalyticsController, ProjectsController, EInvoiceController, BankConnectionsController],
+  controllers: [InternalXZController, SefDeveloperController, AgreementsController, OwnerTaxController, BusinessesController, LedgerController, InvoicesController, CreditNotesController, CustomsController, BankController, VatController, OpeningController, CashController, ReportsController, YearsController, FiscalController, PayrollController, InventoryController, DashboardController, RemindersController, NotificationsController, MembersController, InvitationsController, AssetsController, ExportsController, WithholdingController, PrepaymentsController, AnnualReturnController, FiscalBackupController, FiscalOfflineController, DeclarationsController, AuditController, LoginsController, AttachmentsController, InvoiceDocumentsController, CreditNoteDocumentsController, PortalController, BusinessCalendarController, CalendarController, OcrController, AnalyticsController, ProjectsController, EInvoiceController, BankConnectionsController],
   providers: [OwnerTaxService, LedgerService, InvoicesService, CreditNotesService, CustomsService, BankService, VatService, OpeningService, CashService, ReportsService, YearsService, FiscalService, FiscalScheduler, { provide: FiscalKeyStore, useFactory: () => new FiscalKeyStore() }, AtkClient, PayrollService, InventoryService, ItemImportService, DashboardService, Mailer, RemindersService, RemindersScheduler, MembersService, AssetsService, ExportsService, WithholdingService, PrepaymentsService, AnnualReturnService, FiscalBackupService, FiscalOfflineService, DeclarationsService, AuditService, AttachmentsService, AttachmentStorage, CashShiftsService, InvoiceDocumentsService, CreditNoteDocumentsService, PortalService, CalendarService, OcrService, AnalyticsService, ProjectsService, EInvoiceService, BankConnectionsService, BankSyncScheduler, BusinessGuard],
 })
 export class AppModule {}

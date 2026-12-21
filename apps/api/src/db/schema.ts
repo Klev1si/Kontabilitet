@@ -1312,10 +1312,24 @@ export const fiscalBackupCoupons = pgTable('fiscal_backup_coupons', {
     and (${t.status} = 'void') = (${t.voidReason} is not null)`),
 ]);
 
-/**
- * Shitjet e arkës pa lidhje: shfletuesi i ruan kur serveri nuk arrihet dhe i dërgon më vonë.
- * Kuponi fiskal krijohet në sinkronizim me kohën e shitjes; `client_id` i kuponit e bën dërgimin e përsëritur të padëmshëm.
- */
+/** Raport i brendshëm i arkës në çastin e mbylljes. */
+export const fiscalInternalZ = pgTable('fiscal_internal_z', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessId: uuid('business_id').notNull().references(() => businesses.id),
+  registerId: uuid('register_id').notNull().references(() => cashRegisters.id),
+  environment: fiscalEnv('environment').notNull(),
+  reportDate: date('report_date').notNull(),
+  number: integer('number').notNull(),
+  closedBy: uuid('closed_by').notNull().references(() => users.id),
+  closedAt: timestamp('closed_at', { withTimezone: true }).defaultNow().notNull(),
+  snapshot: jsonb('snapshot').notNull(),
+}, t => [
+  uniqueIndex('internal_z_day').on(t.businessId, t.registerId, t.environment, t.reportDate),
+  uniqueIndex('internal_z_number').on(t.businessId, t.environment, t.number),
+  check('internal_z_positive', sql`${t.number} > 0`),
+]);
+
+/** Shitjet e arkës pa lidhje të regjistruara gjatë sinkronizimit. */
 export const fiscalOfflineSales = pgTable('fiscal_offline_sales', {
   id: uuid('id').primaryKey().defaultRandom(),
   businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),

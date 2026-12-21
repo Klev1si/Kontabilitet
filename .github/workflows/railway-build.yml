@@ -1,7 +1,7 @@
 name: Railway build
 on:
   pull_request:
-    branches: [main]
+    branches: [main, codex/sef-phase82]
 
 permissions:
   contents: read

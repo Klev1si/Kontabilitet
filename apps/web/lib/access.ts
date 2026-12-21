@@ -16,7 +16,7 @@ const ROUTES: [RegExp, Need][] = [
   [/^invoices\/[^/]+\/edit$/, 'invoices.create'],
   [/^credit-notes\/new$/, 'invoices.issue'],
   [/^(sales|purchases|farmers|imports|partners|reminders|invoices|credit-notes|purchase-credit-notes)(\/|$)/, 'invoices.read'],
-  [/^fiscal\/backup(\/|$)/, 'fiscal.read'],
+  [/^fiscal\/(backup|xz)(\/|$)/, 'fiscal.read'],
   [/^fiscal(\/|$)/, ['fiscal.read', 'fiscal.issue']],
   [/^inventory(\/|$)/, 'inventory.read'],
   [/^bank(\/|$)/, 'bank.read'],

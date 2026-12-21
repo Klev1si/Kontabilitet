@@ -115,7 +115,8 @@ function Fiscal() {
             Kuponët nënshkruhen me çelësin e pajisjes, dërgohen te ATK dhe postohen menjëherë në arkë, të hyra dhe TVSH.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+        {can('fiscal.read') && can('cash.read') && <Link className="btn-secondary" href={`/b/${businessId}/fiscal/xz`}>Raportet X / Z</Link>}
         {can('fiscal.read') && <Link className="btn-secondary" href={`/b/${businessId}/fiscal/report`}>Raporti i kontrollit</Link>}
         {can('fiscal.read') && <Link className="btn-secondary" href={`/b/${businessId}/fiscal/backup`}>Blloku rezervë</Link>}
         {settings && (
