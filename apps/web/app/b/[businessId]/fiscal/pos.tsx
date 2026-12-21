@@ -135,7 +135,9 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, cameraAllowe
   const cashDue = total - cardCents;
   const cashGiven = cash.trim() ? units(cash, 2) : cashDue > 0n ? cashDue : 0n;
   const change = cashGiven !== null ? cashGiven - cashDue : null;
-  const canIssue = !busy && deviceId && filled.length > 0 && !invalid && total > 0n && cardCents <= total && change !== null && change >= 0n;
+  const selectedDevice = devices.find(d => d.id === deviceId);
+  const certificate = selectedDevice?.certificate;
+  const canIssue = !busy && !!selectedDevice && !certificate?.blocked && filled.length > 0 && !invalid && total > 0n && cardCents <= total && change !== null && change >= 0n;
 
   const vatPreview = useMemo(() => {
     const by = new Map<TaxCode, bigint>();
@@ -323,6 +325,9 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, cameraAllowe
         )}
         {change !== null && change < 0n && <p className="text-sm text-red-700">Mungojnë {eur(fromCents(-change))} €.</p>}
         {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+        {(certificate?.blocked || certificate?.status === 'expiring') && (
+          <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">{certificate.label}. {certificate.blocked && 'Lëshimi është bllokuar.'}</p>
+        )}
         <button className="btn w-full py-3 text-base" disabled={!canIssue} onClick={issue}>{busy ? 'Duke lëshuar…' : 'Lësho kuponin fiskal (F12)'}</button>
       </div>
     </div>

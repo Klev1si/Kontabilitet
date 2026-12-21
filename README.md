@@ -665,6 +665,24 @@ i ATK-së; ndryshohen te `apps/api/src/common/backup-coupons.ts`. Protokolli i A
 lidhja ruhet vetëm në aplikacion; nuk është provuar nëse ATK-ja e pranon një kupon me kohë disa ditë më të vjetër
 (nëse jo, kuponi del "i refuzuar").
 
+### Gjendja e pajisjeve (SEF 8.3)
+
+Te **Fiskalizimi → Pajisjet dhe cilësimet → Gjendja e pajisjeve**, rifresko gjendjen
+për të parë certifikatën, kuponët në pritje, refuzimet dhe dërgimin e fundit me sukses.
+Koha e fundit nuk garanton lidhje aktive. Simulimi funksionon pa certifikatë.
+
+Për çdo POS të biznesit në Test dhe Prodhim kontrollohen lexueshmëria, periudha e
+vlefshmërisë dhe përputhja e çelësit publik. Paralajmërimi 30 ditë para skadimit
+është zgjedhje e aplikacionit. Këto kontrolle lokale nuk verifikojnë revokimin ose
+zinxhirin e besimit të autoritetit. Nëse kontrolli dështon, ndalohen lëshimi dhe
+ridërgimi për POS-in përkatës. Kuponët ekzistues mbeten në pritje. Mos i rilësho
+si shitje të reja. Verifiko gjendjen me ATK para ndërhyrjes në pajisje.
+
+Me lejet `fiscal.read` dhe `audit.read`, zgjidh **Historiku i dërgimeve** dhe datën
+e fillimit të tentativës sipas orës së Kosovës. **Shkarko JSON** eksporton të dhënat
+e shfaqura për atë POS dhe ditë. Një fillim pa rezultat të regjistruar nuk dëshmon
+refuzim. Verifikoje në portal. Tentativat para aktivizimit të auditimit nuk rindërtohen.
+
 ### Kuponi fiskal dhe printimi (SEF 8.2)
 
 - Migrimi 0075 shton të dhënat e lëshuesit dhe arsyen e anulimit. Shitjet e kaluara

@@ -1,9 +1,10 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { buildControlReport } from './control-report';
+import { inspectCertificate, requireCertificate } from './pos-certificate';
 import Decimal from 'decimal.js';
 import { createHash, randomUUID, scrypt } from 'node:crypto';
 import { promisify } from 'node:util';
-import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, lte, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { cashLimitOn, fmtEur } from '../common/cash-limit';
 import type { BusinessContext } from '../businesses/business-access';
@@ -167,6 +168,33 @@ export class FiscalService {
 
   // ---------- Pajisjet (POS) ----------
 
+  deviceHealth(ctx: BusinessContext) {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async tx => (await tx.execute(sql`
+      select device_id as "deviceId", count(*) filter(where status='pending')::int as pending,
+        count(*) filter(where status='rejected')::int as rejected, max(sent_at) as "lastSent"
+      from fiscal_coupons where business_id=${ctx.businessId} group by device_id`)).rows);
+  }
+
+  attempts(ctx: BusinessContext, deviceId: string, date: string) {
+    if (!ctx.permissions.includes('fiscal.read')) throw new ForbiddenException();
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async tx => (await tx.execute(sql`
+      select a.data->>'attemptId' as id, c.coupon_no::text as "couponNo", c.environment,
+        a.data->>'attempt' as attempt, a.data->>'startedAt' as "startedAt",
+        a.data->>'scheduled' as scheduled, e.data->>'finishedAt' as "finishedAt",
+        coalesce(e.data->>'outcome','unknown') as outcome, e.data->>'httpStatus' as http,
+        e.data->>'transactionNo' as "transactionNo"
+      from audit_log a
+      join fiscal_coupons c on c.id=a.entity_id and c.business_id=a.business_id
+      left join audit_log e on e.business_id=a.business_id and e.entity_id=a.entity_id
+        and e.entity=a.entity and e.action in ('send_sent','send_pending','send_rejected')
+        and e.data->>'attemptId'=a.data->>'attemptId'
+      where a.business_id=${ctx.businessId} and a.entity='fiscal_coupon' and a.action='send_started'
+        and c.device_id=${deviceId}
+        and a.at >= (${date}::date::timestamp at time zone 'Europe/Belgrade')
+        and a.at < ((${date}::date + 1)::timestamp at time zone 'Europe/Belgrade')
+      order by a.seq desc`)).rows);
+  }
+
   listDevices(ctx: BusinessContext) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => (await
       tx.select({
@@ -175,14 +203,16 @@ export class FiscalService {
         cashRegisterId: fiscalDevices.cashRegisterId, cashRegisterName: cashRegisters.name,
         revenueAccountId: fiscalDevices.revenueAccountId, revenueAccountCode: accounts.code,
         hasCertificate: sql<boolean>`${fiscalDevices.certificatePem} is not null`, createdAt: fiscalDevices.createdAt,
-        keyRef: fiscalDevices.privateKeyEnc,
+        keyRef: fiscalDevices.privateKeyEnc, publicKeyPem: fiscalDevices.publicKeyPem, certificatePem: fiscalDevices.certificatePem,
       })
         .from(fiscalDevices)
         .innerJoin(cashRegisters, eq(cashRegisters.id, fiscalDevices.cashRegisterId))
         .innerJoin(accounts, eq(accounts.id, fiscalDevices.revenueAccountId))
         .orderBy(desc(fiscalDevices.active), asc(fiscalDevices.branchId), asc(fiscalDevices.posId)))
       // Referenca e çelësit nuk del jashtë; tregohet vetëm ku ruhet
-      .map(({ keyRef, ...d }) => ({ ...d, keyStore: keyStoreOf(keyRef) })),
+      .map(({ keyRef, publicKeyPem, certificatePem, ...d }) => ({
+        ...d, keyStore: keyStoreOf(keyRef), certificate: inspectCertificate({ environment: d.environment, publicKeyPem, certificatePem }),
+      })),
     );
   }
 
@@ -223,6 +253,7 @@ export class FiscalService {
           business_name: v.business_name, business_id: Number(pre.b.nui), verification_code: v.verification_code, csr, ...ids,
         });
         certificatePem = signed.signed_certificate;
+        requireCertificate({ environment: env, publicKeyPem: keys.publicKeyPem, certificatePem });
       } catch (e) {
         if (keys) await this.keyStore.discard(keys.ref);
         if (e instanceof AtkError) throw new BadRequestException(`Regjistrimi i POS-it te ATK dështoi: ${e.message}`);
@@ -244,6 +275,11 @@ export class FiscalService {
 
   updateDevice(ctx: BusinessContext, id: string, input: z.infer<typeof DeviceUpdateSchema>) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      if (input.active) {
+        const [device] = await tx.select({ environment: fiscalDevices.environment, publicKeyPem: fiscalDevices.publicKeyPem,
+          certificatePem: fiscalDevices.certificatePem }).from(fiscalDevices).where(eq(fiscalDevices.id, id));
+        if (device) requireCertificate(device);
+      }
       const r = await tx.update(fiscalDevices).set(input).where(eq(fiscalDevices.id, id)).returning({ id: fiscalDevices.id });
       if (!r.length) throw new NotFoundException('Pajisja nuk u gjet');
       await this.ledger.audit(tx, ctx, 'update', 'fiscal_device', id, input);
@@ -462,10 +498,12 @@ export class FiscalService {
     const [d] = await tx.select({
       id: fiscalDevices.id, environment: fiscalDevices.environment, branchId: fiscalDevices.branchId, posId: fiscalDevices.posId,
       location: fiscalDevices.location, active: fiscalDevices.active, privateKeyEnc: fiscalDevices.privateKeyEnc,
+      certificatePem: fiscalDevices.certificatePem, publicKeyPem: fiscalDevices.publicKeyPem,
       revenueAccountId: fiscalDevices.revenueAccountId, cashAccountId: cashRegisters.ledgerAccountId,
     }).from(fiscalDevices).innerJoin(cashRegisters, eq(cashRegisters.id, fiscalDevices.cashRegisterId)).where(eq(fiscalDevices.id, id));
     if (!d) throw new NotFoundException('Pajisja nuk u gjet');
     if (!d.active) throw new BadRequestException('Pajisja është çaktivizuar');
+    requireCertificate(d);
     return d;
   }
 
@@ -514,8 +552,14 @@ export class FiscalService {
       type: c.type, time: Math.floor(now.getTime() / 1000), referenceNo: BigInt(c.reference?.couponNo ?? 0), items: c.items, payments: c.payments,
     });
     // Nënshkrimi bëhet aty ku ruhet çelësi (lokalisht i dekriptuar në memorie, ose në KMS pa dalë prej andej)
+    requireCertificate(device);
     const signature = await this.keyStore.signBase64(device.privateKeyEnc, built.posBase64);
-    const qrCode = `${built.citizenBase64}|${await this.keyStore.signBase64(device.privateKeyEnc, built.citizenBase64)}`;
+    const citizenSignature = await this.keyStore.signBase64(device.privateKeyEnc, built.citizenBase64);
+    if (!verifyBase64(built.posBase64, signature, device.publicKeyPem) ||
+        !verifyBase64(built.citizenBase64, citizenSignature, device.publicKeyPem)) {
+      throw new BadRequestException('Nënshkrimi nuk përputhet me çelësin e POS-it.');
+    }
+    const qrCode = `${built.citizenBase64}|${citizenSignature}`;
 
     // Regjistrimi kontabël: shitja → arka/kartelat në debi, të hyrat dhe TVSH në kredi; anulimi → storno e shitjes.
     let entryId: string;
@@ -619,15 +663,23 @@ export class FiscalService {
   }
 
   private async sendPendingNow(ctx: BusinessContext, limit: number) {
-    const pending = await this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) =>
-      tx.select({ id: fiscalCoupons.id, environment: fiscalCoupons.environment, details: fiscalCoupons.detailsB64, signature: fiscalCoupons.signature,
+    const pending = await this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      // Keep blocked receipts pending without starving other registers or recording a fictitious send.
+      const devices = await tx.select({ id: fiscalDevices.id, environment: fiscalDevices.environment,
+        publicKeyPem: fiscalDevices.publicKeyPem, certificatePem: fiscalDevices.certificatePem }).from(fiscalDevices);
+      const blocked = devices.filter(d => inspectCertificate(d).blocked).map(d => d.id);
+      return tx.select({ id: fiscalCoupons.id, environment: fiscalCoupons.environment, details: fiscalCoupons.detailsB64, signature: fiscalCoupons.signature,
+        certificatePem: fiscalDevices.certificatePem,
         couponNo: fiscalCoupons.couponNo, publicKey: fiscalDevices.publicKeyPem, total: fiscalCoupons.total,
         deviceId: fiscalCoupons.deviceId, attempts: fiscalCoupons.attempts })
         .from(fiscalCoupons).innerJoin(fiscalDevices, eq(fiscalDevices.id, fiscalCoupons.deviceId))
-        .where(eq(fiscalCoupons.status, 'pending')).orderBy(asc(fiscalCoupons.environment), asc(fiscalCoupons.couponNo)).limit(limit));
+        .where(and(eq(fiscalCoupons.status, 'pending'), blocked.length ? notInArray(fiscalCoupons.deviceId, blocked) : undefined))
+        .orderBy(asc(fiscalCoupons.environment), asc(fiscalCoupons.couponNo)).limit(limit);
+    });
     let sent = 0;
     let failed = 0;
     for (const p of pending) {
+      if (inspectCertificate({ ...p, publicKeyPem: p.publicKey }).blocked) continue;
       const attempt = {
         attemptId: randomUUID(), attempt: p.attempts + 1, environment: p.environment, deviceId: p.deviceId,
         couponNo: p.couponNo, total: p.total, startedAt: new Date().toISOString(), scheduled: ctx.role === 'system',

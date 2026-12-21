@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { DeviceHealth } from './device-health';
 import { useEffect, useState } from 'react';
 import { api, type Account, type CashRegister } from '@/lib/api';
 import { ENV_LABEL, KEY_STORE_LABEL, type FiscalDevice, type FiscalEnv, type FiscalSettings } from '@/lib/fiscal';
@@ -82,6 +83,7 @@ export function Setup({ businessId, settings, devices, canManage, onChange }: {
     <div className="space-y-6">
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {notice && <p className="rounded-md bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
+      <DeviceHealth businessId={businessId} devices={devices} refresh={onChange} />
 
       <section className="card space-y-4">
         <h2 className="text-lg font-semibold">Mjedisi i fiskalizimit</h2>
@@ -198,11 +200,11 @@ export function Setup({ businessId, settings, devices, canManage, onChange }: {
                   <td>{d.location}</td>
                   <td>{d.cashRegisterName}</td>
                   <td>{d.revenueAccountCode}</td>
-                  <td>{ENV_LABEL[d.environment]}{d.hasCertificate && <span className="ml-1 text-xs text-green-700" title="Certifikata nga ATK">✓ cert.</span>}
+                  <td>{ENV_LABEL[d.environment]}
                     <div className={`text-xs ${d.keyStore === 'aws-kms' ? 'text-green-700' : 'text-slate-500'}`}>{KEY_STORE_LABEL[d.keyStore]}</div></td>
                   <td className="space-x-3 whitespace-nowrap text-right">
                     {canManage && d.active && d.environment === 'test' && settings.environment === 'test' && (
-                      <button className="text-xs text-blue-700 hover:underline" disabled={busy} onClick={() => selfTest(d)}>Prova me ATK</button>
+                      <button className="text-xs text-blue-700 hover:underline" disabled={busy || d.certificate?.blocked} onClick={() => selfTest(d)}>Prova me ATK</button>
                     )}
                     {canManage && <button className="text-xs text-slate-500 hover:text-slate-900" disabled={busy} onClick={() => toggle(d)}>{d.active ? 'Çaktivizo' : 'Aktivizo'}</button>}
                   </td>

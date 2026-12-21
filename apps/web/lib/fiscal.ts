@@ -20,6 +20,7 @@ export const KEY_STORE_LABEL: Record<KeyStore, string> = { local: 'Çelës lokal
 export type FiscalSettings = { environment: FiscalEnv; fiscalizationNo: string | null; applicationId: string | null; keyStore?: KeyStore; cameraScanner?: boolean };
 
 export type FiscalDevice = {
+  certificate?: { status: string; blocked: boolean; label: string; expiresAt: string | null };
   id: string; name: string; environment: FiscalEnv; branchId: number; posId: number; location: string; active: boolean;
   cashRegisterId: string; cashRegisterName: string; revenueAccountId: string; revenueAccountCode: string; hasCertificate: boolean; createdAt: string; keyStore: KeyStore;
 };
