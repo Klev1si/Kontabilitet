@@ -518,7 +518,7 @@ Te **Faturë blerjeje** butoni "Lexo faturën (PDF/foto)" plotëson furnitorin, 
 
 ### Aplikacioni në telefon (PWA)
 
-Kontabilist instalohet si aplikacion (Chrome/Edge/Android: "Instalo aplikacionin" lart ose te menyja; iPhone: Safari → Ndaj → Shto në ekranin bazë) dhe hapet pa shiritin e shfletuesit.
+Klemora instalohet si aplikacion (Chrome/Edge/Android: "Instalo aplikacionin" lart ose te menyja; iPhone: Safari → Ndaj → Shto në ekranin bazë) dhe hapet pa shiritin e shfletuesit.
 
 - **Dërgo dokument** (`/share`): "Fotografo" hap kamerën direkt; ose zgjidhen PDF/foto. Pas instalimit, Kontabilist del te **Ndaj** i galerisë, email-it dhe aplikacioneve të skanimit: skedarët mbahen në telefon derisa përdoruesi zgjedh biznesin (edhe nëse duhet të kyçet më parë) dhe shkojnë te Dokumentet.
 - Pa lidhje shfaqet faqja "Pa lidhje"; arka punon si më parë pa lidhje. Në dalje fshihen kopjet në telefon.
