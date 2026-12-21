@@ -62,7 +62,7 @@ export class RecoveryController {
     const link = origin + '/reset-password#' + token;
     const note = 'Lidhja vlen 15 minuta. Nëse nuk e kërkove këtë ndryshim, shpërfille këtë email.';
     await this.mailer.send({
-      to: user.email, subject: 'KM Kontabiliteti – Rivendos fjalëkalimin',
+      to: user.email, subject: 'Klemora – Rivendos fjalëkalimin',
       text: link + '\n\n' + note, html: '<p><a href="' + link + '">Rivendos fjalëkalimin</a></p><p>' + note + '</p>',
     });
   }

@@ -30,7 +30,7 @@ const BOLD = 'Helvetica-Bold';
 export function renderInvoicePdf(p: InvoicePdfInput): Promise<Buffer> {
   const { business: b, invoice: inv } = p;
   const title = `${b.vatRegistered ? 'Faturë tatimore' : 'Faturë'} ${inv.number ?? '(draft)'}`;
-  const pdf = new PDFDocument({ size: 'A4', margins: { top: M, bottom: M, left: M, right: M }, bufferPages: true, info: { Title: title, Author: b.name, Creator: 'Kontabilist' } });
+  const pdf = new PDFDocument({ size: 'A4', margins: { top: M, bottom: M, left: M, right: M }, bufferPages: true, info: { Title: title, Author: b.name, Creator: 'Klemora' } });
   const chunks: Buffer[] = [];
   pdf.on('data', (c: Buffer) => chunks.push(c));
   const done = new Promise<Buffer>((resolve) => pdf.on('end', () => resolve(Buffer.concat(chunks))));

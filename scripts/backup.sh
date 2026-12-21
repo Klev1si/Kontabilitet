@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Kopja rezervë e bazës së të dhënave të Kontabilist.
+# Kopja rezervë e bazës së të dhënave të Klemora.
 #
 #   scripts/backup.sh                    # me DATABASE_ADMIN_URL nga apps/api/.env
 #   BACKUP_DIR=/mnt/backup KEEP_DAYS=60 scripts/backup.sh

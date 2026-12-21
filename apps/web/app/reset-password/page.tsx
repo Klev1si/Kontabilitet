@@ -1,5 +1,6 @@
 'use client';
 
+import { BrandLogo } from '@/components/brand-logo';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
@@ -35,6 +36,7 @@ export default function ResetPassword() {
   }
 
   return <main className="mx-auto mt-12 max-w-sm space-y-5 px-4">
+    <BrandLogo />
     <h1 className="text-2xl font-semibold">Rivendos fjalëkalimin</h1>
     {done ? <p role="status">Fjalëkalimi u ndryshua. Kyçu përsëri me fjalëkalimin e ri.</p> : token === undefined ? null : !token ?
       <p>Hap lidhjen e plotë nga emaili ose kërko një lidhje të re.</p> :

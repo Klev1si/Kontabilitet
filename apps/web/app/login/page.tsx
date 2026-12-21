@@ -1,5 +1,6 @@
 'use client';
 
+import { BrandLogo } from '@/components/brand-logo';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -64,8 +65,9 @@ export default function LoginPage() {
 
   return (
     <main className="mx-auto mt-12 max-w-sm px-4 sm:mt-24">
+      <BrandLogo />
       <div className="mb-6 flex items-center justify-between gap-2">
-        <h1 className="text-2xl font-semibold">Kyçu në KM Kontabiliteti</h1>
+        <h1 className="text-2xl font-semibold">Kyçu në llogari</h1>
         <ThemePicker compact />
       </div>
       {!challenge ? (
@@ -86,7 +88,7 @@ export default function LoginPage() {
             <p className="mt-1 text-sm text-slate-600">
               {useRecovery
                 ? 'Shkruaj një nga kodet rezervë që ruajte kur e aktivizove. Secili kod përdoret vetëm një herë.'
-                : 'Hap aplikacionin e autentifikimit në telefon dhe shkruaj kodin 6-shifror për Kontabilist.'}
+                : 'Hap aplikacionin e autentifikimit në telefon dhe shkruaj kodin 6-shifror për Klemora.'}
             </p>
           </div>
           <div>

@@ -27,7 +27,7 @@ export async function runMigrations(url = process.env.DATABASE_ADMIN_URL) {
     await waitForDatabase(pool);
     const legacy = await pool.query("select exists (select 1 from pg_enum where enumtypid = to_regtype('public.invoice_kind') and enumlabel = 'sale') as incompatible");
     if (legacy.rows[0].incompatible) {
-      throw new Error('Skema e vjetër e faturave nuk përputhet. Përdor një bazë të re për KM Kontabiliteti.');
+      throw new Error('Skema e vjetër e faturave nuk përputhet. Përdor një bazë të re për Klemora.');
     }
     const db = drizzle(pool);
     await migrate(db, { migrationsFolder: path.join(__dirname, '../../drizzle') });

@@ -47,7 +47,7 @@ export class FiscalKeyStore {
       return { ref: encryptKey(k.privateKeyPem), publicKeyPem: k.publicKeyPem, kind: 'local' };
     }
     const created = await this.kms().send(new CreateKeyCommand({
-      KeySpec: 'ECC_NIST_P256', KeyUsage: 'SIGN_VERIFY', Description: `Kontabilist: çelësi fiskal ${label}`.slice(0, 8192),
+      KeySpec: 'ECC_NIST_P256', KeyUsage: 'SIGN_VERIFY', Description: `Klemora: çelësi fiskal ${label}`.slice(0, 8192),
       Tags: [{ TagKey: 'app', TagValue: 'kontabilist-fiscal' }],
     }));
     const meta = created.KeyMetadata as { Arn?: string; KeyId?: string } | undefined;

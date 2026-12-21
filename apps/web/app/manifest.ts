@@ -4,8 +4,8 @@ import type { MetadataRoute } from 'next';
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: '/',
-    name: 'KM Kontabiliteti',
-    short_name: 'KM Kontabiliteti',
+    name: 'Klemora',
+    short_name: 'Klemora',
     description: 'Kontabiliteti për zyrat dhe bizneset në Kosovë',
     lang: 'sq',
     start_url: '/',

@@ -13,7 +13,7 @@ import { sefReason } from '../src/fiscal/sef-diagnostic';
 
 const path = '/sef/developer';
 const input = {
-  applicant: 'individual', fullName: 'Test SEF', email: 'sef-retest@test.ks', software: 'KM', version: '1.0',
+  applicant: 'individual', fullName: 'Test SEF', email: 'sef-retest@test.ks', software: 'Klemora', version: '1.0',
   personalNumber: '1234567890', applicationId: '313045805089', fiscalizationNo: '123456789012',
   branchId: 1, posId: 8, location: 'Prishtinë', previousTest: '2026-10-03',
 };

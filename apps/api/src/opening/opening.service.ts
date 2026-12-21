@@ -39,7 +39,7 @@ const RECEIVABLES = CONTROL_ACCOUNTS.receivables;
 const PAYABLES = CONTROL_ACCOUNTS.payables;
 
 /**
- * Gjendja fillestare: saldot e llogarive në datën kur biznesi fillon në Kontabilist, dhe faturat e papaguara
+ * Gjendja fillestare: saldot e llogarive në datën kur biznesi fillon në Klemora, dhe faturat e papaguara
  * nga më parë. 1200 dhe 2100 nuk shkruhen me dorë: dalin nga faturat, që pagesat të përputhen me to te Banka.
  */
 @Injectable()
@@ -171,7 +171,7 @@ export class OpeningService {
         const clash = await tx.select({ number: invoices.number }).from(invoices)
           .where(and(eq(invoices.kind, 'sales'), inArray(invoices.number, salesNumbers), sql`not (${invoices.opening} and ${invoices.status} = 'cancelled')`));
         if (clash.length) {
-          throw new BadRequestException(`Numri ${clash.map((c) => c.number).join(', ')} i përket një fature shitjeje që ekziston në Kontabilist`);
+          throw new BadRequestException(`Numri ${clash.map((c) => c.number).join(', ')} i përket një fature shitjeje që ekziston në Klemora`);
         }
       }
       if ((counts.sales && !control[RECEIVABLES]) || (counts.purchase && !control[PAYABLES])) {

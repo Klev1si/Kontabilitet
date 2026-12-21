@@ -9,7 +9,7 @@ import { sefDeveloperProfiles } from '../src/db/schema';
 const path = '/sef/developer';
 const data = {
   applicant: 'individual', fullName: 'Test Individual', email: 'sef1@test.ks',
-  software: 'KM-Kontabiliteti', version: '1.0.0', personalNumber: '1234567890',
+  software: 'Klemora', version: '1.0.0', personalNumber: '1234567890',
   applicationId: '313045805089', fiscalizationNo: '123456789012',
   branchId: 1, posId: 2, location: 'Prishtinë', previousTest: '2026-10-03',
 };

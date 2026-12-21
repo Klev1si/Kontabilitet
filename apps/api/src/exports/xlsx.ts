@@ -83,7 +83,7 @@ function writeSection(ws: ExcelJS.Worksheet, doc: TableDoc, s: Section) {
 
 export async function renderXlsx(doc: TableDoc): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Kontabilist';
+  wb.creator = 'Klemora';
   wb.created = new Date();
   const used = new Set<string>();
   doc.sections.forEach((s, i) => writeSection(wb.addWorksheet(sheetName(s.title ?? doc.title, i, used)), doc, s));

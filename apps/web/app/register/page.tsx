@@ -1,5 +1,6 @@
 'use client';
 
+import { BrandLogo } from '@/components/brand-logo';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -13,6 +14,7 @@ export default function RegisterPage() {
   if (status === 'open') return <RegisterForm />;
   return (
     <main className="mx-auto max-w-md px-5 py-16">
+      <BrandLogo />
       <p role="status" className="mb-4">
         {status === 'loading' ? 'Po kontrollojmë regjistrimin…'
           : status === 'closed' ? 'Regjistrimi publik është mbyllur. Nëse ke ftesë, përdor lidhjen e ftesës.'

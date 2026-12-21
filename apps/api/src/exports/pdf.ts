@@ -14,7 +14,7 @@ const SIZE = 8;
 export function renderPdf(doc: TableDoc, now = new Date()): Promise<Buffer> {
   const pdf = new PDFDocument({
     size: 'A4', layout: doc.landscape ? 'landscape' : 'portrait', margins: { top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN },
-    bufferPages: true, info: { Title: doc.title, Author: doc.business.name, Creator: 'Kontabilist' },
+    bufferPages: true, info: { Title: doc.title, Author: doc.business.name, Creator: 'Klemora' },
   });
   const chunks: Buffer[] = [];
   pdf.on('data', (c: Buffer) => chunks.push(c));
@@ -109,7 +109,7 @@ export function renderPdf(doc: TableDoc, now = new Date()): Promise<Buffer> {
     pdf.page.margins.bottom = 0; // që teksti i fundit të mos hapë faqe të re
     const fy = pdf.page.height - MARGIN - 8;
     pdf.font(FONT).fontSize(7).fillColor('#64748b');
-    pdf.text(`${doc.title} · ${doc.business.name} · gjeneruar më ${stamp} me Kontabilist`, left, fy, { width: width - 80, lineBreak: false });
+    pdf.text(`${doc.title} · ${doc.business.name} · gjeneruar më ${stamp} me Klemora`, left, fy, { width: width - 80, lineBreak: false });
     pdf.text(`Faqja ${i + 1} nga ${range.count}`, left + width - 80, fy, { width: 80, align: 'right', lineBreak: false });
   }
   pdf.end();

@@ -71,7 +71,7 @@ export default function DeveloperPage() {
           <legend className="mb-3 font-semibold">Aplikuesi dhe softueri</legend>
           <label>Emri dhe mbiemri<input className="input" name="fullName" maxLength={120} required defaultValue={profile?.fullName ?? me.fullName} /></label>
           <label>Email<input className="input" name="email" type="email" required defaultValue={profile?.email ?? me.email} /></label>
-          <label>Emri i SEF<input className="input" name="software" maxLength={100} required defaultValue={profile?.software ?? 'KM-Kontabiliteti'} /></label>
+          <label>Emri i SEF<input className="input" name="software" maxLength={100} required defaultValue={profile?.software ?? 'Klemora'} /></label>
           <label>Versioni i SEF<input className="input" name="version" maxLength={40} required defaultValue={profile?.version ?? '1.0.0'} /></label>
         </fieldset>
         <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">

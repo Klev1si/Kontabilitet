@@ -348,8 +348,8 @@ export class CalendarService {
       // Ngjarje gjithë-ditore: njoftimi në 09:00, n ditë para afatit
       `TRIGGER:${n === 0 ? 'PT9H' : `-P${n - 1 > 0 ? `${n - 1}D` : ''}T15H`}`, 'END:VALARM',
     ];
-    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Kontabilist//Kalendari i afateve//SQ', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
-      'X-WR-CALNAME:Kontabilist · afatet', 'X-WR-TIMEZONE:Europe/Belgrade', 'REFRESH-INTERVAL;VALUE=DURATION:PT6H', 'X-PUBLISHED-TTL:PT6H'];
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Klemora//Kalendari i afateve//SQ', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+      'X-WR-CALNAME:Klemora · afatet', 'X-WR-TIMEZONE:Europe/Belgrade', 'REFRESH-INTERVAL;VALUE=DURATION:PT6H', 'X-PUBLISHED-TTL:PT6H'];
     for (const i of items) {
       const title = `${i.title} · ${i.businessName}`;
       const alarms = i.kind === 'event' ? [...new Set([i.remindDays ?? 3, 0])] : i.kind === 'payables' || i.kind === 'receivables' ? [0] : days;

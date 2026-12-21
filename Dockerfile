@@ -1,4 +1,4 @@
-# Kontabilist: imazhet e API-së dhe të web-it nga i njëjti Dockerfile.
+# Klemora: imazhet e API-së dhe të web-it nga i njëjti Dockerfile.
 #   docker build --target api -t kontabilist-api .
 #   docker build --target web -t kontabilist-web .
 # (deploy/docker-compose.yml i ndërton vetë.)

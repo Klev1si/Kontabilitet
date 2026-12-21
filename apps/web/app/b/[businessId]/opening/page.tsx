@@ -241,7 +241,7 @@ export default function OpeningPage() {
         <div className="max-w-3xl">
           <h1 className="text-2xl font-semibold">Gjendja fillestare</h1>
           <p className="text-sm text-slate-500">
-            Saldot e llogarive në ditën kur biznesi fillon në Kontabilist (nga bilanci i fundit ose nga programi i vjetër), dhe faturat që ishin
+            Saldot e llogarive në ditën kur biznesi fillon në Klemora (nga bilanci i fundit ose nga programi i vjetër), dhe faturat që ishin
             ende të papaguara. Faturat dalin te Shitjet/Blerjet dhe pagesat e tyre përputhen te Banka; nuk hyjnë në librat e TVSH-së.
           </p>
         </div>

@@ -1,4 +1,4 @@
-# Kontabilist në një server (test): Postgres + migrimet + API + web + Caddy (HTTPS automatik).
+# Klemora në një server (test): Postgres + migrimet + API + web + Caddy (HTTPS automatik).
 #   cd deploy && cp .env.example .env   # ose: bash setup.sh
 #   docker compose up -d --build
 name: kontabilist
@@ -11,7 +11,7 @@ x-api-env: &api-env
   FISCAL_KEY_STORE: local
   FISCAL_RESEND_ENABLED: ${FISCAL_RESEND_ENABLED:-true}
   SMTP_URL: ${SMTP_URL:-}
-  MAIL_FROM: ${MAIL_FROM:-Kontabilist <no-reply@example.com>}
+  MAIL_FROM: ${MAIL_FROM:-Klemora <no-reply@example.com>}
   REMINDERS_ENABLED: ${REMINDERS_ENABLED:-false}
   REMINDERS_HOUR: ${REMINDERS_HOUR:-8}
   OCR_ENGINE: ${OCR_ENGINE:-local}

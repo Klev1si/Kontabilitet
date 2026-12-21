@@ -103,7 +103,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 1rem)' }}>
       <div aria-live="polite">
         <h2 className="flex items-center gap-2 font-semibold"><span className="h-2 w-2 rounded-full bg-green-600" />Version i ri i disponueshëm</h2>
-        <p className="mt-1 text-sm text-slate-600">KM Kontabiliteti · {versionLabel(target)}</p>
+        <p className="mt-1 text-sm text-slate-600">Klemora · {versionLabel(target)}</p>
         {status === 'failed' && <p className="mt-2 text-sm text-amber-800">Lidhja dështoi. Provo përsëri kur të kesh internet.</p>}
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
