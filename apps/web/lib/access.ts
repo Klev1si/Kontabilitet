@@ -12,7 +12,7 @@ export function isPosOnly(access: Access) {
 }
 
 const ROUTES: [RegExp, Need][] = [
-  [/^fiscal$/, ['fiscal.read', 'fiscal.issue', 'dining.terminal']],
+  [/^fiscal$/, ['fiscal.read', 'fiscal.issue', 'dining.terminal', 'dining.prepare']],
   [/^invoices\/new$/, 'invoices.create'],
   [/^invoices\/[^/]+\/edit$/, 'invoices.create'],
   [/^credit-notes\/new$/, 'invoices.issue'],

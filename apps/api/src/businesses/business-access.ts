@@ -37,7 +37,7 @@ export async function resolveAccess(tx: Tx, userId: string, businessId: string) 
     .from(firmMembers)
     .where(and(eq(firmMembers.firmId, b.firmId), eq(firmMembers.userId, userId), inArray(firmMembers.role, ['owner', 'admin'])));
   const scoped = (permissions: Permission[]) => b.categoryKey === 'hospitality'
-    ? permissions : permissions.filter(p => p !== 'dining.terminal');
+    ? permissions : permissions.filter(p => p !== 'dining.terminal' && p !== 'dining.prepare');
   if (fm) return { categoryKey: b.categoryKey, role: `firm_${fm.role}`, permissions: scoped([...PERMISSIONS]) };
   const [m] = await tx
     .select({ role: roles.key, permissions: roles.permissions })

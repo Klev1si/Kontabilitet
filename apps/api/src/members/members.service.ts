@@ -61,7 +61,7 @@ export class MembersService {
   }
 
   private async assertRole(ctx: BusinessContext, tx: Parameters<Parameters<DbService['asUser']>[1]>[0], roleKey: string) {
-    if (roleKey === 'dining_terminal' && ctx.categoryKey !== 'hospitality') {
+    if (['dining_terminal','dining_prep'].includes(roleKey) && ctx.categoryKey !== 'hospitality') {
       throw new BadRequestException('Terminali i sallës përdoret vetëm për restorante dhe bare.');
     }
     const [r] = await tx.select({ key: roles.key, name: roles.name }).from(roles).where(eq(roles.key, roleKey));
@@ -98,7 +98,7 @@ export class MembersService {
         permissionLabels: PERMISSION_LABELS,
         invitations: pending.map((i) => ({ ...i, expired: new Date(i.expiresAt).getTime() <= now })),
         roles: await tx.select({ key: roles.key, name: roles.name, permissions: roles.permissions }).from(roles)
-          .where(ctx.categoryKey === 'hospitality' ? undefined : sql`${roles.key} <> 'dining_terminal'`),
+          .where(ctx.categoryKey === 'hospitality' ? undefined : sql`${roles.key} not in ('dining_terminal','dining_prep')`),
       };
     });
   }

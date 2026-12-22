@@ -98,7 +98,7 @@ export class BusinessesController {
 
   @Get('roles')
   roles() {
-    return this.dbs.db.select().from(roles).where(sql`${roles.key} <> 'dining_terminal'`);
+    return this.dbs.db.select().from(roles).where(sql`${roles.key} not in ('dining_terminal','dining_prep')`);
   }
 
   /** Bizneset që përdoruesi mund të shohë (RLS bën filtrimin). */
@@ -212,7 +212,7 @@ export class BusinessesController {
   @UseGuards(BusinessGuard)
   @RequirePermission('members.manage')
   addMember(@Ctx() ctx: BusinessContext, @Param('businessId') _id: string, @Body(new ZodPipe(AddMemberSchema)) body: z.infer<typeof AddMemberSchema>) {
-    if (body.roleKey === 'dining_terminal' && ctx.categoryKey !== 'hospitality') {
+    if (['dining_terminal','dining_prep'].includes(body.roleKey) && ctx.categoryKey !== 'hospitality') {
       throw new BadRequestException('Terminali i sallës përdoret vetëm për restorante dhe bare.');
     }
     // Shtimi i drejtpërdrejtë me ID (pa ftesë me email): vetëm pronari/administratori i zyrës.

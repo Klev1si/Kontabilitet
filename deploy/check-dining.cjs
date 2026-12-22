@@ -15,10 +15,19 @@ async function run() {
       {id:'i2',code:'U1',name:'Ujë mineral',price:'1.0000'},
       {id:'i3',code:'S1',name:'Sanduiç me djathë dhe domate',price:'3.5000'}],devices:[{id:'d1',name:'POS 1'}],
       paid:[],environment:'simulation',shift:null,orders:[{table:2,guests:2,name:'Beni',opened:shift.opened,mine:null}]};
+    const ticket={id:'t1',table:3,station:'bar',qty:2,name:'Espresso',note:'Pa sheqer',waiter:'Ana',
+      created:new Date().toISOString(),status:'new',version:1};
     let saved,locked=false,floorReads=0,orderRequests=0;
     await page.route('**/api/**',route=>{
       const req=route.request(), path=new URL(req.url()).pathname.split('/').pop();
       let json=business;
+      if(path==='prep'){
+        if(req.method()==='POST'){
+          assert.deepEqual(req.postDataJSON(),{id:ticket.id,revision:ticket.version});
+          ticket.status=['working','ready','served'][ticket.version++ - 1];
+          json={ok:true};
+        } else json=ticket.status==='served'?[]:[ticket];
+      }
       if(path==='dining') json={terminal:true,staff:[{id:'a',name:'Ana',enabled:true}],tables:8};
       if(path==='login') json={token:'demo'};
       if(path==='floor') { floorReads++; json={...states,operator:'Ana'}; }
@@ -141,8 +150,21 @@ async function run() {
     assert.equal(await btn(/01 E imja/).count(),0);
     assert.equal(await page.locator('a[href$="/dining"]').count(),0);
     assert.equal(floorReads,before);
+    business.categoryKey='hospitality';
+    business.access={role:'dining_prep',permissions:['business.read','dining.prepare']};
+    await page.reload();
+    await btn(/Kuzhina · 0/).click();
+    await page.getByText('Nuk ka porosi në pritje.').waitFor();
+    await btn(/Banaku · 1/).click();
+    await page.getByText('Pa sheqer').waitFor();
+    await btn('Fillo përgatitjen').click();
+    await btn('Gati').click();
+    await btn('Shërbyer').click();
+    await page.getByText('Nuk ka porosi në pritje.').waitFor();
+    assert.equal(ticket.status,'served');
+    assert.equal(floorReads,before);
     assert.deepEqual(errors,[]);
-    console.log('Dining PIN, table ownership, menu, saved order, responsive layout and lock passed');
+    console.log('Dining PIN, table ownership, menu, saved order, responsive layout, lock and prep board passed');
   } finally {await browser.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

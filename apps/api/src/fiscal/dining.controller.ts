@@ -11,12 +11,15 @@ import { DbService, type Tx } from '../db/db.service';
 import { LedgerService } from '../ledger/ledger.service';
 import { CouponSchema, FiscalService, kosovoDate } from './fiscal.service';
 
+import { syncPrep, type PrepLine } from './dining-prep';
+
 const menuItem = z.object({
   id:z.uuid(), category:z.string().trim().max(40), color:z.string().regex(/^#[a-fA-F0-9]{6}$/),
   position:z.number().int().min(0).max(9999), favorite:z.boolean(),
+  station:z.enum(['none','kitchen','bar']).optional(),
   photo:z.string().max(60000).regex(/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+=*$/).nullable().optional(),
 });
-const menuRows = sql`select i.id,i.code,i.name,i.sale_price as price,m.category,m.color,m.position,m.favorite,
+const menuRows = sql`select i.id,i.code,i.name,i.sale_price as price,m.category,m.color,m.position,m.favorite,m.station,
   case when m.photo is not null then m.version end as "photoId"
   from items i left join dining_menu m on m.item_id=i.id and m.business_id=i.business_id
   where i.active and i.sale_price>0 order by m.position nulls last,i.name,i.id`;
@@ -95,10 +98,10 @@ export class DiningController {
       if (!(await tx.execute(sql`select id from items where id=${input.id} and active and sale_price>0 for share`)).rowCount)
         throw new BadRequestException('Kontrollo artikullin.');
       const {photo,...settings}=input;
-      await tx.execute(sql`insert into dining_menu (business_id,item_id,category,color,position,favorite,photo)
-        values (${ctx.businessId},${input.id},${input.category},${input.color},${input.position},${input.favorite},${photo??null})
+      await tx.execute(sql`insert into dining_menu (business_id,item_id,category,color,position,favorite,photo,station)
+        values (${ctx.businessId},${input.id},${input.category},${input.color},${input.position},${input.favorite},${photo??null},${input.station??"none"})
         on conflict(business_id,item_id) do update set category=excluded.category,color=excluded.color,
-        position=excluded.position,favorite=excluded.favorite,version=gen_random_uuid(),
+        station=coalesce(${input.station??null},dining_menu.station),position=excluded.position,favorite=excluded.favorite,version=gen_random_uuid(),
         photo=case when ${photo!==undefined} then excluded.photo else dining_menu.photo end`);
       await tx.execute(sql`update dining_menu set color=${input.color} where category=${input.category} and color<>${input.color}`);
       await this.ledger.audit(tx,ctx,'dining_menu','item',input.id,settings);
@@ -197,6 +200,31 @@ export class DiningController {
     return this.asWaiter(ctx, token, async () => ({ ok: true }), true);
   }
 
+  @Get('prep')
+  @Header('Cache-Control','private, no-store')
+  @RequirePermission('dining.prepare')
+  prep(@Ctx() ctx:BusinessContext) {
+    return this.db.inBusiness(ctx.userId,ctx.businessId,async tx=>(await tx.execute(sql`
+      select p.id,p.station,p.name,p.qty,p.status,p.version,p.note,p.created,o.table_no as "table",
+        o.note as "orderNote",u.full_name as waiter,o.coupon_id is not null as paid
+      from dining_prep p join dining_orders o on o.id=p.order_id
+      join dining_shifts s on s.id=o.shift_id join users u on u.id=s.waiter
+      where p.status not in ('served','dismissed') order by p.created,p.id`)).rows);
+  }
+
+  @Post('prep')
+  @RequirePermission('dining.prepare')
+  advance(@Ctx() ctx:BusinessContext,@Body(new ZodPipe(z.object(version))) input:{id:string;revision:number}) {
+    return this.db.inBusiness(ctx.userId,ctx.businessId,async tx=>{
+      const [row]=(await tx.execute(sql`update dining_prep set version=version+1,status=case status
+        when 'new' then 'working' when 'working' then 'ready' when 'ready' then 'served' when 'cancelled' then 'dismissed' end
+        where id=${input.id} and version=${input.revision} and status not in ('served','dismissed') returning status`)).rows;
+      if(!row) throw new ConflictException('Porosia ka ndryshuar. Kontrollo gjendjen e re.');
+      await this.ledger.audit(tx,ctx,'advance','dining_prep',input.id,row);
+      return row;
+    });
+  }
+
   @Get('floor')
   @Header('Cache-Control', 'private, no-store')
   @RequirePermission('dining.terminal', 'fiscal.issue')
@@ -206,6 +234,8 @@ export class DiningController {
         (select full_name from users where id=${actor.userId}) as operator`)).rows;
       const [shift] = (await tx.execute(sql`${summaries} where s.waiter=${actor.userId} and s.closed is null group by s.id,u.full_name`)).rows;
       const orders = (await tx.execute(sql`select o.table_no as "table",u.full_name as name,o.guests,o.opened,
+        case when s.waiter=${actor.userId} then (select string_agg(p.qty::text||' × '||p.name,', ')
+          from dining_prep p where p.order_id=o.id and p.status='ready') end as ready,
         case when s.waiter=${actor.userId} then json_build_object('id',o.id,'revision',o.revision,'lines',o.lines,'note',o.note,'total',o.total::text) end as mine
         from dining_orders o join dining_shifts s on s.id=o.shift_id join users u on u.id=s.waiter where o.finished is null`)).rows;
       const devices = (await tx.execute(sql`select id,name from fiscal_devices where active and environment=${environment} order by name`)).rows;
@@ -255,6 +285,8 @@ export class DiningController {
         and revision=${current.revision} and finished is null for update`)).rows : [];
       if (current && !order) throw stale();
       if (input.action === 'void') {
+        await tx.execute(sql`update dining_prep set status='cancelled',version=version+1 where order_id=${input.id}
+          and status in ('new','working','ready')`);
         await tx.execute(sql`update dining_orders set finished=now(),reason=${input.reason} where id=${input.id}`);
         await this.ledger.audit(tx, actor, 'void', 'dining_order', input.id, { reason: input.reason, terminal: ctx.userId });
         return {};
@@ -285,6 +317,7 @@ export class DiningController {
           note=${input.note},lines=${data}::jsonb,total=${sum},revision=revision+1 where id=${order.id} returning id`
           : sql`insert into dining_orders(business_id,shift_id,table_no,guests,note,lines,total)
           values(${ctx.businessId},${shift.id},${input.table},${input.guests},${input.note},${data}::jsonb,${sum}) returning id`)).rows;
+        await syncPrep(tx,ctx.businessId,row.id,(order?.lines??[]) as PrepLine[],lines);
         await this.ledger.audit(tx, actor, 'save', 'dining_order', row.id, { terminal: ctx.userId, table: input.table, total: sum, items: input.lines });
         return {};
       }

@@ -201,6 +201,14 @@ fotografinë dhe preferencën. Arka tregon deri në 12 produktet kryesore sipas 
 në 30 ditët e fundit. Shënimi pranë produktit vlen për të gjithë sasinë e tij në porosi.
 Në simulim, **Provo me 24 produkte** hap një seancë lokale pa regjistrime ose ndryshim stoku.
 
+Pas migrimit `0080_dining_prep` dhe përditësimit të roleve, te **Personalizo menynë** cakto për çdo produkt
+**Kuzhina**, **Banaku** ose **Pa dërgim** (zgjedhja fillestare). Fto stafin me rolin **Kuzhina dhe banaku**.
+Te **Fiskalizimi** ky rol sheh të dy destinacionet dhe mund t'i filtrojë, pa qasje te arka ose pagesat.
+Ekrani rifreskohet çdo 4 sekonda. Ruajtja e tavolinës dërgon vetëm shtesat. Ulja e sasisë prek fillimisht
+shtesat më të fundit ende të pashërbyera. Stafi konfirmon anulimet dhe kalon çdo rresht nga **Porosi e re**
+në **Në përgatitje**, **Gati** dhe **Shërbyer**. Kamarieri sheh produktet gati te tavolina e vet.
+Pagesa nuk heq përgatitjet e pambaruara. Menyja lokale me 24 produkte nuk dërgon porosi në këtë ekran.
+
 1. Te **Përdoruesit**, fto secilin kamarier si **Arkëtari / shitësi**. Me llogari personale, përdoruesi
    me leje shitjeje hap turnin direkt në emrin e vet pa PIN shtesë. Për këtë rast kalo te hapi 4.
    Vetëm për kompjuter të përbashkët fto një llogari

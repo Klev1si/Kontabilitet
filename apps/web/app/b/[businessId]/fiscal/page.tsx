@@ -1,5 +1,6 @@
 'use client';
 
+import { PrepBoard } from './dining-prep';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
@@ -302,6 +303,9 @@ function Daily({ language, report, businessName, nui }: { language: PosLanguage;
 
 export default function FiscalPage() {
   const business = useBusiness();
+  if (business?.access?.role === 'dining_prep') {
+    return business.categoryKey === 'hospitality' ? <PrepBoard key={business.id} root={`/businesses/${business.id}/dining`}/> : <p>Qasja nuk lejohet.</p>;
+  }
   if (business?.access?.role === 'dining_terminal') {
     return business.categoryKey === 'hospitality' ? <DiningPanel key={business.id} /> : <p>Qasja nuk lejohet.</p>;
   }

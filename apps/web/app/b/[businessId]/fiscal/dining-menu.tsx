@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 
 export type Item = { id:string; name:string; code:string; price:string; category?:string; color?:string;
-  favorite?:boolean; position?:number; photoId?:string; sold?:string };
+  station?:string; favorite?:boolean; position?:number; photoId?:string; sold?:string };
 
 export function Photo({item,root,token}:{item:Item;root:string;token?:string}) {
   const [src,setSrc]=useState('');
@@ -61,7 +61,7 @@ export function MenuSettings({root}:{root:string}) {
       setBusy(true); setMessage('');
       try {
         await api(root+'/menu',{method:'POST',json:{id:item.id,category,color,photo,
-          position:Number(data.get('position')),favorite:data.has('favorite')}});
+          station:data.get('station'),position:Number(data.get('position')),favorite:data.has('favorite')}});
         await refresh(); setSelected(''); setPhoto(undefined); setMessage('Menyja u ruajt.');
       } catch(e) {setMessage((e as Error).message);}
       finally {setBusy(false);}
@@ -74,6 +74,11 @@ export function MenuSettings({root}:{root:string}) {
         <label className="label">Ngjyra e kategorisë<input className="input h-11" type="color" value={color} onChange={e=>setColor(e.target.value)}/></label>
         <label className="label">Renditja (0–9999)<input className="input" type="number" name="position" min={0} max={9999} required defaultValue={item.position??100}/></label>
         <label className="flex items-center gap-2"><input type="checkbox" name="favorite" defaultChecked={item.favorite}/> Produkt i preferuar</label>
+        <label className="label">Dërgo porosinë te
+          <select className="input" name="station" defaultValue={item.station??'none'}>
+            <option value="none">Pa dërgim</option><option value="kitchen">Kuzhina</option><option value="bar">Banaku</option>
+          </select>
+        </label>
         <label className="label">Fotografia<input type="file" className="input" accept="image/png,image/jpeg,image/webp" onChange={async e=>{
           const file=e.target.files?.[0];
           if(!file) return;

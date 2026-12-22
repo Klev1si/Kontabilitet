@@ -18,7 +18,7 @@ const NAV: Entry[] = [
     items: [
       { href: 'sales', label: 'Faturat e shitjes', perm: 'invoices.read' },
       { href: 'credit-notes', label: 'Kthimet (nota krediti)', perm: 'invoices.read' },
-      { href: 'fiscal', label: 'Fiskalizimi', perm: ['fiscal.read', 'fiscal.issue', 'dining.terminal'] },
+      { href: 'fiscal', label: 'Fiskalizimi', perm: ['fiscal.read', 'fiscal.issue', 'dining.terminal', 'dining.prepare'] },
       { href: 'fiscal/backup', label: 'Blloku rezervë', perm: 'fiscal.read' },
       { href: 'reminders', label: 'Kujtesat për pagesë', perm: 'invoices.read' },
     ],

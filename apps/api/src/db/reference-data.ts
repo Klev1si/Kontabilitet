@@ -16,6 +16,7 @@ export const ROLE_DEFINITIONS: { key: string; name: string; permissions: Permiss
   // Arka e dyqanit: arkëtari vetëm shet dhe hap/mbyll turnin e vet; mbikëqyrësi bën kthimet, barazimet,
   // raportin ditor, derdhjet në bankë dhe bllokun rezervë. Asnjëri nuk sheh librat, faturat apo kostot.
   { key: 'cash_supervisor', name: 'Mbikëqyrësi i arkave', permissions: ['business.read', 'cash.read', 'cash.shift', 'cash.deposit', 'fiscal.read', 'fiscal.issue', 'fiscal.return', 'fiscal.price', 'fiscal.backup'] },
+  { key: 'dining_prep', name: 'Kuzhina dhe banaku', permissions: ['business.read', 'dining.prepare'] },
   { key: 'dining_terminal', name: 'Terminal gastronomia', permissions: ['business.read', 'dining.terminal'] },
   { key: 'cashier', name: 'Arkëtari / shitësi', permissions: ['business.read', 'cash.shift', 'fiscal.issue'] },
   // Portali i klientit: sheh raportet, faturat dhe borxhet, ngarkon dokumente; jo regjistrimet kontabël.

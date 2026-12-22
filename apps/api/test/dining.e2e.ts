@@ -36,6 +36,8 @@ describe('Gastronomia', () => {
     const hasTerminal = (list: {key:string}[]) => list.some(role=>role.key==='dining_terminal');
     expect(hasTerminal((await http.get(root+'/users').expect(200)).body.roles)).toBe(false);
     expect(hasTerminal((await http.get('/businesses/'+b+'/users').expect(200)).body.roles)).toBe(true);
+    await http.get(root+'/dining/prep').expect(403);
+    await http.post(root+'/invitations').send({email:'prep@dining.test',roleKey:'dining_prep'}).expect(400);
     await http.get(root+'/dining').expect(403);
     await http.get(root+'/dining/floor').expect(403);
     await http.post(root+'/dining/tables').send({tables:5}).expect(403);
@@ -54,6 +56,10 @@ describe('Gastronomia', () => {
       await agent.post('/invitations/'+token+'/register').send({fullName:name,password:'fjalekalim-i-gjate'}).expect(201);
       return agent;
     }
+    const kitchen=await member('Kuzhina','dining_prep');
+    const queue=async ()=>(await kitchen.get(path+'/prep').expect(200)).body;
+    await kitchen.get(path+'/floor').expect(403);
+    await kitchen.post(path+'/order').send({action:'start'}).expect(403);
     const terminal = await member('Terminali','dining_terminal');
     const second = await member('Terminali2','dining_terminal');
     const ana = await member('Ana','cashier');
@@ -82,10 +88,12 @@ describe('Gastronomia', () => {
     await ana.get(path+'/floor').set('x-dining',two).expect(403);
     await ana.post(path+'/tables').send({tables:2}).expect(403);
     const otherShift = (await second.get(path+'/floor').set('x-dining',two).expect(200)).body.shift.id;
-    const menuItem = {id:kafe,category:'Kafe',color:'#92400e',favorite:true,position:1};
+    const menuItem = {station:'bar',id:kafe,category:'Kafe',color:'#92400e',favorite:true,position:1};
     await ana.post(path+'/menu').send(menuItem).expect(403);
     await http.post(path+'/menu').send(menuItem).expect(201);
     expect((await floor(one)).menu[0]).toMatchObject(menuItem);
+    await http.post(path+'/menu').send({...menuItem,id:water,station:'kitchen',position:2}).expect(201);
+    await ana.get(path+'/prep').expect(403);
     const save = {action:'save',shift,table:2,guests:2,lines:[{id:kafe,qty:2,note:'pa qumësht'}],note:'pa sheqer'};
     await ana.post(path+'/order').send(save).expect(201);
     await run(two,save,second).expect(409);
@@ -94,7 +102,16 @@ describe('Gastronomia', () => {
     expect(initial.lines[0].note).toBe('pa qumësht');
     await run(one,{...save,current:initial,table:3}).expect(201);
     await run(one,{...save,current:initial,table:4}).expect(409);
+    const first=await queue();
+    expect(first).toHaveLength(1);
+    expect(first[0]).toMatchObject({table:3,station:'bar',qty:2,status:'new',note:'pa qumësht'});
+    const advance=(revision:number)=>kitchen.post(path+'/prep').send({id:first[0].id,revision});
+    await advance(1).expect(201);
+    await advance(1).expect(409);
+    expect((await queue())[0].status).toBe('working');
+    await advance(2).expect(201);
     const state = await floor(one);
+    expect(state.orders[0].ready).toContain('Kafe');
     expect(state.orders[0].table).toBe(3);
     const {id,revision,total} = state.orders[0].mine;
     expect(total).toBe('23.60');
@@ -109,6 +126,8 @@ describe('Gastronomia', () => {
     const back = await enter(a,'351862');
     // A later round updates the same open order. Neither save issues a coupon.
     await run(back,{...save,table:3,current:{id,revision},lines:[...save.lines,{id:water,qty:1}]}).expect(201);
+    expect(await queue()).toMatchObject([{station:'bar',qty:2,status:'ready'},{station:'kitchen',qty:1,status:'new'}]);
+    await advance(3).expect(201);
     const updated = await floor(back);
     expect(updated.shift.receipts).toBe(0);
     expect(updated.orders).toHaveLength(1);
@@ -127,7 +146,11 @@ describe('Gastronomia', () => {
     await second.get(receipt).set('x-dining',two).expect(403);
     await run(two,{...save,shift:otherShift,table:4},second).expect(201);
     const pending=(await second.get(path+'/floor').set('x-dining',two)).body.orders[0].mine;
-    await run(two,{...pending,action:'void',reason:'Gabim në porosi'},second).expect(201);
+    const reduced={...save,shift:otherShift,table:4,current:pending,lines:[{id:kafe,qty:1}]};
+    await run(two,reduced,second).expect(201);
+    expect((await queue()).map((p:{status:string})=>p.status)).toEqual(['new','new','cancelled']);
+    await run(two,{...pending,revision:pending.revision+1,action:'void',reason:'Gabim në porosi'},second).expect(201);
+    expect((await queue()).map((p:{status:string})=>p.status)).toEqual(['new','cancelled','cancelled']);
     await run(two,{...pending,action:'void',reason:'Gabim në porosi'},second).expect(409);
     await run(back,close).expect(201);
     const shifts = (await http.get(path).expect(200)).body.shifts;

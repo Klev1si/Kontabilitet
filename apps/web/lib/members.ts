@@ -13,6 +13,7 @@ export type InvitationPreview = {
 /** Radha në të cilën shfaqen rolet dhe çfarë lejon secili, me fjalë të thjeshta. */
 export const ROLE_INFO: { key: string; text: string }[] = [
   { key: 'client_owner', text: 'Pronari i biznesit sheh panelin, raportet, faturat dhe borxhet. Mund të ngarkojë dokumente dhe të menaxhojë kalendarin.' },
+  { key: 'dining_prep', text: 'Përgatit porositë në kuzhinë ose banak, pa qasje te pagesat dhe arka.' },
   { key: 'dining_terminal', text: 'Llogari vetëm për kompjuterin e përbashkët. Çdo kamarier hyn veçmas me kodin e vet.' },
   { key: 'cashier', text: 'Vetëm shitja me kupon fiskal dhe turni i vet (hap, numëron dhe mbyll arkën). Nuk sheh panelin, faturat, kostot apo kontabilitetin.' },
   { key: 'cash_supervisor', text: 'Mbikëqyr arkat e dyqanit: shet, bën kthimet dhe anulimet e kuponëve, sheh raportin ditor, turnet dhe barazimet e të gjithë arkëtarëve, regjistron derdhjet në bankë dhe bllokun rezervë.' },

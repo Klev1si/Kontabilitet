@@ -13,7 +13,7 @@ type Shift = { id: string; name: string; environment: FiscalEnv; opened: string;
   cash: string; card: string; counted: string | null; difference: string | null; pending: number; receipts: number };
 type Overview = { terminal: boolean; manager: boolean; staff: Staff[]; tables: number; shifts: Shift[] };
 
-type Order = { table: number; guests: number; name: string; opened: string;
+type Order = { ready?:string; table: number; guests: number; name: string; opened: string;
   mine: null | { id: string; revision: number; total: string; note: string;
     lines: { itemId: string; quantity: string; name: string; unitPrice: string; note?:string }[] } };
 type Floor = { operator: string; environment: FiscalEnv; tables: number; shift: Shift | null; orders: Order[];
@@ -376,6 +376,7 @@ export function Service({ root, session, lock }: { root:string; session?:Session
               {!o?'E lirë':o.mine?'E imja':'E zënë'}
             </span>
             <span className="text-sm">{o?o.mine?money(o.mine.total):o.name:'+ Porosi e re'}</span>
+            {o?.ready && <strong className="text-sm">Gati · {o.ready}</strong>}
             {o && <span className="text-xs">{o.guests} persona · {Math.max(0,Math.floor((Date.now()-Date.parse(o.opened))/60000))} min</span>}
           </button>;
         })}
@@ -422,6 +423,8 @@ export function Service({ root, session, lock }: { root:string; session?:Session
           </select></label>
           <label className="text-sm">Persona<input className="input mt-1" type="number" min={1} max={99} value={draft.guests||''} onChange={e=>change({guests:Number(e.target.value)})}/></label>
         </div>
+        {orders.filter(o=>o.ready && o.mine?.id===draft.current?.id).map(o=>
+          <p key={o.table} role="status" className="font-semibold">Gati · {o.ready}</p>)}
         {!entries.length && <p className="text-sm text-slate-500">Zgjidh artikujt nga menuja.</p>}
         <div className="max-h-[35dvh] space-y-2 overflow-y-auto">
         {entries.map(([id,qty])=><div key={id} className="space-y-1 border-t pt-2">
