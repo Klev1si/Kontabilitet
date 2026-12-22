@@ -1,11 +1,15 @@
 # Faza 8 — Auditimi teknik i SEF
 
-## 8.5 në zhvillim — Kthimet dhe anulimet
+## 8.5 — Gjuhët e arkës, raportet dhe puna pa lidhje
 
 Zgjedhja Shqip / Srpski (latinica) përdoret te shitja, lista e kuponëve, konfirmimi i anulimit,
 formulari i kthimit dhe lidhjet me kuponin origjinal. Ruhet në shfletues te `pos.language`.
-Teksti i printuar, arsyeja e shkruar nga operatori dhe përgjigjet e serverit mbeten siç janë.
-Mbeten për përkthim raporte, cilësime dhe mesazhe të punës pa lidhje.
+Teksti i kuponit fiskal të printuar dhe arsyeja e shkruar nga operatori mbeten siç janë.
+Raporti ditor dhe raporti i kontrollit ndjekin gjuhën e zgjedhur, përfshirë printimin nga shfletuesi.
+Te X/Z ndërrohen komandat, përmbledhja dhe konfirmimi i mbylljes. Dokumenti X/Z, PDF dhe CSV mbeten në shqip.
+Gjuha e arkës përdoret edhe për formularin e pajisjes, gjendjen e certifikatës, historikun e
+dërgimeve, formularin e eksportit dhe radhën lokale. Kuponi i përkohshëm shënohet si jofiskal
+në gjuhën e zgjedhur. Mesazhet e panjohura të serverit shfaqen në origjinal.
 
 Për provën në simulim përdor dy shitje të veçanta dhe një operator me leje kthimi.
 
@@ -15,6 +19,15 @@ Për provën në simulim përdor dy shitje të veçanta dhe një operator me lej
 2. Për shitjen tjetër zgjidh «Poništi». Provo një arsye bosh dhe pastaj ndërprit konfirmimin
    me një arsye të vlefshme. Asnjëri veprim nuk duhet të krijojë kupon. Konfirmo një herë
    dhe krahaso referencën dhe arsyen me origjinalin dhe tekstin e futur.
+3. Ndërro gjuhën te raporti ditor dhe te raporti i kontrollit. Krahaso datat, totalet, pagesat
+   dhe numrat e kuponëve në paralajmërime. Te X/Z ndërprit konfirmimin e mbylljes dhe verifiko
+   që nuk është krijuar Z.
+4. Me leje për menaxhimin e pajisjeve, hap formularin në simulim. Vendos një emër dhe një vend,
+   ndërro gjuhën dhe kontrollo të dyja fushat dhe mjedisin. Mbylle pa regjistruar pajisjen.
+5. Në një pajisje prove shkëput lidhjen dhe prit konfirmimin e ruajtjes së shitjes. Ndërro gjuhën
+   dhe krahaso numrin e përkohshëm, totalin dhe pagesën. Kontrollo paralajmërimin jofiskal.
+   Për një shitje të refuzuar, anulo dialogun «Ukloni» dhe verifiko që shitja mbetet në radhë.
+   Rikthe lidhjen dhe krahaso shitjet e pranuara me kuponët e lëshuar.
 
 ## Përditësim 8.4
 

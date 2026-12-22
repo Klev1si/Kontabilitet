@@ -6,6 +6,7 @@ import type { Item } from '@/lib/inventory';
 
 type PosItem = Pick<Item, 'id' | 'code' | 'barcode' | 'name' | 'unit' | 'vatRate' | 'salePrice'>;
 import { TAX_LABEL, type Coupon, type FiscalDevice, type FiscalSettings, type PaymentKind, type TaxCode } from '@/lib/fiscal';
+import { offlineMessage } from './language';
 import { enqueue, endOutage, outageStart, isConnectionError, newClientId, type OfflineSale } from '@/lib/offline-pos';
 import { findItem } from '@/lib/barcode';
 import dynamic from 'next/dynamic';
@@ -203,7 +204,8 @@ export function Pos({ sr, catalog, businessId, devices, vatRegistered, canPrice,
           await enqueue(businessId, queuedSale);
         } catch (err) {
           uncertain.current = { fingerprint, clientId: sale.clientId, soldAt };
-          setError((err as Error).message + ' Shitja nuk është konfirmuar. Kontrollo kuponët përpara se ta përsëritësh.');
+          setError(offlineMessage((err as Error).message, sr) + t(' Shitja nuk është konfirmuar. Kontrollo kuponët përpara se ta përsëritësh.',
+            ' Prodaja nije potvrđena. Proverite račune pre ponovnog pokušaja.'));
           return;
         }
         reset();
@@ -229,7 +231,7 @@ export function Pos({ sr, catalog, businessId, devices, vatRegistered, canPrice,
   }, []);
 
   if (devices.length === 0) {
-    return <div className="card text-sm text-slate-600">Nuk ka pajisje fiskale aktive në mjedisin aktual. Regjistro një te “Pajisjet”.</div>;
+    return <div className="card text-sm text-slate-600">{t('Nuk ka pajisje fiskale aktive në mjedisin aktual. Regjistro një te “Pajisjet”.', 'U trenutnom okruženju nema aktivnih fiskalnih uređaja. Registrujte uređaj u odeljku „Uređaji“.')}</div>;
   }
 
   return (

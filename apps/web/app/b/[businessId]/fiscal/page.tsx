@@ -7,11 +7,11 @@ import { api, eur } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
 import { useQueryParams } from '../reports/shell';
 import {
-  ENV_LABEL, PAYMENT_LABEL, STATUS_CLASS, TAX_LABEL, kosovoTime, kosovoToday,
+  STATUS_CLASS, kosovoTime, kosovoToday,
   type Coupon, type CouponSummary, type DailyReport, type FiscalDevice, type FiscalSettings, type PaymentKind,
 } from '@/lib/fiscal';
 import { OfflineQueue, ProvisionalReceipt, useOfflineShell } from './offline';
-import { usePosLanguage } from './language';
+import { usePosLanguage, type PosLanguage } from './language';
 import { Pos } from './pos';
 import { isConnectionError, type OfflineSale } from '@/lib/offline-pos';
 import { Setup } from './setup';
@@ -26,7 +26,8 @@ const TABS_SR: Record<Tab, string> = {
 const TAB_PERM: Record<Tab, string> = { pos: 'fiscal.issue', shift: 'cash.shift', coupons: 'fiscal.read', daily: 'fiscal.read', setup: 'fiscal.read' };
 
 function Fiscal() {
-  const { sr, selector, lang, t, payments, statuses } = usePosLanguage();
+  const language = usePosLanguage();
+  const { sr, selector, lang, t, payments, statuses, environments } = language;
   const { businessId } = useParams<{ businessId: string }>();
   const router = useRouter();
   const business = useBusiness();
@@ -97,7 +98,8 @@ function Fiscal() {
 
   const sendPending = () => act(async () => {
     const r = await api<{ sent: number; failed: number; pending: number }>(`/businesses/${businessId}/fiscal/send-pending`, { method: 'POST' });
-    return `U dërguan ${r.sent}${r.failed ? `, u refuzuan ${r.failed}` : ''}; në pritje: ${r.pending}.`;
+    return sr ? `Poslato: ${r.sent} · Odbijeno: ${r.failed} · Na čekanju: ${r.pending}.`
+      : `U dërguan ${r.sent}${r.failed ? `, u refuzuan ${r.failed}` : ''}; në pritje: ${r.pending}.`;
   });
 
   const cancel = (c: CouponSummary) => {
@@ -127,7 +129,7 @@ function Fiscal() {
         {can('fiscal.read') && <Link className="btn-secondary" href={`/b/${businessId}/fiscal/backup`}>{t('Blloku rezervë', 'Rezervni blok')}</Link>}
         {settings && (
           <span className={`rounded-full px-3 py-1 text-sm font-medium ${settings.environment === 'production' ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>
-            {ENV_LABEL[settings.environment]}
+            {environments[settings.environment]}
           </span>
         )}
         </div>
@@ -140,11 +142,12 @@ function Fiscal() {
       )}
       {pending > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-amber-50 p-3 text-sm text-amber-900">
-          <span>{pending} kupon{pending === 1 ? '' : 'ë'} në pritje për t’u dërguar te ATK (pa lidhje). Ridërgohen me radhë në çdo kupon të ri.</span>
+          <span>{sr ? `Broj računa koji čekaju slanje u ATK zbog prekida veze: ${pending}. Slanje se ponavlja redom pri svakom novom računu.`
+            : `${pending} kupon${pending === 1 ? '' : 'ë'} në pritje për t’u dërguar te ATK (pa lidhje). Ridërgohen me radhë në çdo kupon të ri.`}</span>
           {can('fiscal.issue') && <button className="btn-secondary py-1" disabled={busy} onClick={sendPending}>{t('Dërgo tani', 'Pošalji sada')}</button>}
         </div>
       )}
-      <OfflineQueue key={businessId} businessId={businessId} canIssue={can('fiscal.issue')} onSynced={reload} />
+      <OfflineQueue language={language} key={businessId} businessId={businessId} canIssue={can('fiscal.issue')} onSynced={reload} />
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {notice && <p className="rounded-md bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
 
@@ -164,14 +167,14 @@ function Fiscal() {
               </select>
             )}
             <input aria-label={t('Data', 'Datum')} type="date" className="input w-40 py-1" value={date} onChange={(e) => setQ({ date: e.target.value })} />
-            {tab === 'daily' && <button className="btn-secondary py-1" onClick={() => window.print()}>Printo</button>}
+            {tab === 'daily' && <button className="btn-secondary py-1" onClick={() => window.print()}>{t('Printo', 'Štampaj')}</button>}
           </div>
         )}
       </div>
 
       {tab === 'pos' && settings && (
         provisional
-          ? <ProvisionalReceipt sale={provisional} businessName={business?.name} nui={business?.nui ?? null} onClose={() => setProvisional(undefined)} />
+          ? <ProvisionalReceipt language={language} sale={provisional} businessName={business?.name} nui={business?.nui ?? null} onClose={() => setProvisional(undefined)} />
           : <Pos sr={sr} catalog={settings.catalog} key={settings.environment} businessId={businessId} devices={activeDevices} vatRegistered={business?.vatRegistered ?? true} canPrice={can('fiscal.price')}
               cameraAllowed={settings.cameraScanner === true && settings.environment === 'simulation'}
               onIssued={(c) => router.push(`/b/${businessId}/fiscal/${c.id}?new=1`)} onQueued={setProvisional} />
@@ -208,7 +211,7 @@ function Fiscal() {
                     {c.returnedTotal && <span className="ml-1 rounded bg-slate-100 px-1.5 text-xs text-slate-600" title={t('Shuma e kthyer me kupona kthimi', 'Vraćen iznos')}>{t('Kthyer', 'Vraćeno')} {eur(c.returnedTotal)}</span>}
                   </td>
                   <td className="tabular-nums">{kosovoTime(c.issuedAt).split(', ')[1]}</td>
-                  <td>{c.deviceName}{c.environment !== 'production' && <span className="ml-1 text-xs text-amber-700">({ENV_LABEL[c.environment]})</span>}</td>
+                  <td>{c.deviceName}{c.environment !== 'production' && <span className="ml-1 text-xs text-amber-700">({environments[c.environment]})</span>}</td>
                   <td>{c.operator}</td>
                   <td className="text-xs">{c.payments.map((p) => `${payments[p.kind as PaymentKind]} ${c.type !== 'sale' ? '−' : ''}${eur(p.amount)}`).join(' · ')}</td>
                   <td className="num">{c.type !== 'sale' ? '−' : ''}{eur(c.totalTax)}</td>
@@ -234,32 +237,36 @@ function Fiscal() {
         </div>
       )}
 
-      {tab === 'daily' && daily && <Daily report={daily} businessName={business?.name} nui={business?.nui ?? null} />}
+      {tab === 'daily' && daily && <Daily language={language} report={daily} businessName={business?.name} nui={business?.nui ?? null} />}
 
       {tab === 'setup' && settings && (
-        <Setup businessId={businessId} settings={settings} devices={devices} canManage={can('fiscal.manage')} onChange={loadSetup} />
+        <Setup language={language} businessId={businessId} settings={settings} devices={devices} canManage={can('fiscal.manage')} onChange={loadSetup} />
       )}
     </div>
   );
 }
 
-function Daily({ report, businessName, nui }: { report: DailyReport; businessName?: string; nui: string | null }) {
+function Daily({ language, report, businessName, nui }: { language: PosLanguage; report: DailyReport; businessName?: string; nui: string | null }) {
+  const { lang, t, taxes, payments } = language;
   const block = (title: string, a: DailyReport['totals']) => (
     <div className="card space-y-3 print:break-inside-avoid print:border-0 print:shadow-none">
       <div className="flex items-baseline justify-between">
         <h2 className="font-semibold">{title}</h2>
         <span className="text-sm text-slate-500">
-          {a.firstNo ? `Kuponët nr. ${a.firstNo}–${a.lastNo}` : 'Pa kuponë'} · {a.sales} shitje{a.cancels ? ` · ${a.cancels} anulime` : ''}{a.returns ? ` · ${a.returns} kthime` : ''}
-          {a.pending ? ` · ${a.pending} në pritje` : ''}
+          {a.firstNo ? `${t('Kuponët nr.', 'Računi br.')} ${a.firstNo}–${a.lastNo}` : t('Pa kuponë', 'Bez računa')}
+          {' · '}{t('Shitje', 'Prodaja')} {a.sales}
+          {a.cancels > 0 && ` · ${t('Anulime', 'Poništenja')} ${a.cancels}`}
+          {a.returns > 0 && ` · ${t('Kthime', 'Povraćaji')} ${a.returns}`}
+          {a.pending > 0 && ` · ${t('Në pritje', 'Na čekanju')} ${a.pending}`}
         </span>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <table className="table">
-          <thead><tr><th>Norma e TVSH-së</th><th className="num">Baza</th><th className="num">TVSH</th><th className="num">Gjithsej</th></tr></thead>
+          <thead><tr><th>{t('Norma e TVSH-së', 'Stopa PDV-a')}</th><th className="num">{t('Baza', 'Osnovica')}</th><th className="num">{t('TVSH', 'PDV')}</th><th className="num">{t('Gjithsej', 'Ukupno')}</th></tr></thead>
           <tbody>
-            {a.byTax.map((t) => <tr key={t.tax}><td>{TAX_LABEL[t.tax]}</td><td className="num">{eur(t.net)}</td><td className="num">{eur(t.vat)}</td><td className="num">{eur(t.gross)}</td></tr>)}
+            {a.byTax.map((t) => <tr key={t.tax}><td>{taxes[t.tax]}</td><td className="num">{eur(t.net)}</td><td className="num">{eur(t.vat)}</td><td className="num">{eur(t.gross)}</td></tr>)}
             <tr className="border-t-2 border-slate-300 font-semibold">
-              <td>Totali</td>
+              <td>{t('Totali', 'Ukupno')}</td>
               <td className="num">{eur(a.byTax.reduce((s, t) => s + Number(t.net), 0))}</td>
               <td className="num">{eur(a.byTax.reduce((s, t) => s + Number(t.vat), 0))}</td>
               <td className="num">{eur(a.total)}</td>
@@ -267,23 +274,23 @@ function Daily({ report, businessName, nui }: { report: DailyReport; businessNam
           </tbody>
         </table>
         <table className="table">
-          <thead><tr><th>Mënyra e pagesës</th><th className="num">Shuma</th></tr></thead>
+          <thead><tr><th>{t('Mënyra e pagesës', 'Način plaćanja')}</th><th className="num">{t('Shuma', 'Iznos')}</th></tr></thead>
           <tbody>
-            {a.byPayment.map((p) => <tr key={p.kind}><td>{PAYMENT_LABEL[p.kind as PaymentKind]}</td><td className="num">{eur(p.amount)}</td></tr>)}
+            {a.byPayment.map((p) => <tr key={p.kind}><td>{payments[p.kind as PaymentKind]}</td><td className="num">{eur(p.amount)}</td></tr>)}
             {a.byPayment.length === 0 && <tr><td colSpan={2} className="text-slate-500">—</td></tr>}
-            {Number(a.totalDiscount) !== 0 && <tr className="text-slate-600"><td>Zbritje të dhëna (përfshirë te totali)</td><td className="num">{eur(a.totalDiscount)}</td></tr>}
+            {Number(a.totalDiscount) !== 0 && <tr className="text-slate-600"><td>{t('Zbritje të dhëna (përfshirë te totali)', 'Odobreni popusti (uključeni u ukupan iznos)')}</td><td className="num">{eur(a.totalDiscount)}</td></tr>}
           </tbody>
         </table>
       </div>
     </div>
   );
   return (
-    <div className="space-y-4">
+    <div lang={lang} className="space-y-4">
       <div className="hidden print:block">
         <p className="text-sm">{businessName}{nui && ` · NUI ${nui}`}</p>
-        <h1 className="text-xl font-semibold">Raporti ditor i kuponëve fiskalë · {report.date}</h1>
+        <h1 className="text-xl font-semibold">{t('Raporti ditor i kuponëve fiskalë', 'Dnevni izveštaj o fiskalnim računima')} · {report.date}</h1>
       </div>
-      {block(`Gjithsej · ${report.date}`, report.totals)}
+      {block(`${t('Gjithsej', 'Ukupno')} · ${report.date}`, report.totals)}
       {report.devices.length > 1 && report.devices.map((d) => <div key={d.deviceId}>{block(d.deviceName, d)}</div>)}
     </div>
   );
