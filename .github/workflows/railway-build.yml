@@ -35,6 +35,7 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/update-test/node_modules" node deploy/check-internal-xz.cjs
           NODE_PATH="$RUNNER_TEMP/update-test/node_modules" node deploy/check-shift.cjs
           NODE_PATH="$RUNNER_TEMP/update-test/node_modules" node deploy/check-sef-health.cjs
+            NODE_PATH="$RUNNER_TEMP/update-test/node_modules" node deploy/check-dining.cjs
       - name: Check migrations and API on a disposable database
         if: matrix.service == 'api'
         run: |

@@ -1,0 +1,363 @@
+'use client';
+
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useParams } from 'next/navigation';
+import Link from 'next/link';
+import { api, ApiError, eur } from '@/lib/api';
+import { ENV_LABEL, kosovoTime, type FiscalEnv } from '@/lib/fiscal';
+import { Receipt } from '../fiscal/[couponId]/receipt';
+
+type Staff = { id: string; name: string; enabled: boolean; badge: boolean };
+type Shift = { id: string; name: string; environment: FiscalEnv; opened: string; closed: string | null;
+  cash: string; card: string; counted: string | null; difference: string | null; pending: number; receipts: number };
+type Overview = { terminal: boolean; manager: boolean; staff: Staff[]; tables: number; shifts: Shift[] };
+type Item = { id: string; code: string; name: string; price: string };
+type Order = { table: number; guests: number; name: string; opened: string;
+  mine: null | { id: string; revision: number; total: string; note: string;
+    lines: { itemId: string; quantity: string; name: string; unitPrice: string }[] } };
+type Floor = { environment: FiscalEnv; tables: number; shift: Shift | null; orders: Order[];
+  menu: Item[]; devices: {id: string; name: string}[];
+  paid: {id: string; table: number; total: string; payment: string; number: number}[] };
+type Session = { token: string; name: string };
+const money = (s: string | number) => eur(s) + ' €';
+const errorText = (e: unknown) => e instanceof TypeError ? 'Lidhja u ndërpre. Rifresko dhe kontrollo porositë para se ta përsëritësh.' : (e as Error).message;
+const headers = (token: string) => ({ 'x-dining': token });
+
+export default function DiningPage() {
+  const { businessId } = useParams<{businessId: string}>();
+  const root = `/businesses/${businessId}/dining`;
+  const [info, setInfo] = useState<Overview>();
+  const [session, setSession] = useState<Session>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [waiter, choose] = useState('');
+  const reload = useCallback(async () => {
+    setInfo(await api<Overview>(root, { cache: 'no-store' }));
+  }, [root]);
+  useEffect(() => { reload().catch(e => setError(errorText(e))); }, [reload]);
+  const lock = useCallback(() => {
+    if (!session) return;
+    setSession(undefined);
+    choose('');
+    setError('');
+    void api(root+'/lock', {method:'POST', headers:headers(session.token)}).catch(() => {});
+  }, [root,session]);
+
+  async function submit(path: string, json: object) {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api<{token?:string}>(root+'/'+path,{method:'POST',json});
+      if (result.token) setSession({token:result.token,name:info!.staff.find(s=>s.id===waiter)!.name});
+      else await reload();
+      return true;
+    } catch(e) { setError(errorText(e)); return false; }
+    finally { setBusy(false); }
+  }
+
+  if (session) return <Service root={root} session={session} lock={lock} />;
+  return <div className="space-y-5">
+    <div className="flex items-center justify-between">
+      <h1 className="text-2xl font-semibold">Gastronomia</h1>
+      <button className="btn-secondary" disabled={busy} onClick={()=>{setError(''); reload().catch(e=>setError(errorText(e)));}}>Rifresko</button>
+    </div>
+    {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p>}
+    {!info && !error && <p>Duke ngarkuar…</p>}
+    {info?.terminal && <div className="card mx-auto max-w-xl space-y-5">
+      <h2 className="text-xl font-semibold">Kush po shërben?</h2>
+      {!info.tables || !info.staff.length ? <p>Administratori duhet të caktojë tavolinat dhe kodet e kamarierëve.</p> : <>
+        <div className="grid grid-cols-2 gap-3">{info.staff.map(person=>
+          <button key={person.id} aria-pressed={person.id===waiter} disabled={busy} onClick={()=>choose(person.id)}
+            className={`rounded-xl border p-5 text-left font-medium ${person.id===waiter?'border-blue-600 bg-blue-50 text-blue-900':'hover:border-blue-400'}`}>
+            {person.name}
+          </button>)}</div>
+        {waiter && <form key={waiter} className="space-y-3" onSubmit={e=>{
+          e.preventDefault();
+          const form=e.currentTarget;
+          const code = String(new FormData(form).get('code'));
+          form.reset();
+          if (!busy) void submit('login',{waiter,code});
+        }}>
+          <label className="label" htmlFor="quick">PIN me 6 shifra ose skano kartelën NFC</label>
+          <input id="quick" name="code" type="password" inputMode="numeric" autoComplete="off" autoFocus required maxLength={96}
+            className="input text-center text-2xl tracking-widest" />
+          <button disabled={busy} className="btn w-full">Hyr në shërbim</button>
+        </form>}
+      </>}
+    </div>}
+    {info && !info.terminal && <>
+      {info.manager && <section className="card space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">Salla dhe qasja</h2>
+          <Link href={`/b/${businessId}/users`} className="text-sm text-blue-700 underline">Përdoruesit</Link>
+        </div>
+        <p className="text-sm text-slate-600">Fto çdo kamarier si arkëtar. Për secilin kompjuter krijo një llogari të veçantë vetëm me rolin “Terminal gastronomia”. Hyr me atë llogari në kompjuterin e sallës.</p>
+        <form key={info.tables} className="flex flex-wrap items-end gap-3" onSubmit={e=>{
+          e.preventDefault(); void submit('tables',{tables:Number(new FormData(e.currentTarget).get('tables'))});
+        }}>
+          <label className="text-sm">Numri i tavolinave<input className="input mt-1" name="tables" type="number" min="1" max="120" defaultValue={info.tables||12} required /></label>
+          <button disabled={busy} className="btn">Ruaj tavolinat</button>
+          <span className="py-2 text-sm">{info.tables} tavolina aktive</span>
+        </form>
+        <p className="text-sm text-slate-600">Vendos PIN personal për secilin. Për NFC përdor lexues USB që shkruan kodin e kartelës (16–96 shkronja, shifra, - ose _). Ruajtja pa kartelë heq kodin e vjetër NFC.</p>
+        {!info.staff.length && <p>Nuk ka arkëtarë të regjistruar.</p>}
+        {info.staff.map(person=><form key={person.id} className="flex flex-wrap items-end gap-3 border-t pt-3" onSubmit={async e=>{
+          e.preventDefault();
+          const form=e.currentTarget;
+          const data = new FormData(form);
+          if (await submit('staff',{waiter:person.id,pin:data.get('pin'),badge:data.get('badge')||undefined})) form.reset();
+        }}>
+          <div className="mr-auto py-1"><strong>{person.name}</strong><p className="text-xs">{person.enabled?person.badge?'PIN dhe NFC':'PIN aktiv':'Pa qasje'}</p></div>
+          <label className="text-sm">PIN i ri<input className="input mt-1 w-32" type="password" autoComplete="new-password" inputMode="numeric" required pattern="[0-9]{6}" maxLength={6} name="pin"/></label>
+          <label className="text-sm">NFC (opsionale)<input className="input mt-1 w-44" type="password" autoComplete="off" name="badge" minLength={16} maxLength={96}/></label>
+          <button className="btn" disabled={busy}>Ruaj qasjen</button>
+          {person.enabled && <button className="btn-secondary" disabled={busy} type="button" onClick={()=>{
+            if(confirm('Hiq qasjen në terminal për '+person.name+'?')) void submit('staff',{waiter:person.id,disable:true});
+          }}>Çaktivizo</button>}
+        </form>)}
+      </section>}
+      <section className="card space-y-3 overflow-x-auto">
+        <h2 className="font-semibold">Barazimet e kamarierëve</h2>
+        <p className="text-sm text-slate-600">100 turnet e fundit të sallës. Krahasohen vetëm shitjet e paguara këtu me paratë e dorëzuara. Kthimet dhe anulimet fiskale të mëvonshme kontrollohen veçmas te Fiskalizimi.</p>
+        <table className="table min-w-[820px]">
+          <thead><tr>{['Kamarieri','Mjedisi','Hapur','Mbyllur','Kuponë','Para në dorë','Kartelë','Dorëzuar','Diferenca'].map(x=><th key={x}>{x}</th>)}</tr></thead>
+          <tbody>{info.shifts.map(s=><tr key={s.id}><td>{s.name}</td><td>{ENV_LABEL[s.environment]}</td><td>{kosovoTime(s.opened)}</td>
+            <td>{s.closed?kosovoTime(s.closed):'Aktiv'}</td><td>{s.receipts}</td><td>{money(s.cash)}</td><td>{money(s.card)}</td>
+            <td>{s.counted===null?'—':money(s.counted)}</td><td className={Number(s.difference)?'font-bold text-red-700':''}>{s.difference===null?'—':money(s.difference)}</td>
+          </tr>)}</tbody>
+        </table>
+        {!info.shifts.length && <p>Ende nuk ka turne.</p>}
+      </section>
+    </>}
+  </div>;
+}
+
+type Draft = { shift:string; table:number; guests:number; note:string; quantities:Record<string,number>; current?:{id:string;revision:number} };
+function Service({ root, session, lock }: { root:string; session:Session; lock:()=>void }) {
+  const [floor,setFloor] = useState<Floor>();
+  const [draft,setDraft] = useState<Draft>();
+  const [filter,setFilter] = useState('Të gjitha');
+  const [search,setSearch] = useState('');
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  const [notice,setNotice] = useState('');
+  const [receipt,setReceipt] = useState('');
+  const [device,setDevice] = useState('');
+  const [summary,setSummary] = useState(false);
+  const [counted,setCounted] = useState('');
+  const [dirty,setDirty] = useState(false);
+  const version = useRef(0);
+  const active = useRef(Date.now());
+  const token = session.token;
+  const load = useCallback(async () => {
+    const request = ++version.current;
+    try {
+      const data = await api<Floor>(root+'/floor',{headers:headers(token),cache:'no-store'});
+      if (request !== version.current) return;
+      setFloor(data);
+      setDevice(old=>data.devices.some(d=>d.id===old)?old:data.devices.length===1?data.devices[0].id:'');
+    } catch (e) {
+      if (e instanceof ApiError && e.status===403) lock();
+      else setError(errorText(e));
+    }
+  },[root,token,lock]);
+  useEffect(()=>{
+    void load();
+    const poll = setInterval(load,8000);
+    let lastRenewed=Date.now();
+    const touch = () => {
+      const now=Date.now();
+      if(now-active.current>90000) { lock(); return; }
+      active.current=now;
+      if(now-lastRenewed<20000) return;
+      lastRenewed=now;
+      void api(root+'/active',{method:'POST',headers:headers(token)}).catch(e=>{
+        if(e instanceof ApiError && e.status===403) lock();
+        else setError(errorText(e));
+      });
+    };
+    window.addEventListener('pointerdown',touch);
+    window.addEventListener('keydown',touch);
+    const timer = setInterval(()=>{if(Date.now()-active.current>90000) lock();},1000);
+    return ()=>{
+      window.removeEventListener('pointerdown',touch);
+      window.removeEventListener('keydown',touch);
+      clearInterval(timer);
+      clearInterval(poll);
+    };
+  },[load,lock,root,token]);
+
+  function open(table:number,order?:Order) {
+    setSearch(''); setError(''); setNotice(''); setDirty(false);
+    const mine=order?.mine;
+    if (!floor?.shift) return;
+    setDraft({shift:floor.shift.id,table,guests:order?.guests??1,note:mine?.note??'',
+      quantities:Object.fromEntries((mine?.lines??[]).map(i=>[i.itemId,Number(i.quantity)])),
+      current:mine?{id:mine.id,revision:mine.revision}:undefined});
+  }
+  function change(patch:Partial<Draft>) {
+    if(!draft || busy) return;
+    setDraft({...draft,...patch}); setDirty(true);
+  }
+  function back() {
+    if(dirty && !confirm('Të lihen ndryshimet e paruajtura?')) return;
+    setDraft(undefined); setSummary(false); setReceipt(''); setDirty(false); setError(''); setNotice('');
+    void load();
+  }
+  async function run(action:string,data:object={}) {
+    if(busy) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const result=await api<{couponId?:string}>(root+'/order',{method:'POST',headers:headers(token),json:{action,...data}});
+      setDraft(undefined); setDirty(false); setSummary(false); setCounted('');
+      if(result.couponId) setReceipt(result.couponId);
+      if(action==='save') setNotice('Porosia u ruajt në tavolinën '+draft?.table+'.');
+      if(action==='close') setNotice('Turni u mbyll. Barazimi u ruajt.');
+      await load();
+    } catch(e) {
+      if(e instanceof ApiError && e.status===403 && e.message.includes('Hyr përsëri')) lock();
+      else { setError(errorText(e)); await load(); }
+    } finally { setBusy(false); }
+  }
+
+  const shift=floor?.shift;
+  const orders=floor?.orders??[];
+  const mine=orders.filter(o=>o.mine);
+  const free=(floor?.tables??0)-orders.length;
+  const selected=mine.find(o=>o.mine?.id===draft?.current?.id)?.mine;
+  const stale=!!draft && (draft.shift!==shift?.id || (!!draft.current && selected?.revision!==draft.current.revision));
+  const entries=Object.entries(draft?.quantities??{}).filter(([,qty])=>qty>0);
+  const menu=new Map(floor?.menu.map(i=>[i.id,i]));
+  const missing=entries.some(([id])=>!menu.has(id));
+  const price=(id:string,qty:number)=>Math.round(Number(menu.get(id)?.price??0)*10000)*qty;
+  const gross=entries.reduce((sum,[id,q])=>sum+Math.floor((price(id,q)+50)/100),0)/100;
+  const save=()=>draft && run('save',{shift:draft.shift,table:draft.table,guests:draft.guests,note:draft.note,current:draft.current,
+    lines:entries.map(([id,qty])=>({id,qty}))});
+  function pay(payment:'cash'|'card') {
+    if(!draft?.current || !selected || dirty || stale) return;
+    if(confirm(`Tavolina ${draft.table} · ${money(selected.total)} · ${payment==='card'?'Kartelë':'Para në dorë'}\n${ENV_LABEL[floor!.environment]} · Lësho kuponin fiskal?`))
+      void run('pay',{...draft.current,total:selected.total,device,payment});
+  }
+  return <div className="space-y-4">
+    <header className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+      <div>
+        <div className="text-sm text-slate-500">{session.name} · {floor && ENV_LABEL[floor.environment]}</div>
+        <h1 className="text-2xl font-semibold">{receipt?'Kuponi':summary?'Turni im':draft?'Tavolina '+draft.table:'Tavolinat'}</h1>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {draft||summary||receipt?<button disabled={busy} onClick={back} className="btn-secondary">← Salla</button>
+          :shift && <button className="btn-secondary" onClick={()=>setSummary(true)}>Turni im · {money(shift.cash)}</button>}
+        <button className="btn-secondary" disabled={busy} onClick={()=>{if(!dirty||confirm('Ndërro kamarierin pa ruajtur ndryshimet?')) lock();}}>Ndërro kamarierin</button>
+      </div>
+    </header>
+    {error && <p className="rounded-lg bg-red-50 p-3 text-red-800 print:hidden" role="alert">{error}</p>}
+    {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-emerald-900 print:hidden">{notice}</p>}
+    {receipt ? <Suspense><Receipt key={receipt} dining={{id:receipt,token,back}}/></Suspense>
+    : !floor ? <p>Duke ngarkuar sallën…</p>
+    : !shift ? <section className="card max-w-xl space-y-4">
+      <h2 className="text-lg font-semibold">Fillo shërbimin</h2>
+      <p>{free} nga {floor.tables} tavolina janë të lira. Porositë dhe pagesat do të regjistrohen në emrin tënd.</p>
+      <button className="btn" disabled={busy||!floor.tables} onClick={()=>run('start')}>Hap turnin tim</button>
+    </section>
+    : summary ? <div className="grid gap-4 lg:grid-cols-2">
+      <div className="card space-y-4">
+        <h2 className="font-semibold">Hapur më {kosovoTime(shift.opened)} · {ENV_LABEL[shift.environment]}</h2>
+        <div className="grid grid-cols-2 gap-4">{[['Para në dorë',money(shift.cash)],['Kartelë',money(shift.card)]].map(([k,v])=>
+          <div className="rounded-lg bg-slate-50 p-4" key={k}>{k}<div className="text-xl font-semibold">{v}</div></div>)}</div>
+        <p className="text-sm">Vetëm shitjet e këtij turni në sallë. Kthimet fiskale rakordohen veçmas. Barazimi nuk mbyll arkën fizike.</p>
+        {mine.length?<p className="text-amber-800">Përfundo tavolinat {mine.map(o=>o.table).join(', ')} para mbylljes.</p>:
+        <form className="space-y-3" onSubmit={e=>{
+          e.preventDefault();
+          if(confirm('Mbyll turnin me '+money(counted.replace(',','.'))+' të dorëzuara?'))
+            void run('close',{shift:shift.id,counted:counted.replace(',','.')});
+        }}>
+          <label className="label">Para të dorëzuara (€)<input className="input mt-1" inputMode="decimal" required pattern="[0-9]+([.,][0-9]{1,2})?" value={counted} onChange={e=>setCounted(e.target.value)}/></label>
+          {counted && Number.isFinite(Number(counted.replace(',','.'))) && <p>Diferenca · {money(Number(counted.replace(',','.'))-Number(shift.cash))}</p>}
+          <button className="btn" disabled={busy}>Barazo dhe mbyll turnin</button>
+        </form>}
+      </div>
+      <div className="card space-y-2"><h2 className="font-semibold">Kuponët e mi · {shift.receipts}</h2>
+        {floor.paid.map(p=><button key={p.id} onClick={()=>setReceipt(p.id)}
+          className="flex w-full flex-wrap justify-between gap-2 border-t py-3 text-sm hover:text-blue-700">
+          <span>Nr. {p.number} · Tavolina {p.table}</span><span>{p.payment==='card'?'Kartelë':'Para në dorë'} · {money(p.total)}</span>
+        </button>)}
+      </div>
+    </div>
+    : !draft ? <>
+      <div className="flex flex-wrap items-center gap-2">
+        {Object.entries({'Të gjitha':floor.tables,'Të lira':free,'Të miat':mine.length,'Të zëna':orders.length}).map(([key,n])=>
+          <button key={key} aria-pressed={filter===key} onClick={()=>setFilter(key)}
+            className={`rounded-full border px-4 py-2 text-sm font-medium ${filter===key?'border-slate-900 bg-slate-900 text-white':'bg-white'}`}>{key} · {n}</button>)}
+        <button className="ml-auto text-sm text-blue-700" onClick={()=>{setError('');void load();}}>Rifresko</button>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+        {Array.from({length:floor.tables},(_,i)=>i+1).map(n=>{
+          const o=orders.find(o=>o.table===n);
+          if((filter==='Të lira'&&o)||(filter==='Të miat'&&!o?.mine)||(filter==='Të zëna'&&!o)) return null;
+          return <button key={n} disabled={busy||!!(o&&!o.mine)} onClick={()=>open(n,o)}
+            className={`flex min-h-36 flex-col items-start justify-between gap-2 rounded-2xl border p-4 text-left transition enabled:hover:shadow-md ${!o?'border-emerald-200 bg-emerald-50 text-emerald-950':o.mine?'border-blue-300 bg-blue-50 text-blue-950':'border-amber-200 bg-amber-50 text-amber-950'}`}>
+            <span className="flex w-full items-center justify-between gap-2 text-xs font-semibold">
+              <span className="text-2xl tabular-nums">{String(n).padStart(2,'0')}</span>
+              {!o?'E lirë':o.mine?'E imja':'E zënë'}
+            </span>
+            <span className="text-sm">{o?o.mine?money(o.mine.total):o.name:'+ Porosi e re'}</span>
+            {o && <span className="text-xs">{o.guests} persona · {Math.max(0,Math.floor((Date.now()-Date.parse(o.opened))/60000))} min</span>}
+          </button>;
+        })}
+      </div>
+      <p className="text-xs text-slate-500">Salla rifreskohet çdo 8 sekonda. Ekrani kyçet pas 90 sekondash pa veprim. Ruaj porosinë para ndërrimit të kamarierit.</p>
+    </> :
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <section className="space-y-3">
+        <input className="input" type="search" aria-label="Kërko në menu" placeholder="Kërko me emër ose kod" value={search} onChange={e=>setSearch(e.target.value)}/>
+        {!floor.menu.length && <p>Te Inventari shtoni artikuj aktivë me çmim shitjeje.</p>}
+        <div className="grid max-h-[50vh] grid-cols-2 gap-2 overflow-auto sm:grid-cols-3 lg:max-h-[68vh]">
+          {floor.menu.filter(i=>(i.name+' '+i.code).toLowerCase().includes(search.trim().toLowerCase())).map(i=>
+            <button key={i.id} className="flex min-h-24 flex-col justify-between rounded-xl border bg-white p-3 text-left hover:border-blue-400"
+              disabled={busy||(draft.quantities[i.id]??0)>=999}
+              onClick={()=>change({quantities:{...draft.quantities,[i.id]:(draft.quantities[i.id]??0)+1}})}>
+              <span className="font-medium">{i.name}</span>
+              <span className="flex w-full justify-between text-sm text-blue-700">{money(i.price)} <strong>+</strong></span>
+            </button>)}
+        </div>
+      </section>
+      <section className="card space-y-4">
+        <div className="grid grid-cols-2 gap-3">
+          <label className="text-sm">Tavolina<select className="input mt-1" value={draft.table} onChange={e=>change({table:Number(e.target.value)})}>
+            {Array.from({length:floor.tables},(_,i)=>i+1).map(n=><option key={n} disabled={orders.some(o=>o.table===n && (!o.mine || o.mine.id!==draft.current?.id))}>{n}</option>)}
+          </select></label>
+          <label className="text-sm">Persona<input className="input mt-1" type="number" min={1} max={99} value={draft.guests||''} onChange={e=>change({guests:Number(e.target.value)})}/></label>
+        </div>
+        {!entries.length && <p className="text-sm text-slate-500">Zgjidh artikujt nga menuja.</p>}
+        {entries.map(([id,qty])=><div key={id} className="space-y-1 border-t pt-2">
+          <div className="flex justify-between gap-2"><span>{menu.get(id)?.name??'Artikull joaktiv'}</span><strong>{money(Math.floor((price(id,qty)+50)/100)/100)}</strong></div>
+          <div className="flex items-center gap-3">
+            <button className="btn-secondary" aria-label="Zvogëlo sasinë" onClick={()=>change({quantities:{...draft.quantities,[id]:qty-1}})}>−</button>
+            <span>{qty}</span>
+            <button className="btn-secondary" aria-label="Shto sasinë" disabled={qty>=999} onClick={()=>change({quantities:{...draft.quantities,[id]:qty+1}})}>+</button>
+          </div>
+        </div>)}
+        <label className="block text-sm">Shënim për porosinë<input className="input mt-1" maxLength={240} value={draft.note} onChange={e=>change({note:e.target.value})}/></label>
+        <div className="flex justify-between border-t pt-3 text-lg font-semibold">Gjithsej <span>{money(gross)}</span></div>
+        {stale && <p role="alert">Porosia ndryshoi. Kthehu te salla dhe hape përsëri.</p>}
+        {missing && <p>Hiq artikujt joaktivë para ruajtjes.</p>}
+        {dirty || !selected || missing || gross.toFixed(2)!==selected.total ?
+          <button className="btn w-full" disabled={busy||stale||!entries.length||missing||!Number.isInteger(draft.guests)||draft.guests<1||draft.guests>99} onClick={save}>Ruaj porosinë</button>
+          : <>
+            <label className="block text-sm">Pajisja fiskale<select className="input mt-1" value={device} onChange={e=>setDevice(e.target.value)}>
+              <option value="">Zgjidh POS-in</option>{floor.devices.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}
+            </select></label>
+            {!floor.devices.length && <p>Nuk ka pajisje fiskale aktive.</p>}
+            <div className="grid grid-cols-2 gap-2">
+              <button className="btn" disabled={busy||stale||!device} onClick={()=>pay('cash')}>Para në dorë</button>
+              <button className="btn-secondary" disabled={busy||stale||!device} onClick={()=>pay('card')}>Kartelë</button>
+            </div>
+          </>}
+        {draft.current && !stale && <button className="text-sm text-red-700" disabled={busy} onClick={()=>{
+          const reason=prompt('Arsyeja e anulimit të porosisë së papaguar (3–240 karaktere)')?.trim();
+          if(reason && confirm('Anulo porosinë e ruajtur dhe liro tavolinën?')) void run('void',{...draft.current,reason});
+        }}>Anulo porosinë e papaguar</button>}
+      </section>
+    </div>}
+  </div>;
+}

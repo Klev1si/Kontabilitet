@@ -1,0 +1,274 @@
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Header, Headers, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { hash, verify } from '@node-rs/argon2';
+import { createHash, randomBytes } from 'node:crypto';
+import Decimal from 'decimal.js';
+import { sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
+import { loadVatStatus, vatActiveOn } from '../common/vat-status';
+import { ZodPipe } from '../common/zod.pipe';
+import { DbService, type Tx } from '../db/db.service';
+import { LedgerService } from '../ledger/ledger.service';
+import { CouponSchema, FiscalService, kosovoDate } from './fiscal.service';
+
+const table = z.number().int().min(1).max(120);
+const staff = z.object({ waiter: z.uuid(), pin: z.string().regex(/^\d{6}$/).optional(),
+  badge: z.string().regex(/^[A-Za-z0-9_-]{16,96}$/).optional(), disable: z.boolean().optional() }).strict()
+  .refine(v => v.disable ? !v.pin && !v.badge : !!v.pin, 'Shëno PIN me 6 shifra');
+const login = z.object({ waiter: z.uuid(), code: z.string().min(1).max(96) }).strict();
+const version = { id: z.uuid(), revision: z.number().int().positive() };
+const command = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('start') }),
+  z.object({ action: z.literal('save'), shift: z.uuid(), current: z.object(version).optional(), table, guests: z.number().int().min(1).max(99),
+    note: z.string().trim().max(240), lines: z.array(z.object({ id: z.uuid(), qty: z.number().int().min(1).max(999) })).min(1).max(100) }),
+  z.object({ action: z.literal('void'), ...version, reason: z.string().trim().min(3).max(240) }),
+  z.object({ action: z.literal('pay'), ...version, device: z.uuid(), payment: z.enum(['cash','card']), total: z.string().regex(/^\d+\.\d{2}$/) }),
+  z.object({ action: z.literal('close'), shift: z.uuid(), counted: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/) }),
+]);
+type Command = z.infer<typeof command>;
+const digest = (s: string) => createHash('sha256').update(s).digest('hex');
+const stale = () => new ConflictException('Porosia ose turni ndryshoi. Rifresko para se të vazhdosh.');
+const environment = sql`coalesce((select environment from fiscal_settings where business_id=app_current_business()),'simulation')`;
+const summaries = sql`select s.id,s.waiter,u.full_name as name,s.opened,s.closed,s.counted,s.environment,
+  count(o.coupon_id)::int as receipts, count(o.id) filter(where o.finished is null)::int as pending,
+  coalesce(sum(o.total) filter(where o.payment='cash'),0) as cash,
+  coalesce(sum(o.total) filter(where o.payment='card'),0) as card,
+  s.counted-coalesce(sum(o.total) filter(where o.payment='cash'),0) as difference
+  from dining_shifts s join users u on u.id=s.waiter left join dining_orders o on o.shift_id=s.id`;
+
+@Controller('businesses/:businessId/dining')
+@UseGuards(BusinessGuard)
+export class DiningController {
+  constructor(private db: DbService, private fiscal: FiscalService, private ledger: LedgerService) {}
+
+  private terminal(ctx: BusinessContext) {
+    if (ctx.role !== 'dining_terminal') throw new ForbiddenException('Përdor llogarinë e dedikuar të terminalit.');
+  }
+
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  @RequirePermission('dining.terminal', 'members.manage', 'fiscal.return')
+  overview(@Ctx() ctx: BusinessContext) {
+    const manager = ctx.permissions.includes('members.manage');
+    const terminal = ctx.role === 'dining_terminal';
+    return this.db.inBusiness(ctx.userId, ctx.businessId, async tx => {
+      const staff = (await tx.execute(sql`select u.id,u.full_name as name,d.pin_hash is not null as enabled,
+        d.badge_hash is not null as badge from business_members m join users u on u.id=m.user_id
+        left join dining_staff d on d.waiter=m.user_id and d.business_id=m.business_id
+        where m.business_id=${ctx.businessId} and m.role_key='cashier'
+        and (${manager} or d.pin_hash is not null) order by u.full_name`)).rows;
+      const shifts = terminal ? [] : (await tx.execute(sql`${summaries}
+        group by s.id,u.full_name order by s.closed desc nulls first,s.opened desc limit 100`)).rows;
+      const [config] = (await tx.execute(sql`select tables from dining_config`)).rows;
+      return { staff, shifts, terminal, manager, tables: config?.tables ?? 0 };
+    });
+  }
+
+  @Post('tables')
+  @RequirePermission('members.manage')
+  configure(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(z.object({ tables: table }))) input: {tables: number}) {
+    return this.db.inBusiness(ctx.userId, ctx.businessId, async tx => {
+      await tx.execute(sql`insert into dining_config values (${ctx.businessId},${input.tables})
+        on conflict(business_id) do update set tables=excluded.tables`);
+      if ((await tx.execute(sql`select 1 from dining_orders where finished is null and table_no>${input.tables}`)).rowCount)
+        throw new ConflictException('Ka porosi në tavolinat që po heq.');
+      await this.ledger.audit(tx, ctx, 'dining_tables', 'business', ctx.businessId, input);
+      return { ok: true };
+    });
+  }
+
+  @Post('staff')
+  @RequirePermission('members.manage')
+  async enroll(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(staff)) input: z.infer<typeof staff>) {
+    const pin = input.pin ? await hash(input.pin) : null;
+    const badge = input.badge ? await hash(input.badge) : null;
+    return this.db.inBusiness(ctx.userId, ctx.businessId, async tx => {
+      if (!(await tx.execute(sql`select 1 from business_members where business_id=${ctx.businessId}
+        and user_id=${input.waiter} and role_key='cashier' for share`)).rowCount) throw new BadRequestException('Zgjidh arkëtarin.');
+      await tx.execute(sql`insert into dining_staff(business_id,waiter,pin_hash,badge_hash)
+        values(${ctx.businessId},${input.waiter},${pin},${badge}) on conflict(business_id,waiter)
+        do update set pin_hash=excluded.pin_hash,badge_hash=excluded.badge_hash,failures=0,locked_until=null`);
+      await tx.execute(sql`delete from dining_sessions where waiter=${input.waiter}`);
+      await this.ledger.audit(tx, ctx, 'dining_access', 'user', input.waiter, { enabled: !!pin, badge: !!badge });
+      return { ok: true };
+    });
+  }
+
+  @Post('login')
+  @Header('Cache-Control', 'private, no-store')
+  @RequirePermission('dining.terminal')
+  async enter(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(login)) input: z.infer<typeof login>) {
+    this.terminal(ctx);
+    const token = randomBytes(32).toString('hex');
+    const ok = await this.db.inBusiness(ctx.userId, ctx.businessId, async tx => {
+      const [s] = (await tx.execute<{pin_hash:string; badge_hash:string|null; blocked:boolean}>(sql`
+        select d.pin_hash,d.badge_hash,d.locked_until>now() as blocked from dining_staff d
+        join business_members m on m.user_id=d.waiter and m.business_id=d.business_id
+        where d.waiter=${input.waiter} and m.role_key='cashier' for update of d`)).rows;
+      if (!s?.pin_hash || s.blocked) return false;
+      const key = input.code.length === 6 ? s.pin_hash : s.badge_hash;
+      if (!key || !await verify(key, input.code)) {
+        await tx.execute(sql`update dining_staff set failures=(failures+1)%5,
+          locked_until=case when failures>=4 then now()+interval '5 minutes' end where waiter=${input.waiter}`);
+        return false;
+      }
+      await tx.execute(sql`update dining_staff set failures=0,locked_until=null where waiter=${input.waiter}`);
+      await tx.execute(sql`insert into dining_sessions values(${ctx.businessId},${ctx.userId},${input.waiter},${digest(token)},now()+interval '2 minutes')
+        on conflict(business_id,terminal) do update set waiter=excluded.waiter,digest=excluded.digest,expires=excluded.expires`);
+      await this.ledger.audit(tx, ctx, 'dining_login', 'user', input.waiter);
+      return true;
+    });
+    if (!ok) throw new ForbiddenException('Kodi është i pasaktë ose hyrja është bllokuar përkohësisht.');
+    return { token };
+  }
+
+  @Post('lock')
+  @RequirePermission('dining.terminal')
+  async lock(@Ctx() ctx: BusinessContext, @Headers('x-dining') token = '') {
+    this.terminal(ctx);
+    await this.db.inBusiness(ctx.userId, ctx.businessId, tx => tx.execute(sql`delete from dining_sessions
+      where terminal=${ctx.userId} and digest=${digest(token)}`));
+    return { ok: true };
+  }
+
+  private asWaiter<T>(ctx: BusinessContext, token: string, fn: (tx: Tx, actor: BusinessContext) => Promise<T>, renew = false) {
+    this.terminal(ctx);
+    return this.db.inBusiness(ctx.userId, ctx.businessId, async tx => {
+      const [session] = (await tx.execute<{waiter:string}>(sql`select s.waiter from dining_sessions s
+        join business_members m on m.user_id=s.waiter and m.business_id=s.business_id
+        where terminal=${ctx.userId} and digest=${digest(token)} and expires>now() and m.role_key='cashier'
+        for update of s`)).rows;
+      if (!session) throw new ForbiddenException('Hyr përsëri me kodin personal.');
+      if (renew) await tx.execute(sql`update dining_sessions set expires=now()+interval '2 minutes' where terminal=${ctx.userId}`);
+      await tx.execute(sql`select set_config('app.user_id',${session.waiter},true)`);
+      return fn(tx, { businessId: ctx.businessId, userId: session.waiter, role: 'cashier', permissions: ['fiscal.issue'] });
+    });
+  }
+
+  @Post('active')
+  @RequirePermission('dining.terminal')
+  active(@Ctx() ctx: BusinessContext, @Headers('x-dining') token = '') {
+    return this.asWaiter(ctx, token, async () => ({ ok: true }), true);
+  }
+
+  @Get('floor')
+  @Header('Cache-Control', 'private, no-store')
+  @RequirePermission('dining.terminal')
+  floor(@Ctx() ctx: BusinessContext, @Headers('x-dining') token = '') {
+    return this.asWaiter(ctx, token, async (tx, actor) => {
+      const [config] = (await tx.execute(sql`select ${environment} as environment,coalesce((select tables from dining_config),0) as tables`)).rows;
+      const [shift] = (await tx.execute(sql`${summaries} where s.waiter=${actor.userId} and s.closed is null group by s.id,u.full_name`)).rows;
+      const orders = (await tx.execute(sql`select o.table_no as "table",u.full_name as name,o.guests,o.opened,
+        case when s.waiter=${actor.userId} then json_build_object('id',o.id,'revision',o.revision,'lines',o.lines,'note',o.note,'total',o.total::text) end as mine
+        from dining_orders o join dining_shifts s on s.id=o.shift_id join users u on u.id=s.waiter where o.finished is null`)).rows;
+      const devices = (await tx.execute(sql`select id,name from fiscal_devices where active and environment=${environment} order by name`)).rows;
+      const menu = (await tx.execute(sql`select id,code,name,sale_price as price from items where active and sale_price>0 order by name`)).rows;
+      const paid = (await tx.execute(sql`select o.coupon_id as id, o.table_no as "table",o.total,o.payment,c.coupon_no as number
+        from dining_orders o join dining_shifts s on s.id=o.shift_id join fiscal_coupons c on c.id=o.coupon_id
+        where s.waiter=${actor.userId} and s.closed is null order by o.finished desc`)).rows;
+      return { ...config, shift: shift ?? null, orders, devices, menu, paid };
+    });
+  }
+
+  @Post('order')
+  @RequirePermission('dining.terminal')
+  async order(@Ctx() ctx: BusinessContext, @Headers('x-dining') token = '',
+    @Body(new ZodPipe(command)) input: Command) {
+    const result = await this.asWaiter(ctx, token, async (tx, actor) => {
+      // Serialize table changes, payments and shift closures for this floor.
+      const [config] = (await tx.execute<{tables:number; env:string}>(sql`select tables,${environment} as env from dining_config for update`)).rows;
+      if (!config) throw new BadRequestException('Konfiguro tavolinat.');
+      const [shift] = (await tx.execute<{id:string;environment:string}>(sql`select id,environment from dining_shifts
+        where waiter=${actor.userId} and closed is null for update`)).rows;
+      if (input.action === 'start') {
+        if (shift) throw stale();
+        const [row] = (await tx.execute<{id:string}>(sql`insert into dining_shifts(business_id,waiter,environment)
+          values(${ctx.businessId},${actor.userId},${environment}) returning id`)).rows;
+        await this.ledger.audit(tx, actor, 'open', 'dining_shift', row.id, { terminal: ctx.userId });
+        return {};
+      }
+      if (!shift) throw stale();
+      if (input.action === 'close') {
+        if (input.shift !== shift.id) throw stale();
+        if ((await tx.execute(sql`select 1 from dining_orders where shift_id=${shift.id} and finished is null`)).rowCount)
+          throw new ConflictException('Ka tavolina të hapura. Përfundo porositë para mbylljes.');
+        await tx.execute(sql`update dining_shifts set closed=now(),counted=${input.counted} where id=${shift.id}`);
+        await this.ledger.audit(tx, actor, 'close', 'dining_shift', shift.id, { counted: input.counted, terminal: ctx.userId });
+        return {};
+      }
+      const current = input.action === 'save' ? input.current : input;
+      const [order] = current ? (await tx.execute<{id:string;total:string;lines:unknown}>(sql`
+        select id,total,lines from dining_orders where id=${current.id} and shift_id=${shift.id}
+        and revision=${current.revision} and finished is null for update`)).rows : [];
+      if (current && !order) throw stale();
+      if (input.action === 'void') {
+        await tx.execute(sql`update dining_orders set finished=now(),reason=${input.reason} where id=${input.id}`);
+        await this.ledger.audit(tx, actor, 'void', 'dining_order', input.id, { reason: input.reason, terminal: ctx.userId });
+        return {};
+      }
+      if (shift.environment !== config.env) throw new ConflictException('Mjedisi fiskal ndryshoi. Rikthe mjedisin e turnit.');
+      if (input.action === 'save') {
+        if (input.shift !== shift.id) throw stale();
+        if (input.table > config.tables || (await tx.execute(sql`select 1 from dining_orders where table_no=${input.table}
+          and finished is null and id is distinct from ${order?.id ?? null}::uuid`)).rowCount)
+          throw new ConflictException('Tavolina nuk është e lirë.');
+        const catalog = (await tx.execute<{id:string; name:string; unit:string; price:string; vat:string}>(sql`
+          select id,name,unit,sale_price as price,vat_rate as vat from items where active and sale_price>0
+          and id in (${sql.join(input.lines.map(l => sql`${l.id}::uuid`),sql`,`)}) for share`)).rows;
+        if (catalog.length !== input.lines.length) throw new BadRequestException('Kontrollo artikujt e porosisë.');
+        const vat = vatActiveOn(await loadVatStatus(tx, ctx.businessId), kosovoDate(new Date()));
+        let total = new Decimal(0);
+        const lines = input.lines.map(l => {
+          const item = catalog.find(i => i.id === l.id)!;
+          const amount = new Decimal(item.price).mul(l.qty).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+          if (!amount.isPositive() || amount.isZero()) throw new BadRequestException('Çmimi është shumë i vogël.');
+          total = total.plus(amount);
+          return { itemId: l.id, name: item.name, unit: item.unit, unitPrice: item.price, quantity: String(l.qty),
+            tax: vat ? String(Number(item.vat)) : 'exempt' };
+        });
+        const data = JSON.stringify(lines);
+        const sum = total.toFixed(2);
+        const [row] = (await tx.execute<{id:string}>(order ? sql`update dining_orders set table_no=${input.table},guests=${input.guests},
+          note=${input.note},lines=${data}::jsonb,total=${sum},revision=revision+1 where id=${order.id} returning id`
+          : sql`insert into dining_orders(business_id,shift_id,table_no,guests,note,lines,total)
+          values(${ctx.businessId},${shift.id},${input.table},${input.guests},${input.note},${data}::jsonb,${sum}) returning id`)).rows;
+        await this.ledger.audit(tx, actor, 'save', 'dining_order', row.id, { terminal: ctx.userId, table: input.table, total: sum, items: input.lines });
+        return {};
+      }
+      if (!order || input.total !== order.total) throw stale();
+      const sale = CouponSchema.safeParse({ deviceId: input.device, items: order.lines, payments: [{ kind: input.payment, amount: order.total }] });
+      if (!sale.success) throw new BadRequestException('Kontrollo emrin, njësinë dhe çmimin e artikujve para pagesës.');
+      const couponId = await this.fiscal.issueSaleTx(tx, actor, sale.data);
+      await tx.execute(sql`update dining_orders set coupon_id=${couponId},payment=${input.payment},finished=now() where id=${order.id}`);
+      await this.ledger.audit(tx, actor, 'pay', 'dining_order', order.id, { terminal: ctx.userId, couponId });
+      return { couponId, actor };
+    }, true);
+    if ('actor' in result && result.actor) {
+      await this.fiscal.sendPendingSafe(result.actor);
+      return { couponId: result.couponId };
+    }
+    return { ok: true };
+  }
+
+  private receipt(ctx: BusinessContext, token: string, id: string) {
+    return this.asWaiter(ctx, token, async (tx, actor) => {
+      if (!(await tx.execute(sql`select 1 from dining_orders o join dining_shifts s on s.id=o.shift_id
+        where o.coupon_id=${id} and s.waiter=${actor.userId} and s.closed is null`)).rowCount)
+        throw new ForbiddenException();
+      return actor;
+    });
+  }
+
+  @Get('coupons/:id')
+  @Header('Cache-Control','private, no-store')
+  @RequirePermission('dining.terminal')
+  async get(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Headers('x-dining') token = '') {
+    return this.fiscal.get(await this.receipt(ctx, token, id), id);
+  }
+
+  @Post('coupons/:id/prints')
+  @RequirePermission('dining.terminal')
+  async print(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Headers('x-dining') token = '') {
+    return this.fiscal.recordPrint(await this.receipt(ctx, token, id), id);
+  }
+}

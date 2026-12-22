@@ -187,6 +187,36 @@ Skeda **Turnet** te faqja **Arka** hap dhe mbyll turnin e arkëtarit:
 - Një turn i hapur për arkë; turni i mbyllur nuk ndryshohet (`drizzle/0049_priority2_rules.sql`).
 - Raportet X/Z të pajisjes fiskale mbeten te **Fiskalizimi** (raporti ditor); turni është kontroll i brendshëm i parave.
 
+#### Gastronomia në kompjuter të përbashkët
+
+Pas migrimit `0078_dining` dhe përditësimit të roleve, hap **Shitjet → Gastronomia**.
+Për provën e parë përdor një biznes prove me pajisje fiskale në simulim dhe artikuj aktivë me çmim e stok.
+
+1. Te **Përdoruesit**, fto secilin kamarier si **Arkëtari / shitësi**. Për çdo kompjuter fto një llogari
+   të veçantë me rolin **Terminal gastronomia**. Mos i jep kësaj llogarie qasje në biznese ose zyra të tjera.
+2. Administratori me leje për përdoruesit cakton 1–120 tavolina dhe një PIN personal me 6 shifra për
+   çdo arkëtar që ka pranuar ftesën. Mund të regjistrohet edhe një kartelë ose byzylyk me lexues USB
+   që shkruan një kod prej 16–96 shkronjash latine pa thekse, shifrash, vizash ose nënvizash.
+   Lexuesi duhet të dërgojë kodin si tastierë. Ruajtja me fushën NFC bosh heq kartelën e mëparshme.
+3. Dil nga llogaria e administratorit dhe hyr me llogarinë e terminalit. Kamarieri zgjedh emrin,
+   shkruan PIN-in ose skanon kodin dhe hap turnin. Pas pesë gabimeve hyrja bllokohet për pesë minuta.
+   Përdor **Ndërro kamarierin** para largimit. Ekrani kyçet edhe pas 90 sekondash pa veprim.
+4. Zgjidh tavolinën, numrin e personave dhe artikujt. **Ruaj porosinë** e zë tavolinën dhe e
+   mban të hapur kur ndërrohet kamarieri. Ndryshimet e paruajtura humbin me kyçjen. Mund ta
+   zhvendosësh porosinë në tavolinë të lirë ose ta anulosh para pagesës duke shënuar arsyen.
+5. Rihap tavolinën dhe konfirmo pajisjen, mjedisin, shumën dhe pagesën me para ose kartelë.
+   Pagesa lëshon një kupon me emrin e kamarierit dhe liron tavolinën. Nëse ndërpritet lidhja,
+   kontrollo **Turni im** para riprovimit. Kuponët e turnit aktiv mund të rihapen për printim.
+6. Përfundo porositë e hapura, shëno paratë e dorëzuara dhe mbyll turnin. Mbikëqyrësi kontrollon
+   kuponët, paratë, kartelat dhe diferencën për çdo turn. Diferenca është shuma e dorëzuar minus
+   shitjet me para në dorë të atij kamarieri në sallë.
+
+Salla kërkon lidhje me serverin. Ka një sallë për biznes dhe një kamarier aktiv për llogari terminali.
+Mund të punojnë disa terminale njëkohësisht. Barazimi i sallës nuk përfshin shitjet jashtë modulit,
+kthimet dhe anulimet fiskale të mëvonshme ose paratë fillestare. Ai nuk kryen regjistrime kontabël
+për diferencën dhe nuk mbyll turnin e arkës fizike. Kontrollo këto veçmas. Para heqjes së anëtarit
+ose ndryshimit të rolit të tij, përfundo porositë dhe mbyll turnin e tij.
+
 #### Arka e dyqanit: arkëtari dhe mbikëqyrësi i arkave
 
 Dy role për dyqanin, që nuk shohin librat, faturat, kostot apo panelin financiar. Kur hyjnë në biznes, hapet direkt

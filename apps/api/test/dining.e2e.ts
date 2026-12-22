@@ -1,0 +1,108 @@
+import 'reflect-metadata';
+import type { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { kosovoDate } from '../src/fiscal/fiscal.service';
+
+describe('Gastronomia', () => {
+  let app: INestApplication;
+  let http: ReturnType<typeof request.agent>;
+  let b: string, device: string, kafe: string;
+  let acc: Record<string,string>;
+  const H = 3600000;
+  beforeAll(async () => {
+    const { createApp } = await import('../src/app.factory');
+    app = await createApp();
+    await app.init();
+    http = request.agent(app.getHttpServer());
+    const reg = await http.post('/auth/register').send({ firmName: 'Zyra Offline', fullName: 'Lirie Gashi', email: 'dining-admin@test.ks', password: 'fjalekalim-i-gjate' });
+    b = (await http.post('/businesses').send({ firmId: reg.body.firmId, name: 'Kafe pa Lidhje', nui: '811223799', categoryKey: 'hospitality', vatRegistered: true })).body.id;
+    acc = Object.fromEntries((await http.get(`/businesses/${b}/accounts`)).body.map((a: { code: string; id: string }) => [a.code, a.id]));
+    kafe = (await http.post(`/businesses/${b}/inventory/items`).send({ code: 'K1', name: 'Kafe 1kg', unit: 'kg', vatRate: 18, salePrice: '11.80' })).body.id;
+    const wh = (await http.get(`/businesses/${b}/inventory/warehouses`)).body[0].id;
+    expect((await http.post(`/businesses/${b}/inventory/documents`).send({
+      kind: 'receipt', date: kosovoDate(new Date(Date.now() - 80 * H)), warehouseId: wh, description: 'Hyrje', counterpartAccountId: acc['3100'],
+      lines: [{ itemId: kafe, quantity: 10, unitCost: 6 }],
+    })).status).toBe(201);
+    const arka = (await http.post(`/businesses/${b}/cash/registers`).send({ name: 'Arka' })).body.id;
+    device = (await http.post(`/businesses/${b}/fiscal/devices`).send({ name: 'POS 1', branchId: 1, posId: 1, location: 'Prishtinë', cashRegisterId: arka, revenueAccountId: acc['4100'] })).body.id;
+  });
+  afterAll(async () => { await app.close(); });
+
+  it('isolates waiters, preserves orders across handoff and settles exactly once', async () => {
+    const root = `/businesses/${b}`;
+    const path = root + '/dining';
+    async function member(name: string, roleKey: string) {
+      const inv = await http.post(root+'/invitations').send({email:name+'@dining.test',roleKey}).expect(201);
+      const agent = request.agent(app.getHttpServer());
+      const token = inv.body.link.split('/invite/')[1];
+      await agent.post('/invitations/'+token+'/register').send({fullName:name,password:'fjalekalim-i-gjate'}).expect(201);
+      return agent;
+    }
+    const terminal = await member('Terminali','dining_terminal');
+    const second = await member('Terminali2','dining_terminal');
+    await member('Ana','cashier');
+    await member('Beni','cashier');
+    const staff = (await http.get(path).expect(200)).body.staff;
+    expect(staff).toHaveLength(2);
+    const [a,b2] = staff.map((s:{id:string})=>s.id);
+    const badge = 'test-badge-123456789';
+    await http.post(path+'/tables').send({tables:8}).expect(201);
+    for (const waiter of [a,b2]) await http.post(path+'/staff').send({waiter,pin:'351862',badge:waiter===a?badge:undefined}).expect(201);
+    await terminal.post(path+'/tables').send({tables:2}).expect(403);
+    await terminal.get(root+'/fiscal/items').expect(403);
+    await terminal.post(path+'/login').send({waiter:a,code:'000000'}).expect(403);
+    const enter = async (waiter:string,code:string,agent=terminal) =>
+      (await agent.post(path+'/login').send({waiter,code}).expect(201)).body.token;
+    const run = (token:string,input:object,agent=terminal) => agent.post(path+'/order').set('x-dining',token).send(input);
+    const floor = async (token:string) => (await terminal.get(path+'/floor').set('x-dining',token).expect(200)).body;
+    const one = await enter(a,badge);
+    const two = await enter(b2,'351862',second);
+    await run(one,{action:'start'}).expect(201);
+    await run(two,{action:'start'},second).expect(201);
+    const shift = (await floor(one)).shift.id;
+    const otherShift = (await second.get(path+'/floor').set('x-dining',two).expect(200)).body.shift.id;
+    const save = {action:'save',shift,table:2,guests:2,lines:[{id:kafe,qty:2}],note:'pa sheqer'};
+    await run(one,save).expect(201);
+    await run(two,save,second).expect(409);
+    await run(two,{...save,shift:otherShift},second).expect(409);
+    const initial = (await floor(one)).orders[0].mine;
+    await run(one,{...save,current:initial,table:3}).expect(201);
+    await run(one,{...save,current:initial,table:4}).expect(409);
+    const state = await floor(one);
+    expect(state.orders[0].table).toBe(3);
+    const {id,revision,total} = state.orders[0].mine;
+    expect(total).toBe('23.60');
+    const close = {action:'close',shift:state.shift.id,counted:'23.50'};
+    await run(one,close).expect(409);
+    await http.post(path+'/tables').send({tables:1}).expect(409);
+    const other = await enter(b2,'351862');
+    await terminal.get(path+'/floor').set('x-dining',one).expect(403);
+    expect((await floor(other)).orders[0].mine).toBeNull();
+    const pay = {action:'pay',id,revision,total,device,payment:'cash'};
+    await run(other,pay).expect(409);
+    const back = await enter(a,'351862');
+    const results = await Promise.all([run(back,pay),run(back,pay)]);
+    expect(results.map(r=>r.status).sort()).toEqual([201,409]);
+    const paid = await floor(back);
+    expect(paid.orders).toHaveLength(0);
+    expect(paid.shift.receipts).toBe(1);
+    const receipt=path+'/coupons/'+paid.paid[0].id;
+    expect((await terminal.get(receipt).set('x-dining',back).expect(200)).body.operator).toBe('Ana');
+    await second.get(receipt).set('x-dining',two).expect(403);
+    await run(two,{...save,shift:otherShift,table:4},second).expect(201);
+    const pending=(await second.get(path+'/floor').set('x-dining',two)).body.orders[0].mine;
+    await run(two,{...pending,action:'void',reason:'Gabim në porosi'},second).expect(201);
+    await run(two,{...pending,action:'void',reason:'Gabim në porosi'},second).expect(409);
+    await run(back,close).expect(201);
+    const shifts = (await http.get(path).expect(200)).body.shifts;
+    expect(shifts.find((s:{waiter:string})=>s.waiter===a).difference).toBe('-0.10');
+    await terminal.post(path+'/lock').set('x-dining',back).expect(201);
+    await terminal.get(path+'/floor').set('x-dining',back).expect(403);
+    await second.post(path+'/active').set('x-dining',two).expect(201);
+    await http.post(path+'/staff').send({waiter:b2,disable:true}).expect(201);
+    await second.get(path+'/floor').set('x-dining',two).expect(403);
+    for(let i=0;i<5;i++) await terminal.post(path+'/login').send({waiter:a,code:'000000'}).expect(403);
+    await terminal.post(path+'/login').send({waiter:a,code:'351862'}).expect(403);
+  });
+});
