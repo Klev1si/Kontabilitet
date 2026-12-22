@@ -1,11 +1,50 @@
 // Exercise the built receipt page with synthetic data. No ATK credentials or printer.
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
+const { BinaryBitmap, HybridBinarizer, QRCodeReader, RGBLuminanceSource } =
+  require(require.resolve('@zxing/library', { paths: [require('node:path').resolve('apps/web')] }));
+
+// Decode rendered pixels, not the source PNG. Model 203 dpi under Chrome print CSS.
+async function verifyQr(image, expected) {
+  const png = await image.screenshot();
+  const { gray, width, height } = await image.evaluate(async (_, data) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + data;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    const width = canvas.width = img.naturalWidth;
+    const height = canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const pixels = ctx.getImageData(0, 0, width, height).data;
+    return { gray: Array.from(pixels.filter((_, i) => i % 4 === 0)), width, height };
+  }, png.toString('base64'));
+  assert.ok(Math.abs(width - 44 * 203 / 25.4) < 4, 'QR width: ' + width);
+  // Try the four camera orientations without changing the rendered pixels.
+  let pixels = Uint8ClampedArray.from(gray), w = width, h = height;
+  for (let turn = 0; turn < 4; turn++) {
+    const source = new RGBLuminanceSource(pixels, w, h);
+    const bitmap = new BinaryBitmap(new HybridBinarizer(source));
+    let result;
+    try { result = new QRCodeReader().decode(bitmap); } catch (err) {
+      if (turn === 3 || !['NotFoundException','ChecksumException','FormatException'].includes(err.constructor.name)) throw err;
+      const rotated = new Uint8ClampedArray(pixels.length);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) rotated[x*h + h-1-y] = pixels[y*w + x];
+      pixels = rotated;
+      [w, h] = [h, w];
+      continue;
+    }
+    assert.equal(result.getText(), expected);
+    console.log('QR decoded at ' + turn * 90 + ' degrees');
+    return;
+  }
+}
 
 async function run() {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
-    const page = await browser.newPage({ viewport: { width: 375, height: 812 }, serviceWorkers: 'block' });
+    const page = await browser.newPage({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 203 / 96, serviceWorkers: 'block' });
+    const base = (process.env.SEF_URL || 'http://127.0.0.1:3000') + '/b/b1/fiscal/';
     page.setDefaultTimeout(10000);
     const item = { name: 'Artikull i provës', unit: 'copë', unitPrice: '0.5000', quantity: '1.000',
       tax: '8', total: '0.50', discount: '0.00', discountPercent: '0.00' };
@@ -25,9 +64,16 @@ async function run() {
         : path.endsWith('/coupons/c1') ? c : { name: 'Emri aktual', id: 'b1' };
       return route.fulfill({ json });
     });
-    await page.goto('http://127.0.0.1:3000/b/b1/fiscal/c1');
+    await page.goto(base + 'printer');
+    await page.getByLabel('Letra').selectOption('58');
+    await page.emulateMedia({ media: 'print' });
+    await verifyQr(page.getByAltText('QR TEST'), 'KLEMORA-TEST-86|' + 'AbCd0123456789+/'.repeat(14) + '|END-86');
+    await page.emulateMedia({ media: 'screen' });
+    assert.equal(requests, 0);
+    await page.goto(base + 'c1');
     const paper = page.locator('.sef-paper');
     await paper.waitFor();
+    assert.equal(await page.getByLabel('Letra').inputValue(), '58');
     const text = await paper.innerText();
     for (const label of ['Biznesi historik','1-123456789-3','ABCD12345678','OFFLINE','Gabim në shitje','0,5000','Kuponi ditor','RKS MF','e-kuponi'])
       assert.ok(text.includes(label), label);
@@ -40,12 +86,15 @@ async function run() {
     assert.match(prints[1], /KOPJE E KUPONIT/);
     for (const width of [58,76,80,100]) {
       await page.getByLabel('Letra').selectOption(String(width));
+      await page.setViewportSize({width: Math.ceil(width * 96 / 25.4), height: 1000});
       await page.emulateMedia({ media: 'print' });
       const fits = await paper.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && [...el.querySelectorAll('img')].every(i => i.naturalWidth > 0));
       assert.ok(fits, 'receipt ' + width);
+      console.log('Decoding receipt at ' + width + ' mm');
+      await verifyQr(paper.getByAltText('Kodi QR i verifikimit'), c.qrCode);
       await page.emulateMedia({ media: 'screen' });
     }
-    console.log('SEF receipt, grouped lines, original/copy and thermal widths passed');
+    console.log('SEF test sheet, grouped lines, original/copy and QR decoding at 58/76/80/100 mm passed');
   } finally { await browser.close(); }
 }
 run().catch(err => { console.error(err); process.exitCode = 1; });

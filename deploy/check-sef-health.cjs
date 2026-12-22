@@ -26,7 +26,8 @@ async function test() {
         : /\/(accounts|registers|coupons)$/.test(path) ? [] : business;
       return route.fulfill({ json });
     });
-    await page.goto('http://127.0.0.1:3000/b/b1/fiscal?tab=setup');
+    await page.goto((process.env.SEF_URL || 'http://127.0.0.1:3000') + '/b/b1/fiscal?tab=setup');
+    await page.getByRole('link', { name: 'Provo printerin dhe kodin QR' }).waitFor();
     await page.getByText(/Lëshimi dhe dërgimi janë bllokuar/).waitFor();
     await page.getByText('Në pritje 3 · Të refuzuar 1').waitFor();
     assert.ok(await page.getByRole('button', { name: 'Prova me ATK' }).isDisabled());

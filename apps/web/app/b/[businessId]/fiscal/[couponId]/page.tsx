@@ -4,7 +4,7 @@ import { usePosLanguage, type PosLanguage } from '../language';
 import { flushSync } from 'react-dom';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import QRCode from 'qrcode';
+import { receiptQr, usePaperWidth, widths } from '../paper';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { api, eur, fiscalUnitPrice } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
@@ -46,7 +46,7 @@ function Receipt() {
   const can = (p: string) => business?.access?.permissions.includes(p) ?? false;
   const [c, setC] = useState<Coupon>();
   const [qr, setQr] = useState<string>();
-  const [width, setWidth] = useState(80);
+  const [width, setWidth] = usePaperWidth();
   const [printing, setPrinting] = useState(false);
   const [original, setOriginal] = useState(false);
   const [logoReady, setLogoReady] = useState(false);
@@ -62,7 +62,7 @@ function Receipt() {
   }, [load]);
   useEffect(() => {
     let active = true;
-    if (c) QRCode.toDataURL(c.qrCode, { errorCorrectionLevel: 'M', margin: 4, width: 480 })
+    if (c) receiptQr(c.qrCode)
       .then(src => { if (active) setQr(src); }, () => { if (active) setError('Kodi QR nuk u krijua.'); });
     return () => { active = false; };
   }, [c]);
@@ -90,7 +90,7 @@ function Receipt() {
           {returnable && can('fiscal.return') && !returning && <button className="btn-secondary" onClick={() => setReturning(true)}>{t('Kthim artikujsh', 'Povraćaj artikala')}</button>}
           <label className="text-sm">{t('Letra', 'Papir')}
             <select className="ml-2 rounded border p-2" value={width} onChange={e => setWidth(Number(e.target.value))}>
-              {[58, 76, 80, 100].map(mm => <option key={mm} value={mm}>{mm} mm</option>)}
+              {widths.map(mm => <option key={mm} value={mm}>{mm} mm</option>)}
             </select>
           </label>
           <button className="btn" disabled={printing || !qr || !logoReady || c.status === 'rejected'} onClick={async () => {
@@ -230,7 +230,7 @@ function Receipt() {
           {c.transactionNo && <div className="flex justify-between"><span>Nr. ATK</span><span>{c.transactionNo}</span></div>}
         </div>
         <footer className="mt-2 text-center">
-          {qr && <img src={qr} alt="Kodi QR i verifikimit" className="mx-auto w-[44mm] max-w-full" />}
+          {qr && <img src={qr} alt="Kodi QR i verifikimit" className="mx-auto w-[44mm] max-w-full [image-rendering:pixelated]" />}
           <p className="text-[10px]">Verifikoni kuponin me aplikacionin e ATK-së</p>
           <div className="mt-2 flex items-center justify-center gap-2 font-bold">
             <img src="/rks.svg" alt="Stema e Kosovës" className="w-[9mm] brightness-0" onLoad={() => setLogoReady(true)}

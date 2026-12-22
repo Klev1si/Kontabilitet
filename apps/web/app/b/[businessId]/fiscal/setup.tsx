@@ -96,6 +96,9 @@ export function Setup({ language, businessId, settings, devices, canManage, onCh
     <div lang={lang} className="space-y-6">
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {notice && <p className="rounded-md bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
+      <Link className="btn-secondary" href={`/b/${businessId}/fiscal/printer`}>
+        {t('Provo printerin dhe kodin QR', 'Proveri štampač i QR kod')}
+      </Link>
       <DeviceHealth language={language} businessId={businessId} devices={devices} refresh={onChange} />
 
       <section className="card space-y-4">

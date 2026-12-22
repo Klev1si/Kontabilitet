@@ -75,6 +75,35 @@ async function check() {
     await b.evaluate(() => { window.fetch = async () => Response.json({ results: [{clientId:'2',ok:true,coupon:{id:'2',couponNo:2}}] }); });
     await b.evaluate(() => pos.syncQueue('A'));
     assert.equal(await a.evaluate(() => pos.pendingCount()), 0);
+
+    // The server committed a sale but the response was lost. Reopen the queue in
+    // two tabs; retries must carry the original ID, timestamp and outage start.
+    const original = { ...sale(6), outageAt: sale(5).soldAt };
+    await a.evaluate(s => pos.enqueue('A', s), original);
+    const attempts = [];
+    await context.route('**/fiscal/offline/sync', route => {
+      attempts.push(route.request().postDataJSON().sales);
+      if (attempts.length === 1) return route.abort('connectionreset');
+      return route.fulfill({ json: { results: [{ clientId: original.clientId, ok: true,
+        coupon: { id: 'existing', couponNo: 17, status: 'sent', total: original.total } }] } });
+    });
+    for (const tab of [a, b]) {
+      await tab.reload();
+      await install(tab);
+    }
+    await assert.rejects(a.evaluate(() => pos.syncQueue('A')), /fetch/i);
+    await a.reload();
+    await install(a);
+    assert.deepEqual(await a.evaluate(() => pos.queued('A')), [original]);
+    const recovered = await Promise.all([a, b].map(tab => tab.evaluate(() => pos.syncQueue('A'))));
+    assert.equal(attempts.length, 2);
+    assert.deepEqual(attempts[1], attempts[0]);
+    assert.equal(attempts[1][0].clientId, original.clientId);
+    assert.equal(attempts[1][0].soldAt, original.soldAt);
+    assert.equal(attempts[1][0].outageAt, original.outageAt);
+    assert.deepEqual(recovered.flat().map(r => r.coupon.id), ['existing']);
+    assert.deepEqual(await b.evaluate(() => pos.queued('A')), []);
+
     await a.evaluate(s => pos.enqueue('A', s), sale(4));
     await a.evaluate(inspect, true);
     await assert.rejects(b.evaluate(() => pos.queued('A')), /enkriptuar/);

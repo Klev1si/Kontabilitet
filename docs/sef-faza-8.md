@@ -1,5 +1,27 @@
 # Faza 8 — Auditimi teknik i SEF
 
+## 8.6 në zhvillim — Letra termike, QR dhe rikuperimi
+
+Te **Fiskalizimi → Pajisjet dhe cilësimet → Provo printerin dhe kodin QR**, zgjidh
+58, 76, 80 ose 100 mm. Shfletuesi e mban zgjedhjen për kuponët fiskalë te
+`pos.paper.mm`. Pa zgjedhje përdoret 80 mm. Fleta e provës nuk hap shitje,
+nuk regjistron printim kuponi dhe nuk dërgon të dhëna në ATK.
+
+- `deploy/check-sef-paper.cjs` lexon me ZXing pikselët e QR-së nën stilet e printimit
+  në Chrome me dendësi të simuluar 203 dpi. Krahason tërë tekstin me vlerën sintetike.
+  Në provën lokale leximi kaloi drejt për fletën e provës dhe kuponët 58 e 100 mm.
+  Për kuponët 76 dhe 80 mm u desh rrotullim 90°. Këto rezultate nuk vërtetojnë leximin nga letra.
+- `deploy/check-offline-pos.cjs` simulon humbjen e përgjigjes pas pranimit të shitjes.
+  Pas rifreskimit, dy skeda provojnë njëkohësisht. Kontrollohen një ridërgim i vetëm,
+  ruajtja e ID-së dhe e kohëve, përgjigjja me kuponin ekzistues dhe zbrazja e radhës.
+  Serveri është i simuluar. Kjo provë nuk kontrollon regjistrimin real në bazë.
+
+**Për provën fizike**, për secilin printer shëno modelin, rezolucionin, pajisjen,
+shfletuesin dhe gjerësinë. Printo në 100% me margjina zero. Mat vijën 40 mm,
+kontrollo skajet dhe shkronjat dhe skano me telefon drejt dhe në 90°.
+Kontrollo fillimin `KLEMORA-TEST-86` dhe fundin `END-86`. Regjistro çdo prerje ose
+dështim. Veçmas provo një kupon të ATK Test dhe krahasoje me portalin.
+
 ## 8.5 — Gjuhët e arkës, raportet dhe puna pa lidhje
 
 Zgjedhja Shqip / Srpski (latinica) përdoret te shitja, lista e kuponëve, konfirmimi i anulimit,
