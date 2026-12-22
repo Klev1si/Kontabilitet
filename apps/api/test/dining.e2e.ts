@@ -82,11 +82,16 @@ describe('Gastronomia', () => {
     await ana.get(path+'/floor').set('x-dining',two).expect(403);
     await ana.post(path+'/tables').send({tables:2}).expect(403);
     const otherShift = (await second.get(path+'/floor').set('x-dining',two).expect(200)).body.shift.id;
-    const save = {action:'save',shift,table:2,guests:2,lines:[{id:kafe,qty:2}],note:'pa sheqer'};
+    const menuItem = {id:kafe,category:'Kafe',color:'#92400e',favorite:true,position:1};
+    await ana.post(path+'/menu').send(menuItem).expect(403);
+    await http.post(path+'/menu').send(menuItem).expect(201);
+    expect((await floor(one)).menu[0]).toMatchObject(menuItem);
+    const save = {action:'save',shift,table:2,guests:2,lines:[{id:kafe,qty:2,note:'pa qumësht'}],note:'pa sheqer'};
     await ana.post(path+'/order').send(save).expect(201);
     await run(two,save,second).expect(409);
     await run(two,{...save,shift:otherShift},second).expect(409);
     const initial = (await floor(one)).orders[0].mine;
+    expect(initial.lines[0].note).toBe('pa qumësht');
     await run(one,{...save,current:initial,table:3}).expect(201);
     await run(one,{...save,current:initial,table:4}).expect(409);
     const state = await floor(one);

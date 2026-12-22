@@ -50,9 +50,17 @@ async function run() {
     await btn('Provo me 24 produkte').click();
     const products = page.getByRole('group',{name:'Produktet'}).getByRole('button');
     assert.equal(await products.count(),24);
+    await btn('Të preferuara').click();
+    assert.equal(await products.count(),4);
+    await btn('Më të shiturat').click();
+    assert.equal(await products.count(),6);
+    await btn(/^Kafe$/).click();
+    assert.equal(await products.count(),8);
     await btn(/Espresso/).click();
+    await page.getByLabel('Shënim për Espresso').fill('Pa sheqer');
     await btn('Ruaj porosinë').click();
     await btn(/01 E imja/).click();
+    assert.equal(await page.getByLabel('Shënim për Espresso').inputValue(),'Pa sheqer');
     await btn(/Tiramisu/).click();
     await btn('Ruaj porosinë').click();
     await btn(/01 E imja/).click();

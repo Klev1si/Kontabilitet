@@ -195,6 +195,12 @@ Pas migrimit `0078_dining` dhe përditësimit të roleve, administratori cakton 
 te **Fiskalizimi → Pajisjet dhe cilësimet**. Aty shfaqen edhe barazimet sipas lejeve.
 Për provën e parë përdor një biznes prove me pajisje fiskale në simulim dhe artikuj aktivë me çmim e stok.
 
+Pas migrimit `0079_dining_menu`, te **Pajisjet dhe cilësimet → Personalizo menynë** administratori
+zgjedh një produkt aktiv me çmim shitjeje, kategorinë, ngjyrën e përbashkët, pozicionin (më i vogli del i pari),
+fotografinë dhe preferencën. Arka tregon deri në 12 produktet kryesore sipas sasisë në porositë e paguara
+në 30 ditët e fundit. Shënimi pranë produktit vlen për të gjithë sasinë e tij në porosi.
+Në simulim, **Provo me 24 produkte** hap një seancë lokale pa regjistrime ose ndryshim stoku.
+
 1. Te **Përdoruesit**, fto secilin kamarier si **Arkëtari / shitësi**. Me llogari personale, përdoruesi
    me leje shitjeje hap turnin direkt në emrin e vet pa PIN shtesë. Për këtë rast kalo te hapi 4.
    Vetëm për kompjuter të përbashkët fto një llogari

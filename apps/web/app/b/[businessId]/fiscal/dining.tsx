@@ -5,16 +5,17 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { api, ApiError, eur } from '@/lib/api';
 import { ENV_LABEL, kosovoTime, type FiscalEnv } from '@/lib/fiscal';
+import { MenuSettings, Photo, type Item } from './dining-menu';
 import { Receipt } from './[couponId]/receipt';
 
 type Staff = { id: string; name: string; enabled: boolean; badge: boolean };
 type Shift = { id: string; name: string; environment: FiscalEnv; opened: string; closed: string | null;
   cash: string; card: string; counted: string | null; difference: string | null; pending: number; receipts: number };
 type Overview = { terminal: boolean; manager: boolean; staff: Staff[]; tables: number; shifts: Shift[] };
-type Item = { id: string; code: string; name: string; price: string };
+
 type Order = { table: number; guests: number; name: string; opened: string;
   mine: null | { id: string; revision: number; total: string; note: string;
-    lines: { itemId: string; quantity: string; name: string; unitPrice: string }[] } };
+    lines: { itemId: string; quantity: string; name: string; unitPrice: string; note?:string }[] } };
 type Floor = { operator: string; environment: FiscalEnv; tables: number; shift: Shift | null; orders: Order[];
   menu: Item[]; devices: {id: string; name: string}[];
   paid: {id: string; table: number; total: string; payment: string; number: number}[] };
@@ -26,7 +27,10 @@ const sampleMenu: Item[] = [
   ['Kola','1.50'], ['Çaj i ftohtë','1.50'], ['Ajran','1.00'], ['Smoothie me fruta','3.00'],
   ['Tost me djathë','2.00'], ['Omëletë','3.00'], ['Sallatë greke','3.50'], ['Burger','4.50'],
   ['Pica Margarita','5.00'], ['Patate të skuqura','2.00'], ['Trileçe','2.00'], ['Tiramisu','2.50'],
-].map(([name,price],i)=>({id:'demo-'+i,code:'D'+(i+1),name,price}));
+].map(([name,price],i)=>({id:'demo-'+i,code:'D'+(i+1),name,price,
+  category:i<8?'Kafe':i<16?'Pije':i<22?'Ushqime':'Ëmbëlsira',
+  color:i<8?'#b45309':i<16?'#0284c7':i<22?'#059669':'#db2777',
+  favorite:[0,1,9,20].includes(i),sold:i%4===0?String(48-i):undefined}));
 const money = (s: string | number) => eur(s) + ' €';
 const errorText = (e: unknown) => e instanceof TypeError ? 'Lidhja u ndërpre. Rifresko dhe kontrollo porositë para se ta përsëritësh.' : (e as Error).message;
 const headers = (token: string) => token ? { 'x-dining': token } : undefined;
@@ -94,6 +98,7 @@ export function DiningPanel() {
       </>}
     </div>}
     {info && !info.terminal && <>
+      {info.manager && <MenuSettings root={root}/>}
       {info.manager && <section className="card space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">Salla dhe qasja</h2>
@@ -140,13 +145,21 @@ export function DiningPanel() {
   </div>;
 }
 
-type Draft = { shift:string; table:number; guests:number; note:string; quantities:Record<string,number>; current?:{id:string;revision:number} };
+type Draft = { notes?:Record<string,string>; shift:string; table:number; guests:number; note:string; quantities:Record<string,number>; current?:{id:string;revision:number} };
 export function Service({ root, session, lock }: { root:string; session?:Session; lock?:()=>void }) {
   const [liveFloor,setFloor] = useState<Floor>();
   const [demo,setDemo] = useState<Floor>();
   const floor=demo??liveFloor;
   const [draft,setDraft] = useState<Draft>();
   const [filter,setFilter] = useState('Të gjitha');
+  const [category,setCategory]=useState('');
+  const panel=useRef<HTMLDivElement>(null);
+  const [full,setFull]=useState(false);
+  useEffect(()=>{
+    const sync=()=>setFull(document.fullscreenElement===panel.current);
+    document.addEventListener('fullscreenchange',sync);
+    return ()=>document.removeEventListener('fullscreenchange',sync);
+  },[]);
   const [search,setSearch] = useState('');
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
@@ -199,10 +212,11 @@ export function Service({ root, session, lock }: { root:string; session?:Session
   },[load,lock,root,token]);
 
   function open(table:number,order?:Order) {
-    setSearch(''); setError(''); setNotice(''); setDirty(false);
+    setCategory(''); setSearch(''); setError(''); setNotice(''); setDirty(false);
     const mine=order?.mine;
     if (!floor?.shift) return;
     setDraft({shift:floor.shift.id,table,guests:order?.guests??1,note:mine?.note??'',
+      notes:Object.fromEntries((mine?.lines??[]).map(i=>[i.itemId,i.note??''])),
       quantities:Object.fromEntries((mine?.lines??[]).map(i=>[i.itemId,Number(i.quantity)])),
       current:mine?{id:mine.id,revision:mine.revision}:undefined});
   }
@@ -219,7 +233,7 @@ export function Service({ root, session, lock }: { root:string; session?:Session
     if(!liveFloor || busy) return;
     if(demo && (dirty || orders.length) && !confirm('Dil dhe fshi porositë e provës?')) return;
     setDirty(false);
-    setDraft(undefined); setFilter('Të gjitha'); setSearch(''); setError(''); setNotice('');
+    setCategory(''); setDraft(undefined); setFilter('Të gjitha'); setSearch(''); setError(''); setNotice('');
     if(demo) { setDemo(undefined); void load(); return; }
     const name=liveFloor.operator;
     setDemo({operator:name,environment:'simulation',tables:8,orders:[],menu:sampleMenu,devices:[],paid:[],
@@ -252,7 +266,17 @@ export function Service({ root, session, lock }: { root:string; session?:Session
   const entries=Object.entries(draft?.quantities??{}).filter(([,qty])=>qty>0);
   const menu=new Map(floor?.menu.map(i=>[i.id,i]));
   const query=search.trim().toLowerCase();
-  const products=draft ? floor?.menu.filter(i=>(i.name+' '+i.code).toLowerCase().includes(query)) ?? [] : [];
+  const categories=new Map(floor?.menu.map(i=>[i.category||'Të tjera',i.color]));
+  const tabs=[{key:'',label:'Të gjitha',color:''},{key:'fav',label:'★ Të preferuara',color:'#eab308'},
+    {key:'top',label:'Më të shiturat',color:'#f97316'},
+    ...Array.from(categories,([label,color])=>({key:'c:'+label,label,color}))];
+  const products=draft ? floor?.menu.filter(i=>{
+    if(query) return (i.name+' '+i.code).toLowerCase().includes(query);
+    if(category==='fav') return i.favorite;
+    if(category==='top') return Number(i.sold)>0;
+    return !category || category==='c:'+(i.category||'Të tjera');
+  }) ?? [] : [];
+  if(category==='top' && !query) products.sort((a,b)=>Number(b.sold)-Number(a.sold));
   const missing=entries.some(([id])=>!menu.has(id));
   const price=(id:string,qty:number)=>Math.round(Number(menu.get(id)?.price??0)*10000)*qty;
   const gross=entries.reduce((sum,[id,q])=>sum+Math.floor((price(id,q)+50)/100),0)/100;
@@ -263,26 +287,32 @@ export function Service({ root, session, lock }: { root:string; session?:Session
     if(!finish) {
       next.push({table:draft.table,guests:draft.guests,name:demo.operator,opened:previous?.opened??new Date().toISOString(),
         mine:{id:'table-'+draft.table,revision:(draft.current?.revision??0)+1,total:gross.toFixed(2),note:draft.note,
-          lines:entries.map(([itemId,qty])=>({itemId,quantity:String(qty),name:menu.get(itemId)!.name,unitPrice:menu.get(itemId)!.price}))}});
+          lines:entries.map(([itemId,qty])=>({itemId,note:draft.notes?.[itemId],quantity:String(qty),name:menu.get(itemId)!.name,unitPrice:menu.get(itemId)!.price}))}});
     }
     setDemo({...demo,orders:next});
     setDraft(undefined); setDirty(false); setFilter('Të gjitha');
     setNotice('Tavolina '+draft.table+' · '+money(gross)+(finish?' · Prova përfundoi.':' · Hape përsëri për të shtuar produkte.'));
   }
   const save=()=>demo ? updateDemo(false) : draft && run('save',{shift:draft.shift,table:draft.table,guests:draft.guests,note:draft.note,current:draft.current,
-    lines:entries.map(([id,qty])=>({id,qty}))});
+    lines:entries.map(([id,qty])=>({id,qty,note:draft.notes?.[id]||undefined}))});
   function pay(payment:'cash'|'card') {
     if(!draft?.current || !selected || dirty || stale) return;
     if(confirm(`Tavolina ${draft.table} · ${money(selected.total)} · ${payment==='card'?'Kartelë':'Para në dorë'}\n${ENV_LABEL[floor!.environment]} · Lësho kuponin fiskal?`))
       void run('pay',{...draft.current,total:selected.total,device,payment});
   }
-  return <div className="space-y-4">
+  return <div ref={panel} className="space-y-4 fullscreen:overflow-y-auto fullscreen:bg-white fullscreen:p-4" style={full?{backgroundColor:'Canvas',color:'CanvasText'}:undefined}>
     <header className="flex flex-wrap items-center justify-between gap-3 print:hidden">
       <div>
         <div className="text-sm text-slate-500">{session?.name ?? floor?.operator} · {floor && ENV_LABEL[floor.environment]}</div>
         <h1 className="text-2xl font-semibold">{receipt?'Kuponi':summary?'Turni im':draft?'Tavolina '+draft.table:'Tavolinat'}</h1>
       </div>
       <div className="flex flex-wrap gap-2">
+        <button className="btn-secondary" onClick={async ()=>{
+          try {
+            if(full) await document.exitFullscreen();
+            else await panel.current!.requestFullscreen();
+          } catch {setError('Shfletuesi nuk e mbështet ekranin e plotë.');}
+        }}>{full?'Dil nga ekrani i plotë':'Ekran i plotë'}</button>
         {draft||summary||receipt?<button disabled={busy} onClick={back} className="btn-secondary">← Salla</button>
           :!demo && shift && <button className="btn-secondary" onClick={()=>setSummary(true)}>Turni im · {money(shift.cash)}</button>}
         {!demo && floor?.environment==='simulation' && !receipt && !summary && (!draft || (!dirty && !draft.current && !floor.menu.length)) &&
@@ -358,14 +388,23 @@ export function Service({ root, session, lock }: { root:string; session?:Session
           <input className="input min-w-0" type="search" aria-label="Kërko në menu" placeholder="Kërko me emër ose kod" value={search} onChange={e=>setSearch(e.target.value)}/>
           <span className="shrink-0 font-semibold tabular-nums md:hidden">{money(gross)}</span>
         </div>
+        {!!floor.menu.length && <div className="flex gap-2 overflow-x-auto pb-1" aria-label="Kategoritë">
+          {tabs.map(tab=><button key={tab.key} aria-pressed={!query && tab.key===category}
+            className="btn-secondary min-h-11 shrink-0 touch-manipulation gap-2 aria-pressed:ring-2 aria-pressed:ring-inset aria-pressed:ring-blue-500"
+            onClick={()=>{setSearch('');setCategory(tab.key);}}>
+            {tab.color && <span className="inline-block size-3 rounded-full" style={{backgroundColor:tab.color}}/>} {tab.label}
+          </button>)}
+        </div>}
+        {!!floor.menu.length && category==='top' && !query && <p className="text-xs">{demo?'Renditje prove':'Sipas sasisë së paguar në 30 ditët e fundit'}</p>}
         {!floor.menu.length && <p>Te Inventari shtoni artikuj aktivë me çmim shitjeje.</p>}
         {!!floor.menu.length && !products.length && <p>Nuk u gjet asnjë produkt.</p>}
         <div role="group" aria-label="Produktet" className="grid max-h-[48dvh] grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2 overflow-y-auto p-0.5 md:max-h-[65dvh]">
           {products.map(i=>{
             const qty=draft.quantities[i.id]??0;
-            return <button key={i.id} type="button" title={i.name} disabled={busy||stale||qty>=999}
+            return <button key={i.id} type="button" title={i.name} style={i.color?{borderTop:'4px solid '+i.color}:undefined} disabled={busy||stale||qty>=999}
               className={`flex aspect-square w-full min-w-0 touch-manipulation select-none flex-col justify-between overflow-hidden rounded-xl border p-2 text-left active:scale-95 focus-visible:outline-blue-600 ${qty?'border-blue-500 bg-blue-50':'border-slate-200 bg-white hover:border-blue-400'}`}
               onClick={()=>change({quantities:{...draft.quantities,[i.id]:qty+1}})}>
+              {i.photoId && <Photo item={i} root={root} token={token}/>}
               <span className="line-clamp-3 w-full text-sm font-semibold leading-tight text-slate-900 [overflow-wrap:anywhere]">{i.name}</span>
               <span className="flex w-full flex-wrap items-center justify-between gap-1 text-sm font-semibold tabular-nums text-blue-700">
                 {money(i.price)}
@@ -392,6 +431,9 @@ export function Service({ root, session, lock }: { root:string; session?:Session
             <span>{qty}</span>
             <button className="btn-secondary min-h-11 min-w-11 touch-manipulation" aria-label="Shto sasinë" disabled={qty>=999} onClick={()=>change({quantities:{...draft.quantities,[id]:qty+1}})}>+</button>
           </div>
+          <input className="input text-sm" maxLength={100} placeholder="Shënim · p.sh. pa sheqer"
+            aria-label={'Shënim për '+menu.get(id)?.name} value={draft.notes?.[id]??''}
+            onChange={e=>change({notes:{...draft.notes,[id]:e.target.value}})}/>
         </div>)}
         </div>
         <label className="block text-sm">Shënim për porosinë<input className="input mt-1" maxLength={240} value={draft.note} onChange={e=>change({note:e.target.value})}/></label>

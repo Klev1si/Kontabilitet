@@ -11,6 +11,15 @@ import { DbService, type Tx } from '../db/db.service';
 import { LedgerService } from '../ledger/ledger.service';
 import { CouponSchema, FiscalService, kosovoDate } from './fiscal.service';
 
+const menuItem = z.object({
+  id:z.uuid(), category:z.string().trim().max(40), color:z.string().regex(/^#[a-fA-F0-9]{6}$/),
+  position:z.number().int().min(0).max(9999), favorite:z.boolean(),
+  photo:z.string().max(60000).regex(/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+=*$/).nullable().optional(),
+});
+const menuRows = sql`select i.id,i.code,i.name,i.sale_price as price,m.category,m.color,m.position,m.favorite,
+  case when m.photo is not null then m.version end as "photoId"
+  from items i left join dining_menu m on m.item_id=i.id and m.business_id=i.business_id
+  where i.active and i.sale_price>0 order by m.position nulls last,i.name,i.id`;
 const table = z.number().int().min(1).max(120);
 const staff = z.object({ waiter: z.uuid(), pin: z.string().regex(/^\d{6}$/).optional(),
   badge: z.string().regex(/^[A-Za-z0-9_-]{16,96}$/).optional(), disable: z.boolean().optional() }).strict()
@@ -20,7 +29,7 @@ const version = { id: z.uuid(), revision: z.number().int().positive() };
 const command = z.discriminatedUnion('action', [
   z.object({ action: z.literal('start') }),
   z.object({ action: z.literal('save'), shift: z.uuid(), current: z.object(version).optional(), table, guests: z.number().int().min(1).max(99),
-    note: z.string().trim().max(240), lines: z.array(z.object({ id: z.uuid(), qty: z.number().int().min(1).max(999) })).min(1).max(100) }),
+    note: z.string().trim().max(240), lines: z.array(z.object({ id: z.uuid(), qty: z.number().int().min(1).max(999), note:z.string().trim().max(100).optional() })).min(1).max(100) }),
   z.object({ action: z.literal('void'), ...version, reason: z.string().trim().min(3).max(240) }),
   z.object({ action: z.literal('pay'), ...version, device: z.uuid(), payment: z.enum(['cash','card']), total: z.string().regex(/^\d+\.\d{2}$/) }),
   z.object({ action: z.literal('close'), shift: z.uuid(), counted: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/) }),
@@ -62,6 +71,38 @@ export class DiningController {
         group by s.id,u.full_name order by s.closed desc nulls first,s.opened desc limit 100`)).rows;
       const [config] = (await tx.execute(sql`select tables from dining_config`)).rows;
       return { staff, shifts, terminal, manager, tables: config?.tables ?? 0 };
+    });
+  }
+
+  @Get('menu')
+  @RequirePermission('members.manage')
+  menu(@Ctx() ctx: BusinessContext) {
+    return this.db.inBusiness(ctx.userId,ctx.businessId,async tx=>(await tx.execute(menuRows)).rows);
+  }
+
+  @Get('menu/:id/photo')
+  @Header('Cache-Control','private, no-store')
+  @RequirePermission('members.manage','fiscal.issue','dining.terminal')
+  photo(@Ctx() ctx: BusinessContext,@Param('id',ParseUUIDPipe) id:string,@Headers('x-dining') token='') {
+    const read = async (tx:Tx) => (await tx.execute(sql`select photo from dining_menu where item_id=${id}`)).rows[0] ?? {};
+    return ctx.permissions.includes('members.manage') ? this.db.inBusiness(ctx.userId,ctx.businessId,read) : this.asWaiter(ctx,token,read);
+  }
+
+  @Post('menu')
+  @RequirePermission('members.manage')
+  saveMenu(@Ctx() ctx:BusinessContext,@Body(new ZodPipe(menuItem)) input:z.infer<typeof menuItem>) {
+    return this.db.inBusiness(ctx.userId,ctx.businessId,async tx=>{
+      if (!(await tx.execute(sql`select id from items where id=${input.id} and active and sale_price>0 for share`)).rowCount)
+        throw new BadRequestException('Kontrollo artikullin.');
+      const {photo,...settings}=input;
+      await tx.execute(sql`insert into dining_menu (business_id,item_id,category,color,position,favorite,photo)
+        values (${ctx.businessId},${input.id},${input.category},${input.color},${input.position},${input.favorite},${photo??null})
+        on conflict(business_id,item_id) do update set category=excluded.category,color=excluded.color,
+        position=excluded.position,favorite=excluded.favorite,version=gen_random_uuid(),
+        photo=case when ${photo!==undefined} then excluded.photo else dining_menu.photo end`);
+      await tx.execute(sql`update dining_menu set color=${input.color} where category=${input.category} and color<>${input.color}`);
+      await this.ledger.audit(tx,ctx,'dining_menu','item',input.id,settings);
+      return {ok:true};
     });
   }
 
@@ -168,7 +209,13 @@ export class DiningController {
         case when s.waiter=${actor.userId} then json_build_object('id',o.id,'revision',o.revision,'lines',o.lines,'note',o.note,'total',o.total::text) end as mine
         from dining_orders o join dining_shifts s on s.id=o.shift_id join users u on u.id=s.waiter where o.finished is null`)).rows;
       const devices = (await tx.execute(sql`select id,name from fiscal_devices where active and environment=${environment} order by name`)).rows;
-      const menu = (await tx.execute(sql`select id,code,name,sale_price as price from items where active and sale_price>0 order by name`)).rows;
+      const menu = (await tx.execute(sql`with popular as (
+        select line->>'itemId' id,sum((line->>'quantity')::numeric) qty
+        from dining_orders cross join lateral jsonb_array_elements(lines) line
+        where coupon_id is not null and finished>=now()-interval '30 days'
+        group by 1 order by qty desc,1 limit 12)
+        select m.*,p.qty as sold from (${menuRows}) m left join popular p on p.id=m.id::text
+        order by m.position nulls last,m.name,m.id`)).rows;
       const paid = (await tx.execute(sql`select o.coupon_id as id, o.table_no as "table",o.total,o.payment,c.coupon_no as number
         from dining_orders o join dining_shifts s on s.id=o.shift_id join fiscal_coupons c on c.id=o.coupon_id
         where s.waiter=${actor.userId} and s.closed is null order by o.finished desc`)).rows;
@@ -229,7 +276,7 @@ export class DiningController {
           const amount = new Decimal(item.price).mul(l.qty).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
           if (!amount.isPositive() || amount.isZero()) throw new BadRequestException('Çmimi është shumë i vogël.');
           total = total.plus(amount);
-          return { itemId: l.id, name: item.name, unit: item.unit, unitPrice: item.price, quantity: String(l.qty),
+          return { ...(l.note ? {note:l.note} : {}), itemId: l.id, name: item.name, unit: item.unit, unitPrice: item.price, quantity: String(l.qty),
             tax: vat ? String(Number(item.vat)) : 'exempt' };
         });
         const data = JSON.stringify(lines);
