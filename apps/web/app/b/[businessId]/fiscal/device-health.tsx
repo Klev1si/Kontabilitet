@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { useCan } from '@/components/business-context';
+import { AuthorityExport } from './authority-export';
 import { ENV_LABEL, STATUS_LABEL, kosovoTime, kosovoToday, type FiscalDevice, type FiscalStatus } from '@/lib/fiscal';
 
 type Health = { deviceId: string; pending: number; rejected: number; lastSent: string | null };
@@ -100,5 +101,6 @@ export function DeviceHealth({ businessId, devices, refresh }: {
       </div>;
     })}</div>
     {device && can('audit.read') && <History key={device.id + revision} path={path} device={device} />}
+    {device && can('audit.read') && can('fiscal.manage') && <AuthorityExport key={device.id} businessId={businessId} device={device} />}
   </section>;
 }

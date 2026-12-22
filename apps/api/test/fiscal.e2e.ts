@@ -102,7 +102,10 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
   });
 
   it('fillon në simulim; pajisja merr çelës pa certifikatë', async () => {
-    expect((await http.get(`/businesses/${b}/fiscal/settings`)).body).toEqual({ environment: 'simulation', fiscalizationNo: null, applicationId: null, keyStore: 'local' });
+    const settings = (await http.get(`/businesses/${b}/fiscal/settings`)).body;
+    expect(settings).toMatchObject({ environment: 'simulation', fiscalizationNo: null, applicationId: null, keyStore: 'local' });
+    expect(settings.catalog.units).toHaveLength(31);
+    expect(settings.catalog.categories).toHaveLength(53);
     const r = await http.post(`/businesses/${b}/fiscal/devices`).send({ name: 'Arka 1', branchId: 1, posId: 1, location: 'Prishtinë', cashRegisterId: arka, revenueAccountId: acc['4100'] });
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ environment: 'simulation', hasCertificate: false, keyStore: 'local' });
@@ -253,12 +256,13 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
   });
 
   it('kuponi shkon te ATK: Protobuf me të dhënat e biznesit, nënshkrim i vlefshëm, numri i transaksionit', async () => {
-    const r = await coupon(testDevice, [{ name: 'Bukë', unit: 'copë', quantity: '3', unitPrice: '0.40', tax: '8' }], [{ kind: 'cash', amount: '1.20' }]);
+    const r = await coupon(testDevice, [{ name: 'Bukë', unit: 'copë', categoryId: 36, quantity: '3', unitPrice: '0.40', tax: '8' }], [{ kind: 'cash', amount: '1.20' }]);
+    expect(r.body.items[0].categoryId).toBe(36);
     expect(r.body).toMatchObject({ couponNo: 1, status: 'sent', transactionNo: '1001', environment: 'test' });
     expect(atk.received[0]).toMatchObject({
       BusinessId: '811223344', CouponId: '1', BranchId: '2', PosId: '7', ApplicationId: '4321', Location: 'Prizren', OperatorId: 'Arta Krasniqi',
       Type: 1, Total: '120', TotalTax: '9', TotalNoTax: '111',
-      Items: [{ Name: 'Bukë', Price: '4000', Unit: 'copë', Quantity: 3, Total: '120', TaxRate: 'D', Type: 'TT' }],
+      Items: [{ Name: 'Bukë', Price: '4000', Unit: 'copë', Quantity: 3, Total: '120', TaxRate: 'D', Type: 'PM' }],
       Payments: [{ Type: 1, Amount: '120' }],
       TaxGroups: [{ TaxRate: 'D', TotalForTax: '111', TotalTax: '9' }],
     });
@@ -276,6 +280,12 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     expect(reports.x).toMatchObject({ count: 2, pending: 1 });
     const k3 = await coupon(testDevice, [{ name: 'Vezë', quantity: 10, unitPrice: '0.15', tax: '8' }], [{ kind: 'card', amount: '1.50' }]);
     expect(k3.body.status).toBe('pending');
+    const exportPath = `/businesses/${b}/fiscal/reports/untransmitted`;
+    const params = { deviceId: testDevice, date: today, authority: 'ATK', reference: 'DEMO-1', localIds: [] };
+    await http.post(exportPath).send(params).expect(400);
+    const exported = (await http.post(exportPath).send({ ...params, confirmed: true }).expect(200)).body;
+    expect(exported.records.map((r: { number: string }) => r.number)).toEqual(['2', '3']);
+    expect(JSON.stringify(exported)).not.toMatch(/details_b64|signature|private_key/);
     expect((await http.get(`/businesses/${b}/fiscal/coupons?status=pending`)).body).toHaveLength(2);
 
     atk.mode = 'up';
@@ -412,6 +422,7 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     const k = await cashier.post(`/businesses/${b}/fiscal/coupons`).send(sale);
     await cashier.get(`/businesses/${b}/fiscal/internal`).query({ date: today, environment: 'test', registerId: arka }).expect(403);
     await cashier.get(`/businesses/${b}/fiscal/devices/health`).expect(403);
+    await cashier.post(`/businesses/${b}/fiscal/reports/untransmitted`).send({}).expect(403);
     await cashier.get(`/businesses/${b}/fiscal/devices/${testDevice}/attempts?date=${today}`).expect(403);
     expect(k.body).toMatchObject({ status: 'sent', operator: 'Blerim Arkëtari' });
     // Arka i duhen cilësimet dhe pajisjet; kuponin e vet e sheh për ta shtypur

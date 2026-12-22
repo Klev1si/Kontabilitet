@@ -106,7 +106,7 @@ export function OfflineQueue({ businessId, canIssue, onSynced }: { businessId: s
       {done && (
         <p className="rounded-md bg-green-50 p-3 text-sm text-green-800">
           U lëshuan {nos.length} kuponë fiskalë për shitjet pa lidhje (nr. {nos[0]}{nos.length > 1 ? `–${nos.at(-1)}` : ''}).
-          {late > 0 && ` ${late} u dërguan pas afatit prej 48 orësh dhe shënohen me vonesë.`}
+          {late > 0 && ` ${late} u dërguan pas më shumë se 48 orësh (prag i brendshëm monitorimi).`}
           <button className="ml-2 underline" onClick={() => setDone(undefined)}>Mbyll</button>
         </p>
       )}

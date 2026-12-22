@@ -735,6 +735,7 @@ export const fiscalCoupons = pgTable('fiscal_coupons', {
 ]);
 
 export const fiscalCouponItems = pgTable('fiscal_coupon_items', {
+  categoryId: integer('category_id').notNull().default(1),
   id: uuid('id').primaryKey().defaultRandom(),
   businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
   couponId: uuid('coupon_id').notNull().references(() => fiscalCoupons.id),

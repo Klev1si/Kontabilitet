@@ -23,7 +23,7 @@ function paperLines(items: Coupon['items']) {
     return raw.slice(0, -digits) + '.' + raw.slice(-digits);
   };
   for (const item of items) {
-    const key = JSON.stringify([item.itemId, item.name, item.unit, item.unitPrice, item.tax, item.discountPercent]);
+    const key = JSON.stringify([item.itemId, item.categoryId, item.name, item.unit, item.unitPrice, item.tax, item.discountPercent]);
     const row = grouped.get(key);
     if (!row) grouped.set(key, { ...item });
     else {

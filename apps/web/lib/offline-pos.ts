@@ -12,7 +12,7 @@ export type OfflineSale = {
   deviceId: string;
   deviceName: string;
   soldAt: string;
-  items: { itemId: string | null; name: string; unit?: string; quantity: string; unitPrice: string; tax: TaxCode; discountPercent?: string }[];
+  items: { itemId: string | null; name: string; unit?: string; categoryId?: number; quantity: string; unitPrice: string; tax: TaxCode; discountPercent?: string }[];
   payments: { kind: PaymentKind; amount: string }[];
   total: string;
   /** Vendosur kur serveri e refuzon shitjen (p.sh. stoku, muaji i mbyllur): s'provohet më vetë */
