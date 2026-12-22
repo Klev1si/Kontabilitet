@@ -209,6 +209,24 @@ shtesat më të fundit ende të pashërbyera. Stafi konfirmon anulimet dhe kalon
 në **Në përgatitje**, **Gati** dhe **Shërbyer**. Kamarieri sheh produktet gati te tavolina e vet.
 Pagesa nuk heq përgatitjet e pambaruara. Menyja lokale me 24 produkte nuk dërgon porosi në këtë ekran.
 
+**Printerët e gastronomisë (0081_prep_print)**
+
+- Në kompjuterin e printimit instalo printerët në sistemin operativ dhe hap QZ Tray 2.2.
+  Lejo lidhjen vetëm për faqen e besuar të biznesit. QZ Tray mund të kërkojë konfirmim për çdo punë.
+  Pa QZ Tray përdor **Manual · Shfletuesi** dhe zgjidh vetë printerin në dialog.
+- Në ekranin **Kuzhina dhe banaku → Printerët → Kërko printerët** zgjidh veçmas pajisjen dhe gjerësinë
+  e letrës për secilin destinacion. Provo secilin para aktivizimit automatik. Zgjedhjet ruhen në këtë
+  shfletues për këtë biznes. Mbaj hapur ekranin në një kompjuter për secilin destinacion të aktivizuar.
+  Filtri ndikon vetëm në pamje. Printimi automatik përfshin edhe rreshtat aktivë ende të paprintuar.
+- Çdo shtesë prodhon një fletë të veçantë për produktin me sasinë e re dhe shënimet. Anulimi ka fletë
+  të vetën. Ndryshimet e tavolinës ose shënimit duken në ekran dhe nuk riprintojnë produktin.
+  Kontrollo printimin para se të shënosh produktin të shërbyer ose anulimin të konfirmuar.
+  Në rast ndërprerjeje kontrollo letrën dhe radhën e printerit para **Riprinto**. Dërgimi i konfirmuar
+  nga QZ Tray nuk garanton daljen e letrës.
+- Te kuponi pas pagesës hap **Printerët** për zgjedhjen e printerit të arkës. Zgjidh letrën te kuponi,
+  shtyp **Printo** dhe kontrollo fizikisht përmasat dhe QR. Kërkesat për origjinal dhe kopje vazhdojnë
+  të regjistrohen para printimit. Fleta e provës nuk regjistron kupon.
+
 1. Te **Përdoruesit**, fto secilin kamarier si **Arkëtari / shitësi**. Me llogari personale, përdoruesi
    me leje shitjeje hap turnin direkt në emrin e vet pa PIN shtesë. Për këtë rast kalo te hapi 4.
    Vetëm për kompjuter të përbashkët fto një llogari

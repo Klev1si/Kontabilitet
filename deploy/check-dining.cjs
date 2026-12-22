@@ -9,18 +9,51 @@ async function run() {
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     page.on('console',msg=>{if(msg.text().includes('two children with the same key')) errors.push(msg.text());});
+    const jobs=[];
+    await page.routeWebSocket(/^wss?:\/\/localhost(?:\.qz\.io)?:/,socket=>socket.onMessage(message=>{
+      if(message==='ping') return;
+      const {uid,call,params}=JSON.parse(message);
+      if(call==='print') jobs.push(params);
+      const result=call==='getVersion'?'2.2.5':call==='printers.find'?['POS','HOT','COLD']:null;
+      socket.send(JSON.stringify({uid,result}));
+    }));
+    const item = { name: 'Artikull i provës', unit: 'copë', unitPrice: '0.5000', quantity: '1.000',
+      tax: '8', total: '0.50', discount: '0.00', discountPercent: '0.00' };
+    const c = {
+      id: 'c1', type: 'cancel', cancellationReason: 'Gabim në shitje', reference: { couponNo: 3, id: 'c0' },
+      receiptHeader: { name: 'Biznesi historik', nui: '123456789', branchId: 1, posId: 3, location: 'Prizren' },
+      operator: 'Operator Test', operatorCode: 'ABCD12345678', couponNo: 4, dailyNo: 2, environment: 'test',
+      issuedOffline: true, status: 'sent', issuedAt: '2026-10-01T14:37:00Z', returns: [], verificationNo: '1000000000000000',
+      qrCode: 'test'.repeat(48), payments: [{kind:'cash', amount:'1.00'}], total: '1.00', totalTax:'0.07', totalNoTax:'0.93',
+      taxGroups: [{ tax: '8', letter: 'D', net:'0.93', vat:'0.07', gross:'1.00' }],
+      items: [{ ...item, lineNo: 1 }, { ...item, lineNo: 2 }],
+    };
+    let originals=0;
     const business={id:'b1',name:'Kafe',categoryKey:'hospitality',access:{role:'dining_terminal',permissions:['business.read','dining.terminal']}};
     const shift={id:'shift',name:'Ana',environment:'simulation',opened:new Date().toISOString(),cash:'0',card:'0',receipts:0};
     const states={tables:8,menu:[{id:'i1',code:'E1',name:'Espresso',price:'1.5000'},
       {id:'i2',code:'U1',name:'Ujë mineral',price:'1.0000'},
       {id:'i3',code:'S1',name:'Sanduiç me djathë dhe domate',price:'3.5000'}],devices:[{id:'d1',name:'POS 1'}],
       paid:[],environment:'simulation',shift:null,orders:[{table:2,guests:2,name:'Beni',opened:shift.opened,mine:null}]};
-    const ticket={id:'t1',table:3,station:'bar',qty:2,name:'Espresso',note:'Pa sheqer',waiter:'Ana',
+    const ticket={orderRevision:1,printId:null,printSent:false,id:'t1',table:3,station:'bar',qty:2,name:'Espresso',note:'Pa sheqer',waiter:'Ana',
       created:new Date().toISOString(),status:'new',version:1};
     let saved,locked=false,floorReads=0,orderRequests=0;
     await page.route('**/api/**',route=>{
       const req=route.request(), path=new URL(req.url()).pathname.split('/').pop();
       let json=business;
+      if(path==='c1') json=c;
+      if(path==='prints') json={kind:++originals===1?'original':'copy'};
+      if(path==='print'){
+        const body=req.postDataJSON();
+        if(body.action==='claim'){
+          assert.equal(ticket.printId,body.previous);
+          ticket.printId='job1'; ticket.printSent=false;
+        }else{
+          assert.equal(body.printId,ticket.printId);
+          ticket.printSent=true;
+        }
+        json={printId:ticket.printId};
+      }
       if(path==='prep'){
         if(req.method()==='POST'){
           assert.deepEqual(req.postDataJSON(),{id:ticket.id,revision:ticket.version});
@@ -137,12 +170,42 @@ async function run() {
     await btn('Ana').waitFor();
     await page.waitForLoadState('networkidle');
     assert.ok(locked);
+    states.paid=[{id:'c1',table:3,number:4,total:'1.00',payment:'cash'}];
     business.access={role:'cashier',permissions:['business.read','fiscal.issue','cash.shift']};
     await page.goto(url+'?tab=pos');
     await btn(/01 E imja/).waitFor();
     assert.equal(await page.getByLabel('Kërko artikull').count(),0);
     assert.equal(await btn('Ndërro kamarierin').count(),0);
     assert.equal(await page.locator('a[href$="/dining"]').count(),0);
+    await btn(/Turni im ·/).click();
+    await btn(/Nr. 4/).click();
+    await page.locator('summary').filter({hasText:'Printerët'}).click();
+    await btn('Kërko printerët').click();
+    await page.getByText('3 printerë').waitFor();
+    await page.getByLabel('Arka fiskale',{exact:true}).selectOption('POS');
+    await btn(/^Printo$/).click();
+    await btn(/Printo kopjen/).waitFor();
+    await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.innerText==='Printo kopjen' && !b.disabled));
+    assert.equal(jobs[0]?.printer.name,'POS',await page.locator('body').innerText());
+    assert.equal(originals,1);
+    // Read the raster delivered to the driver, including the QR rendered inside the receipt.
+    const raster=await page.evaluate(async data=>{
+      const img=new Image();
+      img.src='data:image/png;base64,'+data;
+      await img.decode();
+      const paper=document.querySelector('.sef-paper').getBoundingClientRect();
+      const qr=document.querySelector('.sef-paper img').getBoundingClientRect();
+      const scale=img.width/paper.width;
+      const canvas=document.createElement('canvas');
+      const w=canvas.width=Math.round(qr.width*scale);
+      const h=canvas.height=Math.round(qr.height*scale);
+      const ctx=canvas.getContext('2d');
+      ctx.drawImage(img,-Math.round((qr.x-paper.x)*scale),-Math.round((qr.y-paper.y)*scale));
+      return {w,h,pixels:Array.from(ctx.getImageData(0,0,w,h).data.filter((_,i)=>i%4===0))};
+    },jobs[0].data[0].data);
+    const {BinaryBitmap,HybridBinarizer,QRCodeReader,RGBLuminanceSource}=require(require.resolve('@zxing/library',{paths:[require('node:path').resolve('apps/web')]}));
+    const source=new RGBLuminanceSource(Uint8ClampedArray.from(raster.pixels),raster.w,raster.h);
+    assert.equal(new QRCodeReader().decode(new BinaryBitmap(new HybridBinarizer(source))).getText(),c.qrCode);
     const before=floorReads;
     business.categoryKey='retail';
     await page.reload();
@@ -153,6 +216,21 @@ async function run() {
     business.categoryKey='hospitality';
     business.access={role:'dining_prep',permissions:['business.read','dining.prepare']};
     await page.reload();
+    await page.locator('summary').filter({hasText:'Printerët'}).click();
+    await btn('Kërko printerët').click();
+    await page.getByText('3 printerë').waitFor();
+    await page.getByLabel('Kuzhina',{exact:true}).selectOption('HOT');
+    await page.getByLabel('Banaku',{exact:true}).selectOption('COLD');
+    await btn('Provo · Kuzhina').click();
+    await page.getByText('U dërgua te printeri.').waitFor();
+    await page.getByLabel(/Printo automatikisht · Banaku/).check();
+    await btn('Riprinto').waitFor();
+    assert.equal(ticket.printSent,true);
+    assert.deepEqual(jobs.map(j=>j.printer.name),['POS','HOT','COLD']);
+    assert.ok(jobs.every(j=>j.data[0].data.startsWith('iVBOR')));
+    await page.reload();
+    await btn('Riprinto').waitFor();
+    assert.equal(jobs.length,3);
     await btn(/Kuzhina · 0/).click();
     await page.getByText('Nuk ka porosi në pritje.').waitFor();
     await btn(/Banaku · 1/).click();
@@ -162,9 +240,17 @@ async function run() {
     await btn('Shërbyer').click();
     await page.getByText('Nuk ka porosi në pritje.').waitFor();
     assert.equal(ticket.status,'served');
+    Object.assign(ticket,{id:'t2',station:'kitchen',status:'cancelled',printSent:false,printId:null});
+    await btn('Rifresko').click();
+    await btn(/Kuzhina · 1/).click();
+    await btn('Printo anulimin').click();
+    await btn('Riprinto').waitFor();
+    assert.equal(jobs.length,4);
+    assert.equal(jobs[3].printer.name,'HOT');
+    assert.match(jobs[3].options.jobName,/ANULIM/);
     assert.equal(floorReads,before);
     assert.deepEqual(errors,[]);
-    console.log('Dining PIN, table ownership, menu, saved order, responsive layout, lock and prep board passed');
+    console.log('Dining PIN, table ownership, menu, saved order, responsive layout, lock, prep board, printer routing, QR and cancellation passed');
   } finally {await browser.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

@@ -21,7 +21,7 @@ export async function syncPrep(tx:Tx,business:string,order:string,before:PrepLin
       order by created desc,id for update`)).rows;
     for(const ticket of tickets) {
       if(remove>=ticket.qty) {
-        await tx.execute(sql`update dining_prep set status='cancelled',version=version+1 where id=${ticket.id}`);
+        await tx.execute(sql`update dining_prep set status='cancelled',print_id=null,print_sent=false,version=version+1 where id=${ticket.id}`);
       } else {
         if(remove>0) {
           await tx.execute(sql`insert into dining_prep(business_id,order_id,item_id,name,qty,note,station,status)

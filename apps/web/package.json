@@ -9,8 +9,10 @@
     "test": "node --experimental-strip-types --test camera.test.mjs"
   },
   "dependencies": {
+    "html-to-image": "1.11.13",
     "next": "^16.5.0",
     "qrcode": "^1.5.4",
+    "qz-tray": "2.2.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

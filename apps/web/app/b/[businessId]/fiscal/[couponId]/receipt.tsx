@@ -1,6 +1,7 @@
 'use client';
 
 import { usePosLanguage, type PosLanguage } from '../language';
+import { couponCanvas, preparePrinter, usePrinters } from '../dining-print';
 import { flushSync } from 'react-dom';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
@@ -40,6 +41,7 @@ export function Receipt({ dining }: { dining?: { id: string; token: string; back
   const language = usePosLanguage();
   const { selector, lang, t, statuses } = language;
   const { businessId, couponId: routeId } = useParams<{ businessId: string; couponId: string }>();
+  const printers=usePrinters('/businesses/'+businessId+'/dining','cash');
   const couponId = dining?.id ?? routeId;
   const token = dining?.token;
   const endpoint = `/businesses/${businessId}/${dining ? 'dining' : 'fiscal'}/coupons/${couponId}`;
@@ -50,6 +52,7 @@ export function Receipt({ dining }: { dining?: { id: string; token: string; back
   const [c, setC] = useState<Coupon>();
   const [qr, setQr] = useState<string>();
   const [width, setWidth] = usePaperWidth();
+  const [printError,setPrintError]=useState('');
   const [printing, setPrinting] = useState(false);
   const [original, setOriginal] = useState(false);
   const [logoReady, setLogoReady] = useState(false);
@@ -80,6 +83,8 @@ export function Receipt({ dining }: { dining?: { id: string; token: string; back
 
   return (
     <div className="space-y-4">
+      {dining && printers.settings}
+      {printError && <p className="text-red-700 print:hidden" role="alert">{printError}</p>}
       <div lang={lang} className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         {selector}
         {dining ? <button className="btn-secondary" onClick={dining.back}>← Tavolinat</button> : can('fiscal.read')
@@ -97,17 +102,20 @@ export function Receipt({ dining }: { dining?: { id: string; token: string; back
             </select>
           </label>
           <button className="btn" disabled={printing || !qr || !logoReady || c.status === 'rejected'} onClick={async () => {
-            setPrinting(true);
+            setPrintError(''); setPrinting(true);
             try {
               const imgs = Array.from(document.querySelectorAll<HTMLImageElement>('.sef-paper img'));
               await Promise.all(imgs.map(img => img.decode()));
+              const printer=dining && printers.routes.cash.printer;
+              const send=printer ? await preparePrinter(printer) : null;
               const result = await api<{ kind: 'original' | 'copy' }>(`${endpoint}/prints`, { headers: token ? { 'x-dining': token } : undefined, method: 'POST' });
               flushSync(() => {
                 setC({ ...c, printed: true });
                 setOriginal(result.kind === 'original');
               });
-              window.print();
-            } catch (e) { setError((e as Error).message); }
+              if(send) await send(await couponCanvas(),width,'Kupon '+c.couponNo);
+              else window.print();
+            } catch (e) { setPrintError('Kontrollo printerin para riprovimit. '+String(e)); }
             finally {
               setOriginal(false);
               setPrinting(false);
