@@ -19,6 +19,14 @@ type Floor = { operator: string; environment: FiscalEnv; tables: number; shift: 
   menu: Item[]; devices: {id: string; name: string}[];
   paid: {id: string; table: number; total: string; payment: string; number: number}[] };
 type Session = { token: string; name: string };
+const sampleMenu: Item[] = [
+  ['Espresso','1.00'], ['Makiato','1.20'], ['Kapuçino','1.50'], ['Latte','1.80'],
+  ['Kafe turke','1.00'], ['Çaj mali','1.00'], ['Çokollatë e nxehtë','2.00'], ['Frape','2.50'],
+  ['Ujë natyral','0.80'], ['Ujë mineral','1.00'], ['Limonadë','2.00'], ['Lëng portokalli','2.50'],
+  ['Kola','1.50'], ['Çaj i ftohtë','1.50'], ['Ajran','1.00'], ['Smoothie me fruta','3.00'],
+  ['Tost me djathë','2.00'], ['Omëletë','3.00'], ['Sallatë greke','3.50'], ['Burger','4.50'],
+  ['Pica Margarita','5.00'], ['Patate të skuqura','2.00'], ['Trileçe','2.00'], ['Tiramisu','2.50'],
+].map(([name,price],i)=>({id:'demo-'+i,code:'D'+(i+1),name,price}));
 const money = (s: string | number) => eur(s) + ' €';
 const errorText = (e: unknown) => e instanceof TypeError ? 'Lidhja u ndërpre. Rifresko dhe kontrollo porositë para se ta përsëritësh.' : (e as Error).message;
 const headers = (token: string) => token ? { 'x-dining': token } : undefined;
@@ -134,7 +142,9 @@ export function DiningPanel() {
 
 type Draft = { shift:string; table:number; guests:number; note:string; quantities:Record<string,number>; current?:{id:string;revision:number} };
 export function Service({ root, session, lock }: { root:string; session?:Session; lock?:()=>void }) {
-  const [floor,setFloor] = useState<Floor>();
+  const [liveFloor,setFloor] = useState<Floor>();
+  const [demo,setDemo] = useState<Floor>();
+  const floor=demo??liveFloor;
   const [draft,setDraft] = useState<Draft>();
   const [filter,setFilter] = useState('Të gjitha');
   const [search,setSearch] = useState('');
@@ -205,8 +215,20 @@ export function Service({ root, session, lock }: { root:string; session?:Session
     setDraft(undefined); setSummary(false); setReceipt(''); setDirty(false); setError(''); setNotice('');
     void load();
   }
+  function toggleDemo() {
+    if(!liveFloor || busy) return;
+    if(demo && (dirty || orders.length) && !confirm('Dil dhe fshi porositë e provës?')) return;
+    setDirty(false);
+    setDraft(undefined); setFilter('Të gjitha'); setSearch(''); setError(''); setNotice('');
+    if(demo) { setDemo(undefined); void load(); return; }
+    const name=liveFloor.operator;
+    setDemo({operator:name,environment:'simulation',tables:8,orders:[],menu:sampleMenu,devices:[],paid:[],
+      shift:{id:'demo',name,environment:'simulation',opened:new Date().toISOString(),closed:null,
+        cash:'0',card:'0',counted:null,difference:null,pending:0,receipts:0}});
+    setDraft({shift:'demo',table:1,guests:1,note:'',quantities:{}});
+  }
   async function run(action:string,data:object={}) {
-    if(busy) return;
+    if(busy || demo) return;
     setBusy(true); setError(''); setNotice('');
     try {
       const result=await api<{couponId?:string}>(root+'/order',{method:'POST',headers:headers(token),json:{action,...data}});
@@ -234,7 +256,20 @@ export function Service({ root, session, lock }: { root:string; session?:Session
   const missing=entries.some(([id])=>!menu.has(id));
   const price=(id:string,qty:number)=>Math.round(Number(menu.get(id)?.price??0)*10000)*qty;
   const gross=entries.reduce((sum,[id,q])=>sum+Math.floor((price(id,q)+50)/100),0)/100;
-  const save=()=>draft && run('save',{shift:draft.shift,table:draft.table,guests:draft.guests,note:draft.note,current:draft.current,
+  function updateDemo(finish:boolean) {
+    if(!demo || !draft) return;
+    const previous=orders.find(o=>o.mine?.id===draft.current?.id);
+    const next=orders.filter(o=>o!==previous);
+    if(!finish) {
+      next.push({table:draft.table,guests:draft.guests,name:demo.operator,opened:previous?.opened??new Date().toISOString(),
+        mine:{id:'table-'+draft.table,revision:(draft.current?.revision??0)+1,total:gross.toFixed(2),note:draft.note,
+          lines:entries.map(([itemId,qty])=>({itemId,quantity:String(qty),name:menu.get(itemId)!.name,unitPrice:menu.get(itemId)!.price}))}});
+    }
+    setDemo({...demo,orders:next});
+    setDraft(undefined); setDirty(false); setFilter('Të gjitha');
+    setNotice('Tavolina '+draft.table+' · '+money(gross)+(finish?' · Prova përfundoi.':' · Hape përsëri për të shtuar produkte.'));
+  }
+  const save=()=>demo ? updateDemo(false) : draft && run('save',{shift:draft.shift,table:draft.table,guests:draft.guests,note:draft.note,current:draft.current,
     lines:entries.map(([id,qty])=>({id,qty}))});
   function pay(payment:'cash'|'card') {
     if(!draft?.current || !selected || dirty || stale) return;
@@ -249,10 +284,16 @@ export function Service({ root, session, lock }: { root:string; session?:Session
       </div>
       <div className="flex flex-wrap gap-2">
         {draft||summary||receipt?<button disabled={busy} onClick={back} className="btn-secondary">← Salla</button>
-          :shift && <button className="btn-secondary" onClick={()=>setSummary(true)}>Turni im · {money(shift.cash)}</button>}
+          :!demo && shift && <button className="btn-secondary" onClick={()=>setSummary(true)}>Turni im · {money(shift.cash)}</button>}
+        {!demo && floor?.environment==='simulation' && !receipt && !summary && (!draft || (!dirty && !draft.current && !floor.menu.length)) &&
+          <button className="btn-secondary" disabled={busy} onClick={toggleDemo}>Provo me {sampleMenu.length} produkte</button>}
         {lock && <button className="btn-secondary" disabled={busy} onClick={()=>{if(!dirty||confirm('Ndërro kamarierin pa ruajtur ndryshimet?')) lock();}}>Ndërro kamarierin</button>}
       </div>
     </header>
+    {demo && <div className="card flex flex-wrap items-center justify-between gap-2 text-sm">
+      <span><strong>Menu prove</strong> · Pa kuponë dhe pa ndryshime në stok. Porositë fshihen kur del ose rifreskon faqen.</span>
+      <button className="btn-secondary" onClick={toggleDemo}>Dil nga prova</button>
+    </div>}
     {error && <p className="rounded-lg bg-red-50 p-3 text-red-800 print:hidden" role="alert">{error}</p>}
     {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-emerald-900 print:hidden">{notice}</p>}
     {receipt ? <Suspense><Receipt key={receipt} dining={{id:receipt,token,back}}/></Suspense>
@@ -292,7 +333,7 @@ export function Service({ root, session, lock }: { root:string; session?:Session
         {Object.entries({'Të gjitha':floor.tables,'Të lira':free,'Të miat':mine.length,'Të zëna':orders.length}).map(([key,n])=>
           <button key={key} aria-pressed={filter===key} onClick={()=>setFilter(key)}
             className={`rounded-full border px-4 py-2 text-sm font-medium ${filter===key?'border-slate-900 bg-slate-900 text-white':'bg-white'}`}>{key} · {n}</button>)}
-        <button className="ml-auto text-sm text-blue-700" onClick={()=>{setError('');void load();}}>Rifresko</button>
+        {!demo && <button className="ml-auto text-sm text-blue-700" onClick={()=>{setError('');void load();}}>Rifresko</button>}
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
         {Array.from({length:floor.tables},(_,i)=>i+1).map(n=>{
@@ -309,7 +350,7 @@ export function Service({ root, session, lock }: { root:string; session?:Session
           </button>;
         })}
       </div>
-      <p className="text-xs text-slate-500">Salla rifreskohet çdo 8 sekonda. {lock && 'Ekrani kyçet pas 90 sekondash pa veprim. Ruaj porosinë para ndërrimit të kamarierit.'}</p>
+      {!demo && <p className="text-xs text-slate-500">Salla rifreskohet çdo 8 sekonda. {lock && 'Ekrani kyçet pas 90 sekondash pa veprim. Ruaj porosinë para ndërrimit të kamarierit.'}</p>}
     </> :
     <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_320px] lg:grid-cols-[minmax(0,1fr)_360px]">
       <section className="min-w-0 space-y-3">
@@ -360,8 +401,9 @@ export function Service({ root, session, lock }: { root:string; session?:Session
         {dirty || !selected || missing || gross.toFixed(2)!==selected.total ?
           <div className="space-y-2">
             <button className="btn min-h-12 w-full" disabled={busy||stale||!entries.length||missing||!Number.isInteger(draft.guests)||draft.guests<1||draft.guests>99} onClick={save}>Ruaj porosinë</button>
-            <p className="text-sm text-slate-600">Tavolina mbetet e hapur. Kuponi lëshohet vetëm kur paguhet porosia.</p>
+            <p className="text-sm text-slate-600">Tavolina mbetet e hapur. {!demo && 'Kuponi lëshohet vetëm kur paguhet porosia.'}</p>
           </div>
+          : demo ? <button className="btn min-h-12 w-full" onClick={()=>updateDemo(true)}>Mbyll tavolinën · {money(gross)}</button>
           : <>
             <p className="text-sm font-medium text-emerald-800">Porosia është e hapur. Shto produkte ose përfundo pagesën.</p>
             <label className="block text-sm">Pajisja fiskale<select className="input mt-1" value={device} onChange={e=>setDevice(e.target.value)}>
@@ -373,7 +415,7 @@ export function Service({ root, session, lock }: { root:string; session?:Session
               <button className="btn-secondary min-h-12" disabled={busy||stale||!device} onClick={()=>pay('card')}>Kartelë</button>
             </div>
           </>}
-        {draft.current && !stale && <button className="text-sm text-red-700" disabled={busy} onClick={()=>{
+        {!demo && draft.current && !stale && <button className="text-sm text-red-700" disabled={busy} onClick={()=>{
           const reason=prompt('Arsyeja e anulimit të porosisë së papaguar (3–240 karaktere)')?.trim();
           if(reason && confirm('Anulo porosinë e ruajtur dhe liro tavolinën?')) void run('void',{...draft.current,reason});
         }}>Anulo porosinë e papaguar</button>}

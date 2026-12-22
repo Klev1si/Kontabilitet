@@ -15,7 +15,7 @@ async function run() {
       {id:'i2',code:'U1',name:'Ujë mineral',price:'1.0000'},
       {id:'i3',code:'S1',name:'Sanduiç me djathë dhe domate',price:'3.5000'}],devices:[{id:'d1',name:'POS 1'}],
       paid:[],environment:'simulation',shift:null,orders:[{table:2,guests:2,name:'Beni',opened:shift.opened,mine:null}]};
-    let saved,locked=false,floorReads=0;
+    let saved,locked=false,floorReads=0,orderRequests=0;
     await page.route('**/api/**',route=>{
       const req=route.request(), path=new URL(req.url()).pathname.split('/').pop();
       let json=business;
@@ -27,6 +27,7 @@ async function run() {
       if(path==='items') json=[{id:'i1',name:'Espresso',code:'E1',salePrice:'1.50',vatRate:'18',unit:'copë'}];
       if(path==='lock') locked=true;
       if(path==='order'){
+        orderRequests++;
         const body=req.postDataJSON();
         if(body.action==='start') states.shift=shift;
         if(body.action==='save'){
@@ -46,11 +47,23 @@ async function run() {
     await btn('Ana').click();
     await page.getByLabel(/PIN me/).fill('135790');
     await btn('Hyr në shërbim').click();
+    await btn('Provo me 24 produkte').click();
+    const products = page.getByRole('group',{name:'Produktet'}).getByRole('button');
+    assert.equal(await products.count(),24);
+    await btn(/Espresso/).click();
+    await btn('Ruaj porosinë').click();
+    await btn(/01 E imja/).click();
+    await btn(/Tiramisu/).click();
+    await btn('Ruaj porosinë').click();
+    await btn(/01 E imja/).click();
+    await btn(/Mbyll tavolinën.*3[.,]50/).click();
+    await btn(/01 E lirë/).waitFor();
+    await btn('Dil nga prova').click();
+    assert.equal(orderRequests,0);
     await btn('Hap turnin tim').click();
     await btn(/01 E lirë/).waitFor();
     assert.ok(await btn(/02 E zënë/).isDisabled());
     await btn(/01 E lirë/).click();
-    const products = page.getByRole('group',{name:'Produktet'}).getByRole('button');
     for (const width of [390,820,1280]) {
       await page.setViewportSize({width,height:844});
       const sizes=await products.evaluateAll(nodes=>nodes.map(el=>{
