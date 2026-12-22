@@ -281,7 +281,7 @@ export function Pos({ catalog, businessId, devices, vatRegistered, canPrice, cam
                         {catalog.categories.map(c => <option key={c.id} value={c.id}>{c.code} · {c.label}</option>)}
                       </select>
                     </div>}
-                    {l.code && <div className="text-xs text-slate-500">{l.code}{l.weighed ? ' · i peshuar' : ''} · del nga magazina</div>}
+                    {l.code && <div className="text-xs text-slate-500">{l.code}{l.weighed ? t(' · i peshuar', ' · izmereno') : ''} · {t('del nga magazina', 'izlaz iz skladišta')}</div>}
                   </td>
                   <td><input aria-label={`Sasia ${idx + 1}`} className="input py-1 text-right" inputMode="decimal" value={l.quantity} onChange={(e) => set(l.key, { quantity: e.target.value })} /></td>
                   <td>{locked ? <div className="num py-1">{fiscalUnitPrice(l.unitPrice)}</div> : <input aria-label={`Çmimi ${idx + 1}`} className="input py-1 text-right" inputMode="decimal" value={l.unitPrice} placeholder="0,00"
@@ -303,7 +303,7 @@ export function Pos({ catalog, businessId, devices, vatRegistered, canPrice, cam
             })}
           </tbody>
         </table></div>
-        {locked && !filled.length && <p className="px-4 text-center text-sm text-slate-500">Skano artikullin e parë.</p>}
+        {locked && !filled.length && <p className="px-4 text-center text-sm text-slate-500">{t('Skano artikullin e parë.', 'Skeniraj prvi artikal.')}</p>}
         <div className="px-4 pb-4">
           {!locked && <button className="btn-secondary mr-3 py-1" onClick={() => setLines((ls) => [...ls, emptyLine(ls.at(-1)?.tax ?? defaultTax)])}>{t('+ Artikull', '+ Artikal')}</button>}
           <span className="text-xs text-slate-500">

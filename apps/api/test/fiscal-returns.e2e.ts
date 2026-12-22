@@ -48,7 +48,7 @@ describe('Kthimet në arkën fiskale: kupon kthimi, TVSH, arka dhe magazina', ()
     device = (await http.post(`/businesses/${b}/fiscal/devices`).send({ name: 'POS 1', branchId: 1, posId: 1, location: 'Prishtinë', cashRegisterId: arka, revenueAccountId: acc['4100'] })).body.id;
     const s = await http.post(`/businesses/${b}/fiscal/coupons`).send({
       deviceId: device,
-      items: [{ name: 'Kafe 1kg', itemId: kafe, quantity: 3, unitPrice: '11.80', tax: '18' }, { name: 'Qese', quantity: 1, unitPrice: '0.10', tax: '18' }],
+      items: [{ name: 'Kafe 1kg', categoryId: 3, itemId: kafe, quantity: 3, unitPrice: '11.80', tax: '18' }, { name: 'Qese', quantity: 1, unitPrice: '0.10', tax: '18' }],
       payments: [{ kind: 'cash', amount: '35.50' }],
     });
     expect(s.status).toBe(201);
@@ -69,6 +69,7 @@ describe('Kthimet në arkën fiskale: kupon kthimi, TVSH, arka dhe magazina', ()
       reference: { id: sale.id, couponNo: sale.couponNo }, stockDocument: { status: 'posted' }, status: 'sent',
     });
     expect(res.body.items[0]).toMatchObject({ lineNo: 1, quantity: '1.000', unitPrice: '11.8000', total: '11.80', sourceItemId: sale.items[0].id });
+    expect(res.body.items[0].categoryId).toBe(3);
     r.first = res.body.id;
     const t = await tb();
     expect(t['4100']).toEqual(['10.00', '30.08']);

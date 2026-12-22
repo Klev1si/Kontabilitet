@@ -119,7 +119,7 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
 
   it('kuponi: TVSH nga çmimet me TVSH, pagesa me para dhe kartelë, regjistrimi kontabël, QR', async () => {
     const r = await coupon(simDevice, [
-      { name: 'Ujë Rugova 0.5l', quantity: '2', unitPrice: '1,50', tax: '8' },
+      { name: 'Ujë Rugova 0.5l', categoryId: 45, quantity: '2', unitPrice: '1,50', tax: '8' },
       { name: 'Sendviç', quantity: 1, unitPrice: '4.50', tax: '18' },
     ], [{ kind: 'cash', amount: '5' }, { kind: 'card', amount: '2.50' }]);
     expect(r.status).toBe(201);
@@ -187,6 +187,7 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     const r = await http.post(`/businesses/${b}/fiscal/coupons/${c.a}/cancel`).send({ reason: 'Gabim në shitje' });
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ couponNo: 2, dailyNo: 2, cancellationReason: 'Gabim në shitje', type: 'cancel', total: '7.50', status: 'sent', related: { couponNo: 1, type: 'sale' } });
+    expect(r.body.items.map((i: { categoryId: number }) => i.categoryId)).toEqual([45, 1]);
     expect((await tb())['1100']).toEqual(['5.00', '5.00']);
     expect((await http.post(`/businesses/${b}/fiscal/coupons/${c.a}/cancel`).send({ reason: 'Gabim në shitje' })).body.message).toContain('anuluar tashmë');
     const sale = (await http.get(`/businesses/${b}/fiscal/coupons/${c.a}`)).body;
