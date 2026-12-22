@@ -4,7 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import Decimal from 'decimal.js';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
+import { BusinessGuard, Ctx, HospitalityOnly, RequirePermission, type BusinessContext } from '../businesses/business-access';
 import { loadVatStatus, vatActiveOn } from '../common/vat-status';
 import { ZodPipe } from '../common/zod.pipe';
 import { DbService, type Tx } from '../db/db.service';
@@ -38,6 +38,7 @@ const summaries = sql`select s.id,s.waiter,u.full_name as name,s.opened,s.closed
 
 @Controller('businesses/:businessId/dining')
 @UseGuards(BusinessGuard)
+@HospitalityOnly()
 export class DiningController {
   constructor(private db: DbService, private fiscal: FiscalService, private ledger: LedgerService) {}
 
@@ -132,7 +133,11 @@ export class DiningController {
   }
 
   private asWaiter<T>(ctx: BusinessContext, token: string, fn: (tx: Tx, actor: BusinessContext) => Promise<T>, renew = false) {
-    this.terminal(ctx);
+    // Personal accounts act only as themselves. A shared terminal always needs a waiter session.
+    if (ctx.role !== 'dining_terminal') {
+      if (token || !ctx.permissions.includes('fiscal.issue')) throw new ForbiddenException();
+      return this.db.inBusiness(ctx.userId, ctx.businessId, tx => fn(tx, ctx));
+    }
     return this.db.inBusiness(ctx.userId, ctx.businessId, async tx => {
       const [session] = (await tx.execute<{waiter:string}>(sql`select s.waiter from dining_sessions s
         join business_members m on m.user_id=s.waiter and m.business_id=s.business_id
@@ -153,10 +158,11 @@ export class DiningController {
 
   @Get('floor')
   @Header('Cache-Control', 'private, no-store')
-  @RequirePermission('dining.terminal')
+  @RequirePermission('dining.terminal', 'fiscal.issue')
   floor(@Ctx() ctx: BusinessContext, @Headers('x-dining') token = '') {
     return this.asWaiter(ctx, token, async (tx, actor) => {
-      const [config] = (await tx.execute(sql`select ${environment} as environment,coalesce((select tables from dining_config),0) as tables`)).rows;
+      const [config] = (await tx.execute(sql`select ${environment} as environment,coalesce((select tables from dining_config),0) as tables,
+        (select full_name from users where id=${actor.userId}) as operator`)).rows;
       const [shift] = (await tx.execute(sql`${summaries} where s.waiter=${actor.userId} and s.closed is null group by s.id,u.full_name`)).rows;
       const orders = (await tx.execute(sql`select o.table_no as "table",u.full_name as name,o.guests,o.opened,
         case when s.waiter=${actor.userId} then json_build_object('id',o.id,'revision',o.revision,'lines',o.lines,'note',o.note,'total',o.total::text) end as mine
@@ -171,7 +177,7 @@ export class DiningController {
   }
 
   @Post('order')
-  @RequirePermission('dining.terminal')
+  @RequirePermission('dining.terminal', 'fiscal.issue')
   async order(@Ctx() ctx: BusinessContext, @Headers('x-dining') token = '',
     @Body(new ZodPipe(command)) input: Command) {
     const result = await this.asWaiter(ctx, token, async (tx, actor) => {
@@ -261,13 +267,13 @@ export class DiningController {
 
   @Get('coupons/:id')
   @Header('Cache-Control','private, no-store')
-  @RequirePermission('dining.terminal')
+  @RequirePermission('dining.terminal', 'fiscal.issue')
   async get(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Headers('x-dining') token = '') {
     return this.fiscal.get(await this.receipt(ctx, token, id), id);
   }
 
   @Post('coupons/:id/prints')
-  @RequirePermission('dining.terminal')
+  @RequirePermission('dining.terminal', 'fiscal.issue')
   async print(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Headers('x-dining') token = '') {
     return this.fiscal.recordPrint(await this.receipt(ctx, token, id), id);
   }

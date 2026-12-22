@@ -7,7 +7,7 @@ import { kosovoDate } from '../src/fiscal/fiscal.service';
 describe('Gastronomia', () => {
   let app: INestApplication;
   let http: ReturnType<typeof request.agent>;
-  let b: string, device: string, kafe: string;
+  let b: string, retail: string, device: string, kafe: string;
   let acc: Record<string,string>;
   const H = 3600000;
   beforeAll(async () => {
@@ -17,6 +17,7 @@ describe('Gastronomia', () => {
     http = request.agent(app.getHttpServer());
     const reg = await http.post('/auth/register').send({ firmName: 'Zyra Offline', fullName: 'Lirie Gashi', email: 'dining-admin@test.ks', password: 'fjalekalim-i-gjate' });
     b = (await http.post('/businesses').send({ firmId: reg.body.firmId, name: 'Kafe pa Lidhje', nui: '811223799', categoryKey: 'hospitality', vatRegistered: true })).body.id;
+    retail = (await http.post('/businesses').send({ firmId: reg.body.firmId, name: 'Market', categoryKey: 'retail', vatRegistered: true }).expect(201)).body.id;
     acc = Object.fromEntries((await http.get(`/businesses/${b}/accounts`)).body.map((a: { code: string; id: string }) => [a.code, a.id]));
     kafe = (await http.post(`/businesses/${b}/inventory/items`).send({ code: 'K1', name: 'Kafe 1kg', unit: 'kg', vatRate: 18, salePrice: '11.80' })).body.id;
     const wh = (await http.get(`/businesses/${b}/inventory/warehouses`)).body[0].id;
@@ -28,6 +29,19 @@ describe('Gastronomia', () => {
     device = (await http.post(`/businesses/${b}/fiscal/devices`).send({ name: 'POS 1', branchId: 1, posId: 1, location: 'Prishtinë', cashRegisterId: arka, revenueAccountId: acc['4100'] })).body.id;
   });
   afterAll(async () => { await app.close(); });
+
+  it('keeps the table API and shared terminal role out of retail even for the firm owner', async () => {
+    const root = '/businesses/'+retail;
+    const hasTerminal = (list: {key:string}[]) => list.some(role=>role.key==='dining_terminal');
+    expect(hasTerminal((await http.get(root+'/users').expect(200)).body.roles)).toBe(false);
+    expect(hasTerminal((await http.get('/businesses/'+b+'/users').expect(200)).body.roles)).toBe(true);
+    await http.get(root+'/dining').expect(403);
+    await http.get(root+'/dining/floor').expect(403);
+    await http.post(root+'/dining/tables').send({tables:5}).expect(403);
+    await http.post(root+'/dining/order').send({action:'start'}).expect(403);
+    await http.post(root+'/invitations').send({email:'screen@dining.test',roleKey:'dining_terminal'}).expect(400);
+    await http.get(root+'/fiscal/items').expect(200);
+  });
 
   it('isolates waiters, preserves orders across handoff and settles exactly once', async () => {
     const root = `/businesses/${b}`;
@@ -41,7 +55,7 @@ describe('Gastronomia', () => {
     }
     const terminal = await member('Terminali','dining_terminal');
     const second = await member('Terminali2','dining_terminal');
-    await member('Ana','cashier');
+    const ana = await member('Ana','cashier');
     await member('Beni','cashier');
     const staff = (await http.get(path).expect(200)).body.staff;
     expect(staff).toHaveLength(2);
@@ -61,9 +75,14 @@ describe('Gastronomia', () => {
     await run(one,{action:'start'}).expect(201);
     await run(two,{action:'start'},second).expect(201);
     const shift = (await floor(one)).shift.id;
+    const personal = (await ana.get(path+'/floor').expect(200)).body;
+    expect(personal.operator).toBe('Ana');
+    expect(personal.shift.id).toBe(shift);
+    await ana.get(path+'/floor').set('x-dining',two).expect(403);
+    await ana.post(path+'/tables').send({tables:2}).expect(403);
     const otherShift = (await second.get(path+'/floor').set('x-dining',two).expect(200)).body.shift.id;
     const save = {action:'save',shift,table:2,guests:2,lines:[{id:kafe,qty:2}],note:'pa sheqer'};
-    await run(one,save).expect(201);
+    await ana.post(path+'/order').send(save).expect(201);
     await run(two,save,second).expect(409);
     await run(two,{...save,shift:otherShift},second).expect(409);
     const initial = (await floor(one)).orders[0].mine;

@@ -98,7 +98,7 @@ export class BusinessesController {
 
   @Get('roles')
   roles() {
-    return this.dbs.db.select().from(roles);
+    return this.dbs.db.select().from(roles).where(sql`${roles.key} <> 'dining_terminal'`);
   }
 
   /** Bizneset që përdoruesi mund të shohë (RLS bën filtrimin). */
@@ -212,6 +212,9 @@ export class BusinessesController {
   @UseGuards(BusinessGuard)
   @RequirePermission('members.manage')
   addMember(@Ctx() ctx: BusinessContext, @Param('businessId') _id: string, @Body(new ZodPipe(AddMemberSchema)) body: z.infer<typeof AddMemberSchema>) {
+    if (body.roleKey === 'dining_terminal' && ctx.categoryKey !== 'hospitality') {
+      throw new BadRequestException('Terminali i sallës përdoret vetëm për restorante dhe bare.');
+    }
     // Shtimi i drejtpërdrejtë me ID (pa ftesë me email): vetëm pronari/administratori i zyrës.
     if (!ctx.role.startsWith('firm_')) throw new ForbiddenException('Përdoruesit e rinj shtohen me ftesë (Biznesi → Përdoruesit)');
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {

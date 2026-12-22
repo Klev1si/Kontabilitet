@@ -12,6 +12,7 @@ import {
 } from '@/lib/fiscal';
 import { OfflineQueue, ProvisionalReceipt, useOfflineShell } from './offline';
 import { usePosLanguage, type PosLanguage } from './language';
+import { DiningPanel, Service } from './dining';
 import { Pos } from './pos';
 import { isConnectionError, type OfflineSale } from '@/lib/offline-pos';
 import { Setup } from './setup';
@@ -31,6 +32,7 @@ function Fiscal() {
   const { businessId } = useParams<{ businessId: string }>();
   const router = useRouter();
   const business = useBusiness();
+  const hospitality = business?.categoryKey === 'hospitality';
   const can = (p: string) => business?.access?.permissions.includes(p) ?? false;
   const [q, setQ] = useQueryParams({ tab: '', date: '', status: '' });
   const date = q.date || kosovoToday();
@@ -48,7 +50,7 @@ function Fiscal() {
 
   const activeDevices = devices.filter((d) => d.active && d.environment === settings?.environment);
   const tabs = (Object.keys(TABS) as Tab[]).filter((t) => can(TAB_PERM[t]));
-  const tab: Tab = tabs.includes(q.tab as Tab) ? (q.tab as Tab) : activeDevices.length && can('fiscal.issue') ? 'pos' : can('fiscal.read') ? 'coupons' : tabs[0] ?? 'pos';
+  const tab: Tab = tabs.includes(q.tab as Tab) ? (q.tab as Tab) : (hospitality || activeDevices.length) && can('fiscal.issue') ? 'pos' : can('fiscal.read') ? 'coupons' : tabs[0] ?? 'pos';
   // Arkat e pajisjeve aktive: turni hapet në arkën ku bie paraja e kuponëve
   const registers = [...new Map(activeDevices.map((d) => [d.cashRegisterId, d.cashRegisterName])).entries()];
   const [registerId, setRegisterId] = useState<string>();
@@ -172,7 +174,8 @@ function Fiscal() {
         )}
       </div>
 
-      {tab === 'pos' && settings && (
+      {tab === 'pos' && hospitality && <Service key={businessId} root={`/businesses/${businessId}/dining`} />}
+      {tab === 'pos' && !hospitality && settings && (
         provisional
           ? <ProvisionalReceipt language={language} sale={provisional} businessName={business?.name} nui={business?.nui ?? null} onClose={() => setProvisional(undefined)} />
           : <Pos sr={sr} catalog={settings.catalog} key={settings.environment} businessId={businessId} devices={activeDevices} vatRegistered={business?.vatRegistered ?? true} canPrice={can('fiscal.price')}
@@ -239,6 +242,7 @@ function Fiscal() {
 
       {tab === 'daily' && daily && <Daily language={language} report={daily} businessName={business?.name} nui={business?.nui ?? null} />}
 
+      {tab === 'setup' && hospitality && (can('members.manage') || can('fiscal.return')) && <DiningPanel key={businessId} />}
       {tab === 'setup' && settings && (
         <Setup language={language} businessId={businessId} settings={settings} devices={devices} canManage={can('fiscal.manage')} onChange={loadSetup} />
       )}
@@ -297,6 +301,10 @@ function Daily({ language, report, businessName, nui }: { language: PosLanguage;
 }
 
 export default function FiscalPage() {
+  const business = useBusiness();
+  if (business?.access?.role === 'dining_terminal') {
+    return business.categoryKey === 'hospitality' ? <DiningPanel key={business.id} /> : <p>Qasja nuk lejohet.</p>;
+  }
   return (
     <Suspense>
       <Fiscal />

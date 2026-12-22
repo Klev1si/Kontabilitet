@@ -187,14 +187,19 @@ Skeda **Turnet** te faqja **Arka** hap dhe mbyll turnin e arkëtarit:
 - Një turn i hapur për arkë; turni i mbyllur nuk ndryshohet (`drizzle/0049_priority2_rules.sql`).
 - Raportet X/Z të pajisjes fiskale mbeten te **Fiskalizimi** (raporti ditor); turni është kontroll i brendshëm i parave.
 
-#### Gastronomia në kompjuter të përbashkët
+#### Arka fiskale për restorante dhe bare
 
-Pas migrimit `0078_dining` dhe përditësimit të roleve, hap **Shitjet → Gastronomia**.
+Te **Shitjet → Fiskalizimi → Arka fiskale**, kategoria **Restorante dhe bare** (`hospitality`)
+hap pamjen me tavolina dhe menu. Bizneset e tjera vazhdojnë me arkën e zakonshme dhe barkodet.
+Pas migrimit `0078_dining` dhe përditësimit të roleve, administratori cakton numrin e tavolinave
+te **Fiskalizimi → Pajisjet dhe cilësimet**. Aty shfaqen edhe barazimet sipas lejeve.
 Për provën e parë përdor një biznes prove me pajisje fiskale në simulim dhe artikuj aktivë me çmim e stok.
 
-1. Te **Përdoruesit**, fto secilin kamarier si **Arkëtari / shitësi**. Për çdo kompjuter fto një llogari
+1. Te **Përdoruesit**, fto secilin kamarier si **Arkëtari / shitësi**. Me llogari personale, përdoruesi
+   me leje shitjeje hap turnin direkt në emrin e vet pa PIN shtesë. Për këtë rast kalo te hapi 4.
+   Vetëm për kompjuter të përbashkët fto një llogari
    të veçantë me rolin **Terminal gastronomia**. Mos i jep kësaj llogarie qasje në biznese ose zyra të tjera.
-2. Administratori me leje për përdoruesit cakton 1–120 tavolina dhe një PIN personal me 6 shifra për
+2. Administratori me leje për përdoruesit cakton një PIN personal me 6 shifra për
    çdo arkëtar që ka pranuar ftesën. Mund të regjistrohet edhe një kartelë ose byzylyk me lexues USB
    që shkruan një kod prej 16–96 shkronjash latine pa thekse, shifrash, vizash ose nënvizash.
    Lexuesi duhet të dërgojë kodin si tastierë. Ruajtja me fushën NFC bosh heq kartelën e mëparshme.

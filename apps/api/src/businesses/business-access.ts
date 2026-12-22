@@ -15,11 +15,13 @@ import { PERMISSION_LABELS, PERMISSIONS, type Permission } from '../common/permi
 import { DbService, type Tx } from '../db/db.service';
 import { businessMembers, businesses, firmMembers, roles } from '../db/schema';
 
+const HOSPITALITY_ONLY = 'hospitalityOnly';
+export const HospitalityOnly = () => SetMetadata(HOSPITALITY_ONLY, true);
 export const REQUIRED_PERMISSION = 'requiredPermission';
 /** Kërkon të paktën njërën nga lejet e dhëna. */
 export const RequirePermission = (...p: [Permission, ...Permission[]]) => SetMetadata(REQUIRED_PERMISSION, p);
 
-export type BusinessContext = { userId: string; businessId: string; permissions: Permission[]; role: string };
+export type BusinessContext = { categoryKey?: string; userId: string; businessId: string; permissions: Permission[]; role: string };
 export type BusinessRequest = AuthedRequest & { business: BusinessContext };
 
 export const Ctx = createParamDecorator((_: unknown, ctx: ExecutionContext) => {
@@ -28,20 +30,22 @@ export const Ctx = createParamDecorator((_: unknown, ctx: ExecutionContext) => {
 
 /** Lejet e përdoruesit në një biznes. Pronari/administratori i zyrës ka të gjitha lejet. */
 export async function resolveAccess(tx: Tx, userId: string, businessId: string) {
-  const [b] = await tx.select({ id: businesses.id, firmId: businesses.firmId }).from(businesses).where(eq(businesses.id, businessId));
+  const [b] = await tx.select({ id: businesses.id, firmId: businesses.firmId, categoryKey: businesses.categoryKey }).from(businesses).where(eq(businesses.id, businessId));
   if (!b) return undefined; // RLS e fsheh biznesin nëse përdoruesi nuk ka qasje
   const [fm] = await tx
     .select({ role: firmMembers.role })
     .from(firmMembers)
     .where(and(eq(firmMembers.firmId, b.firmId), eq(firmMembers.userId, userId), inArray(firmMembers.role, ['owner', 'admin'])));
-  if (fm) return { role: `firm_${fm.role}`, permissions: [...PERMISSIONS] as Permission[] };
+  const scoped = (permissions: Permission[]) => b.categoryKey === 'hospitality'
+    ? permissions : permissions.filter(p => p !== 'dining.terminal');
+  if (fm) return { categoryKey: b.categoryKey, role: `firm_${fm.role}`, permissions: scoped([...PERMISSIONS]) };
   const [m] = await tx
     .select({ role: roles.key, permissions: roles.permissions })
     .from(businessMembers)
     .innerJoin(roles, eq(roles.key, businessMembers.roleKey))
     .where(and(eq(businessMembers.businessId, businessId), eq(businessMembers.userId, userId)));
   if (!m) return undefined;
-  return { role: m.role, permissions: m.permissions as Permission[] };
+  return { categoryKey: b.categoryKey, role: m.role, permissions: scoped(m.permissions as Permission[]) };
 }
 
 /** Kontrollon qasjen në `:businessId` dhe lejen e kërkuar nga `@RequirePermission`. */
@@ -59,6 +63,9 @@ export class BusinessGuard implements CanActivate {
     const businessId = parsed.data;
     const access = await this.dbs.asUser(req.userId, (tx) => resolveAccess(tx, req.userId, businessId));
     if (!access) throw new NotFoundException('Biznesi nuk u gjet');
+    if (this.reflector.get(HOSPITALITY_ONLY, ctx.getClass()) && access.categoryKey !== 'hospitality') {
+      throw new ForbiddenException('Tavolinat përdoren vetëm për restorante dhe bare.');
+    }
     const needed = this.reflector.getAllAndOverride<Permission[] | undefined>(REQUIRED_PERMISSION, [ctx.getHandler(), ctx.getClass()]);
     if (needed && !needed.some((p) => access.permissions.includes(p))) {
       throw new ForbiddenException(`Roli juaj nuk lejon ${PERMISSION_LABELS[needed[0]]}`);

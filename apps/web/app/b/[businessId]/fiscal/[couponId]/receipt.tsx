@@ -46,7 +46,7 @@ export function Receipt({ dining }: { dining?: { id: string; token: string; back
   const search = useSearchParams();
   const isNew = !dining && search.get('new') === '1';
   const business = useBusiness();
-  const can = (p: string) => business?.access?.permissions.includes(p) ?? false;
+  const can = (p: string) => !dining && (business?.access?.permissions.includes(p) ?? false);
   const [c, setC] = useState<Coupon>();
   const [qr, setQr] = useState<string>();
   const [width, setWidth] = usePaperWidth();

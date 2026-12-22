@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { api, ApiError, eur } from '@/lib/api';
 import { ENV_LABEL, kosovoTime, type FiscalEnv } from '@/lib/fiscal';
-import { Receipt } from '../fiscal/[couponId]/receipt';
+import { Receipt } from './[couponId]/receipt';
 
 type Staff = { id: string; name: string; enabled: boolean; badge: boolean };
 type Shift = { id: string; name: string; environment: FiscalEnv; opened: string; closed: string | null;
@@ -15,15 +15,15 @@ type Item = { id: string; code: string; name: string; price: string };
 type Order = { table: number; guests: number; name: string; opened: string;
   mine: null | { id: string; revision: number; total: string; note: string;
     lines: { itemId: string; quantity: string; name: string; unitPrice: string }[] } };
-type Floor = { environment: FiscalEnv; tables: number; shift: Shift | null; orders: Order[];
+type Floor = { operator: string; environment: FiscalEnv; tables: number; shift: Shift | null; orders: Order[];
   menu: Item[]; devices: {id: string; name: string}[];
   paid: {id: string; table: number; total: string; payment: string; number: number}[] };
 type Session = { token: string; name: string };
 const money = (s: string | number) => eur(s) + ' €';
 const errorText = (e: unknown) => e instanceof TypeError ? 'Lidhja u ndërpre. Rifresko dhe kontrollo porositë para se ta përsëritësh.' : (e as Error).message;
-const headers = (token: string) => ({ 'x-dining': token });
+const headers = (token: string) => token ? { 'x-dining': token } : undefined;
 
-export default function DiningPage() {
+export function DiningPanel() {
   const { businessId } = useParams<{businessId: string}>();
   const root = `/businesses/${businessId}/dining`;
   const [info, setInfo] = useState<Overview>();
@@ -58,7 +58,7 @@ export default function DiningPage() {
   if (session) return <Service root={root} session={session} lock={lock} />;
   return <div className="space-y-5">
     <div className="flex items-center justify-between">
-      <h1 className="text-2xl font-semibold">Gastronomia</h1>
+      <h2 className="text-xl font-semibold">{info?.terminal ? 'Arka fiskale' : 'Tavolinat dhe turnet'}</h2>
       <button className="btn-secondary" disabled={busy} onClick={()=>{setError(''); reload().catch(e=>setError(errorText(e)));}}>Rifresko</button>
     </div>
     {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p>}
@@ -91,7 +91,7 @@ export default function DiningPage() {
           <h2 className="text-lg font-semibold">Salla dhe qasja</h2>
           <Link href={`/b/${businessId}/users`} className="text-sm text-blue-700 underline">Përdoruesit</Link>
         </div>
-        <p className="text-sm text-slate-600">Fto çdo kamarier si arkëtar. Për secilin kompjuter krijo një llogari të veçantë vetëm me rolin “Terminal gastronomia”. Hyr me atë llogari në kompjuterin e sallës.</p>
+        <p className="text-sm text-slate-600">Arkëtari me llogari personale i hap tavolinat drejtpërdrejt. Vetëm për kompjuterin e përbashkët krijo llogari me rolin “Terminal gastronomia” dhe cakto kodet më poshtë.</p>
         <form key={info.tables} className="flex flex-wrap items-end gap-3" onSubmit={e=>{
           e.preventDefault(); void submit('tables',{tables:Number(new FormData(e.currentTarget).get('tables'))});
         }}>
@@ -133,7 +133,7 @@ export default function DiningPage() {
 }
 
 type Draft = { shift:string; table:number; guests:number; note:string; quantities:Record<string,number>; current?:{id:string;revision:number} };
-function Service({ root, session, lock }: { root:string; session:Session; lock:()=>void }) {
+export function Service({ root, session, lock }: { root:string; session?:Session; lock?:()=>void }) {
   const [floor,setFloor] = useState<Floor>();
   const [draft,setDraft] = useState<Draft>();
   const [filter,setFilter] = useState('Të gjitha');
@@ -148,7 +148,7 @@ function Service({ root, session, lock }: { root:string; session:Session; lock:(
   const [dirty,setDirty] = useState(false);
   const version = useRef(0);
   const active = useRef(Date.now());
-  const token = session.token;
+  const token = session?.token ?? '';
   const load = useCallback(async () => {
     const request = ++version.current;
     try {
@@ -157,13 +157,14 @@ function Service({ root, session, lock }: { root:string; session:Session; lock:(
       setFloor(data);
       setDevice(old=>data.devices.some(d=>d.id===old)?old:data.devices.length===1?data.devices[0].id:'');
     } catch (e) {
-      if (e instanceof ApiError && e.status===403) lock();
+      if (e instanceof ApiError && e.status===403 && lock) lock();
       else setError(errorText(e));
     }
   },[root,token,lock]);
   useEffect(()=>{
     void load();
     const poll = setInterval(load,8000);
+    if (!lock) return () => clearInterval(poll);
     let lastRenewed=Date.now();
     const touch = () => {
       const now=Date.now();
@@ -172,7 +173,7 @@ function Service({ root, session, lock }: { root:string; session:Session; lock:(
       if(now-lastRenewed<20000) return;
       lastRenewed=now;
       void api(root+'/active',{method:'POST',headers:headers(token)}).catch(e=>{
-        if(e instanceof ApiError && e.status===403) lock();
+        if(e instanceof ApiError && e.status===403 && lock) lock();
         else setError(errorText(e));
       });
     };
@@ -215,7 +216,7 @@ function Service({ root, session, lock }: { root:string; session:Session; lock:(
       if(action==='close') setNotice('Turni u mbyll. Barazimi u ruajt.');
       await load();
     } catch(e) {
-      if(e instanceof ApiError && e.status===403 && e.message.includes('Hyr përsëri')) lock();
+      if(lock && e instanceof ApiError && e.status===403 && e.message.includes('Hyr përsëri')) lock();
       else { setError(errorText(e)); await load(); }
     } finally { setBusy(false); }
   }
@@ -241,21 +242,22 @@ function Service({ root, session, lock }: { root:string; session:Session; lock:(
   return <div className="space-y-4">
     <header className="flex flex-wrap items-center justify-between gap-3 print:hidden">
       <div>
-        <div className="text-sm text-slate-500">{session.name} · {floor && ENV_LABEL[floor.environment]}</div>
+        <div className="text-sm text-slate-500">{session?.name ?? floor?.operator} · {floor && ENV_LABEL[floor.environment]}</div>
         <h1 className="text-2xl font-semibold">{receipt?'Kuponi':summary?'Turni im':draft?'Tavolina '+draft.table:'Tavolinat'}</h1>
       </div>
       <div className="flex flex-wrap gap-2">
         {draft||summary||receipt?<button disabled={busy} onClick={back} className="btn-secondary">← Salla</button>
           :shift && <button className="btn-secondary" onClick={()=>setSummary(true)}>Turni im · {money(shift.cash)}</button>}
-        <button className="btn-secondary" disabled={busy} onClick={()=>{if(!dirty||confirm('Ndërro kamarierin pa ruajtur ndryshimet?')) lock();}}>Ndërro kamarierin</button>
+        {lock && <button className="btn-secondary" disabled={busy} onClick={()=>{if(!dirty||confirm('Ndërro kamarierin pa ruajtur ndryshimet?')) lock();}}>Ndërro kamarierin</button>}
       </div>
     </header>
     {error && <p className="rounded-lg bg-red-50 p-3 text-red-800 print:hidden" role="alert">{error}</p>}
     {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-emerald-900 print:hidden">{notice}</p>}
     {receipt ? <Suspense><Receipt key={receipt} dining={{id:receipt,token,back}}/></Suspense>
     : !floor ? <p>Duke ngarkuar sallën…</p>
+    : !floor.tables ? <p className="card">Administratori duhet të caktojë numrin e tavolinave te “Pajisjet dhe cilësimet”.</p>
     : !shift ? <section className="card max-w-xl space-y-4">
-      <h2 className="text-lg font-semibold">Fillo shërbimin</h2>
+      <h2 className="text-lg font-semibold">Fillo shërbimin në sallë</h2>
       <p>{free} nga {floor.tables} tavolina janë të lira. Porositë dhe pagesat do të regjistrohen në emrin tënd.</p>
       <button className="btn" disabled={busy||!floor.tables} onClick={()=>run('start')}>Hap turnin tim</button>
     </section>
@@ -305,7 +307,7 @@ function Service({ root, session, lock }: { root:string; session:Session; lock:(
           </button>;
         })}
       </div>
-      <p className="text-xs text-slate-500">Salla rifreskohet çdo 8 sekonda. Ekrani kyçet pas 90 sekondash pa veprim. Ruaj porosinë para ndërrimit të kamarierit.</p>
+      <p className="text-xs text-slate-500">Salla rifreskohet çdo 8 sekonda. {lock && 'Ekrani kyçet pas 90 sekondash pa veprim. Ruaj porosinë para ndërrimit të kamarierit.'}</p>
     </> :
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
       <section className="space-y-3">

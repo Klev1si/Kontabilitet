@@ -60,7 +60,10 @@ export class MembersService {
     }
   }
 
-  private async assertRole(tx: Parameters<Parameters<DbService['asUser']>[1]>[0], roleKey: string) {
+  private async assertRole(ctx: BusinessContext, tx: Parameters<Parameters<DbService['asUser']>[1]>[0], roleKey: string) {
+    if (roleKey === 'dining_terminal' && ctx.categoryKey !== 'hospitality') {
+      throw new BadRequestException('Terminali i sallës përdoret vetëm për restorante dhe bare.');
+    }
     const [r] = await tx.select({ key: roles.key, name: roles.name }).from(roles).where(eq(roles.key, roleKey));
     if (!r) throw new BadRequestException('Rol i panjohur');
     return r;
@@ -94,7 +97,8 @@ export class MembersService {
         members,
         permissionLabels: PERMISSION_LABELS,
         invitations: pending.map((i) => ({ ...i, expired: new Date(i.expiresAt).getTime() <= now })),
-        roles: await tx.select({ key: roles.key, name: roles.name, permissions: roles.permissions }).from(roles),
+        roles: await tx.select({ key: roles.key, name: roles.name, permissions: roles.permissions }).from(roles)
+          .where(ctx.categoryKey === 'hospitality' ? undefined : sql`${roles.key} <> 'dining_terminal'`),
       };
     });
   }
@@ -105,7 +109,7 @@ export class MembersService {
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + INVITE_DAYS * 86400_000);
     const data = await this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
-      const role = await this.assertRole(tx, input.roleKey);
+      const role = await this.assertRole(ctx, tx, input.roleKey);
       const [b] = await tx.select({ name: businesses.name, firmId: businesses.firmId, firmName: firms.name })
         .from(businesses).innerJoin(firms, eq(firms.id, businesses.firmId)).where(eq(businesses.id, ctx.businessId));
       const [existing] = await tx.select({ id: users.id }).from(users).where(eq(sql`lower(${users.email})`, input.email));
@@ -141,7 +145,7 @@ export class MembersService {
       if (!inv) throw new NotFoundException('Ftesa nuk u gjet ose është mbyllur');
       await tx.update(invitations).set({ tokenHash: hashToken(token), expiresAt }).where(eq(invitations.id, inv.id));
       await tx.insert(auditLog).values({ businessId: ctx.businessId, userId: ctx.userId, action: 'resend', entity: 'invitation', entityId: inv.id });
-      const role = await this.assertRole(tx, inv.roleKey);
+      const role = await this.assertRole(ctx, tx, inv.roleKey);
       const [b] = await tx.select({ name: businesses.name, firmId: businesses.firmId, firmName: firms.name })
         .from(businesses).innerJoin(firms, eq(firms.id, businesses.firmId)).where(eq(businesses.id, ctx.businessId));
       const [me] = await tx.select({ fullName: users.fullName }).from(users).where(eq(users.id, ctx.userId));
@@ -173,7 +177,7 @@ export class MembersService {
   async setRole(ctx: BusinessContext, userId: string, roleKey: string, expectedRoleKey?: string) {
     this.assertNotSelf(ctx, userId);
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
-      const role = await this.assertRole(tx, roleKey);
+      const role = await this.assertRole(ctx, tx, roleKey);
       const target = and(eq(businessMembers.businessId, ctx.businessId), eq(businessMembers.userId, userId));
       const [current] = await tx.select({ roleKey: businessMembers.roleKey }).from(businessMembers)
         .where(target).for('update');
