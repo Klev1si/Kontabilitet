@@ -149,7 +149,7 @@ function Fiscal() {
           {can('fiscal.issue') && <button className="btn-secondary py-1" disabled={busy} onClick={sendPending}>{t('Dërgo tani', 'Pošalji sada')}</button>}
         </div>
       )}
-      <OfflineQueue language={language} key={businessId} businessId={businessId} canIssue={can('fiscal.issue')} onSynced={reload} />
+      <OfflineQueue language={language} key={`offline-${businessId}`} businessId={businessId} canIssue={can('fiscal.issue')} onSynced={reload} />
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {notice && <p className="rounded-md bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
 

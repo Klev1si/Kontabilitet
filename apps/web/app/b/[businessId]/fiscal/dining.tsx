@@ -212,7 +212,7 @@ export function Service({ root, session, lock }: { root:string; session?:Session
       const result=await api<{couponId?:string}>(root+'/order',{method:'POST',headers:headers(token),json:{action,...data}});
       setDraft(undefined); setDirty(false); setSummary(false); setCounted('');
       if(result.couponId) setReceipt(result.couponId);
-      if(action==='save') setNotice('Porosia u ruajt në tavolinën '+draft?.table+'.');
+      if(action==='save') setNotice('Tavolina '+draft?.table+' · Porosia u ruajt. Hape përsëri për të shtuar produkte ose për të paguar.');
       if(action==='close') setNotice('Turni u mbyll. Barazimi u ruajt.');
       await load();
     } catch(e) {
@@ -229,6 +229,8 @@ export function Service({ root, session, lock }: { root:string; session?:Session
   const stale=!!draft && (draft.shift!==shift?.id || (!!draft.current && selected?.revision!==draft.current.revision));
   const entries=Object.entries(draft?.quantities??{}).filter(([,qty])=>qty>0);
   const menu=new Map(floor?.menu.map(i=>[i.id,i]));
+  const query=search.trim().toLowerCase();
+  const products=draft ? floor?.menu.filter(i=>(i.name+' '+i.code).toLowerCase().includes(query)) ?? [] : [];
   const missing=entries.some(([id])=>!menu.has(id));
   const price=(id:string,qty:number)=>Math.round(Number(menu.get(id)?.price??0)*10000)*qty;
   const gross=entries.reduce((sum,[id,q])=>sum+Math.floor((price(id,q)+50)/100),0)/100;
@@ -297,9 +299,9 @@ export function Service({ root, session, lock }: { root:string; session?:Session
           const o=orders.find(o=>o.table===n);
           if((filter==='Të lira'&&o)||(filter==='Të miat'&&!o?.mine)||(filter==='Të zëna'&&!o)) return null;
           return <button key={n} disabled={busy||!!(o&&!o.mine)} onClick={()=>open(n,o)}
-            className={`flex min-h-36 flex-col items-start justify-between gap-2 rounded-2xl border p-4 text-left transition enabled:hover:shadow-md ${!o?'border-emerald-200 bg-emerald-50 text-emerald-950':o.mine?'border-blue-300 bg-blue-50 text-blue-950':'border-amber-200 bg-amber-50 text-amber-950'}`}>
+            className={`flex min-h-36 flex-col items-start justify-between gap-2 rounded-2xl border p-4 text-left transition enabled:hover:shadow-md ${!o?'border-emerald-200 bg-emerald-50 text-emerald-900':o.mine?'border-blue-300 bg-blue-50 text-blue-900':'border-amber-200 bg-amber-50 text-amber-900'}`}>
             <span className="flex w-full items-center justify-between gap-2 text-xs font-semibold">
-              <span className="text-2xl tabular-nums">{String(n).padStart(2,'0')}</span>
+              <span className="text-3xl font-bold tabular-nums text-slate-900">{String(n).padStart(2,'0')}</span>
               {!o?'E lirë':o.mine?'E imja':'E zënë'}
             </span>
             <span className="text-sm">{o?o.mine?money(o.mine.total):o.name:'+ Porosi e re'}</span>
@@ -309,18 +311,28 @@ export function Service({ root, session, lock }: { root:string; session?:Session
       </div>
       <p className="text-xs text-slate-500">Salla rifreskohet çdo 8 sekonda. {lock && 'Ekrani kyçet pas 90 sekondash pa veprim. Ruaj porosinë para ndërrimit të kamarierit.'}</p>
     </> :
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-      <section className="space-y-3">
-        <input className="input" type="search" aria-label="Kërko në menu" placeholder="Kërko me emër ose kod" value={search} onChange={e=>setSearch(e.target.value)}/>
+    <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_320px] lg:grid-cols-[minmax(0,1fr)_360px]">
+      <section className="min-w-0 space-y-3">
+        <div className="flex items-center gap-3">
+          <input className="input min-w-0" type="search" aria-label="Kërko në menu" placeholder="Kërko me emër ose kod" value={search} onChange={e=>setSearch(e.target.value)}/>
+          <span className="shrink-0 font-semibold tabular-nums md:hidden">{money(gross)}</span>
+        </div>
         {!floor.menu.length && <p>Te Inventari shtoni artikuj aktivë me çmim shitjeje.</p>}
-        <div className="grid max-h-[50vh] grid-cols-2 gap-2 overflow-auto sm:grid-cols-3 lg:max-h-[68vh]">
-          {floor.menu.filter(i=>(i.name+' '+i.code).toLowerCase().includes(search.trim().toLowerCase())).map(i=>
-            <button key={i.id} className="flex min-h-24 flex-col justify-between rounded-xl border bg-white p-3 text-left hover:border-blue-400"
-              disabled={busy||(draft.quantities[i.id]??0)>=999}
-              onClick={()=>change({quantities:{...draft.quantities,[i.id]:(draft.quantities[i.id]??0)+1}})}>
-              <span className="font-medium">{i.name}</span>
-              <span className="flex w-full justify-between text-sm text-blue-700">{money(i.price)} <strong>+</strong></span>
-            </button>)}
+        {!!floor.menu.length && !products.length && <p>Nuk u gjet asnjë produkt.</p>}
+        <div role="group" aria-label="Produktet" className="grid max-h-[48dvh] grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2 overflow-y-auto p-0.5 md:max-h-[65dvh]">
+          {products.map(i=>{
+            const qty=draft.quantities[i.id]??0;
+            return <button key={i.id} type="button" title={i.name} disabled={busy||stale||qty>=999}
+              className={`flex aspect-square w-full min-w-0 touch-manipulation select-none flex-col justify-between overflow-hidden rounded-xl border p-2 text-left active:scale-95 focus-visible:outline-blue-600 ${qty?'border-blue-500 bg-blue-50':'border-slate-200 bg-white hover:border-blue-400'}`}
+              onClick={()=>change({quantities:{...draft.quantities,[i.id]:qty+1}})}>
+              <span className="line-clamp-3 w-full text-sm font-semibold leading-tight text-slate-900 [overflow-wrap:anywhere]">{i.name}</span>
+              <span className="flex w-full flex-wrap items-center justify-between gap-1 text-sm font-semibold tabular-nums text-blue-700">
+                {money(i.price)}
+                {qty>0 ? <span className="rounded-md bg-blue-700 px-1.5 py-1 text-xs text-white">×{qty}</span>
+                  : <span aria-hidden="true" className="text-xl leading-none">+</span>}
+              </span>
+            </button>;
+          })}
         </div>
       </section>
       <section className="card space-y-4">
@@ -331,28 +343,34 @@ export function Service({ root, session, lock }: { root:string; session?:Session
           <label className="text-sm">Persona<input className="input mt-1" type="number" min={1} max={99} value={draft.guests||''} onChange={e=>change({guests:Number(e.target.value)})}/></label>
         </div>
         {!entries.length && <p className="text-sm text-slate-500">Zgjidh artikujt nga menuja.</p>}
+        <div className="max-h-[35dvh] space-y-2 overflow-y-auto">
         {entries.map(([id,qty])=><div key={id} className="space-y-1 border-t pt-2">
           <div className="flex justify-between gap-2"><span>{menu.get(id)?.name??'Artikull joaktiv'}</span><strong>{money(Math.floor((price(id,qty)+50)/100)/100)}</strong></div>
           <div className="flex items-center gap-3">
-            <button className="btn-secondary" aria-label="Zvogëlo sasinë" onClick={()=>change({quantities:{...draft.quantities,[id]:qty-1}})}>−</button>
+            <button className="btn-secondary min-h-11 min-w-11 touch-manipulation" aria-label="Zvogëlo sasinë" onClick={()=>change({quantities:{...draft.quantities,[id]:qty-1}})}>−</button>
             <span>{qty}</span>
-            <button className="btn-secondary" aria-label="Shto sasinë" disabled={qty>=999} onClick={()=>change({quantities:{...draft.quantities,[id]:qty+1}})}>+</button>
+            <button className="btn-secondary min-h-11 min-w-11 touch-manipulation" aria-label="Shto sasinë" disabled={qty>=999} onClick={()=>change({quantities:{...draft.quantities,[id]:qty+1}})}>+</button>
           </div>
         </div>)}
+        </div>
         <label className="block text-sm">Shënim për porosinë<input className="input mt-1" maxLength={240} value={draft.note} onChange={e=>change({note:e.target.value})}/></label>
         <div className="flex justify-between border-t pt-3 text-lg font-semibold">Gjithsej <span>{money(gross)}</span></div>
         {stale && <p role="alert">Porosia ndryshoi. Kthehu te salla dhe hape përsëri.</p>}
         {missing && <p>Hiq artikujt joaktivë para ruajtjes.</p>}
         {dirty || !selected || missing || gross.toFixed(2)!==selected.total ?
-          <button className="btn w-full" disabled={busy||stale||!entries.length||missing||!Number.isInteger(draft.guests)||draft.guests<1||draft.guests>99} onClick={save}>Ruaj porosinë</button>
+          <div className="space-y-2">
+            <button className="btn min-h-12 w-full" disabled={busy||stale||!entries.length||missing||!Number.isInteger(draft.guests)||draft.guests<1||draft.guests>99} onClick={save}>Ruaj porosinë</button>
+            <p className="text-sm text-slate-600">Tavolina mbetet e hapur. Kuponi lëshohet vetëm kur paguhet porosia.</p>
+          </div>
           : <>
+            <p className="text-sm font-medium text-emerald-800">Porosia është e hapur. Shto produkte ose përfundo pagesën.</p>
             <label className="block text-sm">Pajisja fiskale<select className="input mt-1" value={device} onChange={e=>setDevice(e.target.value)}>
               <option value="">Zgjidh POS-in</option>{floor.devices.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}
             </select></label>
             {!floor.devices.length && <p>Nuk ka pajisje fiskale aktive.</p>}
             <div className="grid grid-cols-2 gap-2">
-              <button className="btn" disabled={busy||stale||!device} onClick={()=>pay('cash')}>Para në dorë</button>
-              <button className="btn-secondary" disabled={busy||stale||!device} onClick={()=>pay('card')}>Kartelë</button>
+              <button className="btn min-h-12" disabled={busy||stale||!device} onClick={()=>pay('cash')}>Para në dorë</button>
+              <button className="btn-secondary min-h-12" disabled={busy||stale||!device} onClick={()=>pay('card')}>Kartelë</button>
             </div>
           </>}
         {draft.current && !stale && <button className="text-sm text-red-700" disabled={busy} onClick={()=>{

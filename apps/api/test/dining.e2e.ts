@@ -7,7 +7,7 @@ import { kosovoDate } from '../src/fiscal/fiscal.service';
 describe('Gastronomia', () => {
   let app: INestApplication;
   let http: ReturnType<typeof request.agent>;
-  let b: string, retail: string, device: string, kafe: string;
+  let b: string, retail: string, device: string, kafe: string, water: string;
   let acc: Record<string,string>;
   const H = 3600000;
   beforeAll(async () => {
@@ -20,10 +20,11 @@ describe('Gastronomia', () => {
     retail = (await http.post('/businesses').send({ firmId: reg.body.firmId, name: 'Market', categoryKey: 'retail', vatRegistered: true }).expect(201)).body.id;
     acc = Object.fromEntries((await http.get(`/businesses/${b}/accounts`)).body.map((a: { code: string; id: string }) => [a.code, a.id]));
     kafe = (await http.post(`/businesses/${b}/inventory/items`).send({ code: 'K1', name: 'Kafe 1kg', unit: 'kg', vatRate: 18, salePrice: '11.80' })).body.id;
+    water = (await http.post(`/businesses/${b}/inventory/items`).send({ code:'U1', name:'Ujë', unit:'copë', vatRate:18, salePrice:'2.00' }).expect(201)).body.id;
     const wh = (await http.get(`/businesses/${b}/inventory/warehouses`)).body[0].id;
     expect((await http.post(`/businesses/${b}/inventory/documents`).send({
       kind: 'receipt', date: kosovoDate(new Date(Date.now() - 80 * H)), warehouseId: wh, description: 'Hyrje', counterpartAccountId: acc['3100'],
-      lines: [{ itemId: kafe, quantity: 10, unitCost: 6 }],
+      lines: [{ itemId: kafe, quantity: 10, unitCost: 6 }, { itemId: water, quantity: 10, unitCost: 1 }],
     })).status).toBe(201);
     const arka = (await http.post(`/businesses/${b}/cash/registers`).send({ name: 'Arka' })).body.id;
     device = (await http.post(`/businesses/${b}/fiscal/devices`).send({ name: 'POS 1', branchId: 1, posId: 1, location: 'Prishtinë', cashRegisterId: arka, revenueAccountId: acc['4100'] })).body.id;
@@ -92,7 +93,7 @@ describe('Gastronomia', () => {
     expect(state.orders[0].table).toBe(3);
     const {id,revision,total} = state.orders[0].mine;
     expect(total).toBe('23.60');
-    const close = {action:'close',shift:state.shift.id,counted:'23.50'};
+    const close = {action:'close',shift:state.shift.id,counted:'25.50'};
     await run(one,close).expect(409);
     await http.post(path+'/tables').send({tables:1}).expect(409);
     const other = await enter(b2,'351862');
@@ -101,13 +102,23 @@ describe('Gastronomia', () => {
     const pay = {action:'pay',id,revision,total,device,payment:'cash'};
     await run(other,pay).expect(409);
     const back = await enter(a,'351862');
-    const results = await Promise.all([run(back,pay),run(back,pay)]);
+    // A later round updates the same open order. Neither save issues a coupon.
+    await run(back,{...save,table:3,current:{id,revision},lines:[...save.lines,{id:water,qty:1}]}).expect(201);
+    const updated = await floor(back);
+    expect(updated.shift.receipts).toBe(0);
+    expect(updated.orders).toHaveLength(1);
+    expect(updated.orders[0].mine).toMatchObject({id,revision:revision+1,total:'25.60',note:'pa sheqer'});
+    await run(back,pay).expect(409);
+    const finalPayment = {...pay,revision:revision+1,total:'25.60'};
+    const results = await Promise.all([run(back,finalPayment),run(back,finalPayment)]);
     expect(results.map(r=>r.status).sort()).toEqual([201,409]);
     const paid = await floor(back);
     expect(paid.orders).toHaveLength(0);
     expect(paid.shift.receipts).toBe(1);
     const receipt=path+'/coupons/'+paid.paid[0].id;
-    expect((await terminal.get(receipt).set('x-dining',back).expect(200)).body.operator).toBe('Ana');
+    const coupon = (await terminal.get(receipt).set('x-dining',back).expect(200)).body;
+    expect(coupon).toMatchObject({operator:'Ana',total:'25.60'});
+    expect(coupon.items.map((item:{name:string})=>item.name)).toEqual(['Kafe 1kg','Ujë']);
     await second.get(receipt).set('x-dining',two).expect(403);
     await run(two,{...save,shift:otherShift,table:4},second).expect(201);
     const pending=(await second.get(path+'/floor').set('x-dining',two)).body.orders[0].mine;
