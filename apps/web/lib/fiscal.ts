@@ -17,7 +17,8 @@ export const PAYMENT_LABEL: Record<PaymentKind, string> = {
 export type KeyStore = 'local' | 'aws-kms';
 export const KEY_STORE_LABEL: Record<KeyStore, string> = { local: 'Çelës lokal i enkriptuar', 'aws-kms': 'AWS KMS' };
 
-export type FiscalSettings = { environment: FiscalEnv; fiscalizationNo: string | null; applicationId: string | null; keyStore?: KeyStore; cameraScanner?: boolean };
+type CatalogEntry = { id: number; code: string; label: string };
+export type FiscalSettings = { catalog?: { units: CatalogEntry[]; categories: CatalogEntry[] }; environment: FiscalEnv; fiscalizationNo: string | null; applicationId: string | null; keyStore?: KeyStore; cameraScanner?: boolean };
 
 export type FiscalDevice = {
   certificate?: { status: string; blocked: boolean; label: string; expiresAt: string | null };
@@ -47,7 +48,7 @@ export type Coupon = {
   status: FiscalStatus; transactionNo: string | null; attempts: number; lastError: string | null; sentAt: string | null; journalEntryId: string;
   device: { name: string; branchId: number; posId: number; location: string };
   items: {
-    id: string; lineNo: number; name: string; unit: string; quantity: string; unitPrice: string; total: string; tax: TaxCode; itemId: string | null; discountPercent: string; discount: string;
+    id: string; categoryId?: number; lineNo: number; name: string; unit: string; quantity: string; unitPrice: string; total: string; tax: TaxCode; itemId: string | null; discountPercent: string; discount: string;
     /** Vetëm te kuponi i shitjes */
     returnedQuantity?: string; returnedTotal?: string;
   }[];

@@ -44,7 +44,7 @@ export const TAX_LETTER = { exempt: 'A', '0': 'C', '8': 'D', '18': 'E' } as cons
 export type TaxCode = keyof typeof TAX_LETTER;
 export const TAX_RATE: Record<TaxCode, number> = { exempt: 0, '0': 0, '8': 8, '18': 18 };
 
-export type CouponItemInput = { name: string; unit: string; quantity: number; unitPrice4: bigint; totalCents: bigint; tax: TaxCode; type: string; itemId?: string | null; sourceItemId?: string | null;
+export type CouponItemInput = { name: string; unit: string; quantity: number; unitPrice4: bigint; totalCents: bigint; tax: TaxCode; type: string; categoryId?: number; itemId?: string | null; sourceItemId?: string | null;
   /** Zbritja në rresht: përqindja (p.sh. "10.00") dhe shuma në cent; totalCents është pas zbritjes */
   discountPercent?: string; discountCents?: bigint };
 export type TaxGroup = { tax: TaxCode; letter: string; gross: bigint; net: bigint; vat: bigint };

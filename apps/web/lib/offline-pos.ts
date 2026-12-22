@@ -12,7 +12,8 @@ export type OfflineSale = {
   deviceId: string;
   deviceName: string;
   soldAt: string;
-  items: { itemId: string | null; name: string; unit?: string; quantity: string; unitPrice: string; tax: TaxCode; discountPercent?: string }[];
+  outageAt?: string;
+  items: { itemId: string | null; name: string; unit?: string; categoryId?: number; quantity: string; unitPrice: string; tax: TaxCode; discountPercent?: string }[];
   payments: { kind: PaymentKind; amount: string }[];
   total: string;
   /** Vendosur kur serveri e refuzon shitjen (p.sh. stoku, muaji i mbyllur): s'provohet më vetë */
@@ -22,6 +23,20 @@ export type SyncResult = {
   clientId: string; ok: boolean; late?: boolean; error?: string;
   coupon?: { id: string; couponNo: number; status: 'pending' | 'sent' | 'rejected'; total: string };
 };
+
+export function outageStart(businessId: string, fallback: string) {
+  try {
+    const key = 'pos.outage.' + businessId;
+    const saved = localStorage.getItem(key);
+    if (saved && Date.parse(saved) <= Date.parse(fallback)) return saved;
+    localStorage.setItem(key, fallback);
+  } catch { /* The encrypted sale still records its own timestamp. */ }
+  return fallback;
+}
+
+export function endOutage(businessId: string) {
+  try { localStorage.removeItem('pos.outage.' + businessId); } catch { /* unavailable */ }
+}
 
 export function enqueue(businessId: string, sale: OfflineSale) {
   return queue(businessId, rows => {
@@ -64,7 +79,7 @@ export async function syncQueue(businessId: string): Promise<SyncResult[]> {
       if (!batch.length) return all;
       const res = await api<{ results: SyncResult[] }>(`/businesses/${businessId}/fiscal/offline/sync`, {
         method: 'POST', signal: AbortSignal.timeout(60_000),
-        json: { sales: batch.map(({ clientId, deviceId, soldAt, items, payments }) => ({ clientId, deviceId, soldAt, items, payments })) },
+        json: { sales: batch.map(({ clientId, deviceId, soldAt, outageAt, items, payments }) => ({ clientId, deviceId, soldAt, outageAt, items, payments })) },
       });
       const byId = new Map(res.results.map(r => [r.clientId, r]));
       if (byId.size !== batch.length || res.results.length !== batch.length || batch.some(s => {

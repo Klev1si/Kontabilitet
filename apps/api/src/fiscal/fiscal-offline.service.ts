@@ -13,6 +13,7 @@ export const OfflineSaleSchema = CouponSchema.extend({
   clientId: z.uuid(),
   /** Koha e shitjes në arkë */
   soldAt: z.iso.datetime({ offset: true }).transform((v) => new Date(v)),
+  outageAt: z.iso.datetime({ offset: true }).transform((v) => new Date(v)).optional(),
 });
 export const SyncSchema = z.object({ sales: z.array(OfflineSaleSchema).min(1).max(100) });
 
@@ -34,12 +35,13 @@ export class FiscalOfflineService {
           let id = await this.fiscal.byClientId(tx, s.clientId);
           if (!id) {
             if (s.soldAt.getTime() > Date.now() + 5 * 60_000) throw new Error('Koha e shitjes është në të ardhmen: kontrollo orën e kompjuterit të arkës');
-            const late = Date.now() - s.soldAt.getTime() > OFFLINE_MAX_HOURS * 3_600_000;
+            const outageAt = s.outageAt && s.outageAt <= s.soldAt ? s.outageAt : s.soldAt;
+            const late = Date.now() - outageAt.getTime() > OFFLINE_MAX_HOURS * 3_600_000;
             id = await this.fiscal.issueSaleTx(tx, ctx, s, s.soldAt);
             await tx.insert(fiscalOfflineSales).values({
               businessId: ctx.businessId, deviceId: s.deviceId, soldAt: s.soldAt, fiscalCouponId: id, late, syncedBy: ctx.userId,
             });
-            await this.ledger.audit(tx, ctx, 'offline_sync', 'fiscal_coupon', id, { clientId: s.clientId, soldAt: s.soldAt, late });
+            await this.ledger.audit(tx, ctx, 'offline_sync', 'fiscal_coupon', id, { clientId: s.clientId, soldAt: s.soldAt, outageAt, late });
           }
           const [coupon] = await tx.select({ id: fiscalCoupons.id, couponNo: fiscalCoupons.couponNo, status: fiscalCoupons.status, total: fiscalCoupons.total })
             .from(fiscalCoupons).where(eq(fiscalCoupons.id, id));

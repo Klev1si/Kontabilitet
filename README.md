@@ -660,10 +660,23 @@ Faqja **Fiskalizimi → Blloku rezervë** e mban këtë punë në rregull:
   kuponi i regjistruar është shitje e re në të njëjtën pajisje me të njëjtën kohë, kuponi i letrës nuk ndryshohet e nuk fshihet,
   dhe një kupon fiskal me kohë më të vjetër se 15 minuta lejohet vetëm si regjistrim nga blloku.
 
-Kujdes: afatet 48 orë / 5 ditë janë marrë nga udhëzuesit e konsulentëve për Sistemin Elektronik Fiskal, jo nga teksti zyrtar
-i ATK-së; ndryshohen te `apps/api/src/common/backup-coupons.ts`. Protokolli i ATK-së nuk ka fushë për numrin e letrës, ndaj
+Shih [UA MF 01/2026, neni 45](https://apps.atk-ks.org/sefaplikimi/uploads/documents/87a43adf-6ee2-42e5-a5af-043c031f514f.pdf#page=38)
+për afatet e ndërprerjes së plotë të pajisjes. Protokolli i ATK-së nuk ka fushë për numrin e letrës, ndaj
 lidhja ruhet vetëm në aplikacion; nuk është provuar nëse ATK-ja e pranon një kupon me kohë disa ditë më të vjetër
 (nëse jo, kuponi del "i refuzuar").
+
+### SEF 8.4
+
+- Në **Arka fiskale** ndrysho gjuhën e kontrolleve të shitjes mes shqipes dhe serbishtes me alfabet latin.
+  Zgjedhja mbahet në shfletues. Katalogu i publikuar, raportet dhe kuponi mbeten në shqip.
+- Për rreshtat manualë zgjidh njësinë dhe kategorinë. Për artikujt e inventarit ruhet njësia e artikullit.
+  Në mungesë të zgjedhjes së kategorisë përdoret TT. Migrimi 0077 i trajton kuponët e vjetër si TT.
+- Për një kërkesë të dokumentuar hap **Pajisjet dhe cilësimet → Gjendja e pajisjeve →
+  Historiku i dërgimeve → Eksport për autoritetin**. Nevojiten lejet fiskale të leximit, administrimit
+  dhe leja e auditimit. Zgjidh datën dhe plotëso autoritetin, referencën dhe konfirmimin.
+  CSV përfshin rreshtat e kuponëve në pritje dhe të refuzuar të POS-it, plus shitjet ende të paregjistruara
+  të këtij shfletuesi. Mos i mblidh totalet e përsëritura për rresht. Ruaje skedarin në vend të sigurt.
+  Referenca regjistrohet në auditim. Autenticiteti i kërkesës kontrollohet nga personi përgjegjës.
 
 ### Gjendja e pajisjeve (SEF 8.3)
 
@@ -750,7 +763,10 @@ Kur kompjuteri i arkës nuk arrin serverin (interneti ra, serveri u rindez), ark
 
 Kujdes: kuponi i përkohshëm **nuk është kupon fiskal**. Nuk është verifikuar nëse ATK-ja e lejon shitjen me kupon të përkohshëm
 dhe kuponin fiskal më vonë (për prishjet e arkës rregulli i njohur është blloku rezervë me letër), as nëse pranon kuponë me kohë
-të vjetër; afati 48 orë është i njëjtë me atë të bllokut dhe po ashtu i paverifikuar. Shitjet ruhen vetëm në atë shfletues:
+të vjetër. Sipas [nenit 44](https://apps.atk-ks.org/sefaplikimi/uploads/documents/87a43adf-6ee2-42e5-a5af-043c031f514f.pdf#page=37),
+afati 48 orë nis me ndërprerjen e internetit. Shfletuesi përdor ndërprerjen e vërejtur ose, për të dhënat
+e vjetra, kohën e shitjes. Kontrollo veçmas pranimin në ATK dhe rastet e njoftimit sipas paragrafëve 5–6.
+Shitjet ruhen vetëm në atë shfletues:
 pastrimi i të dhënave të shfletuesit para dërgimit i humb.
 
 **Kontrolli personal i zhvilluesit (Faza 6)**

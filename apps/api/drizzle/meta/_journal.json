@@ -540,6 +540,13 @@
       "when": 1797642486444,
       "tag": "0076_internal_z",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1797642486445,
+      "tag": "0077_sef_category",
+      "breakpoints": true
     }
   ]
 }

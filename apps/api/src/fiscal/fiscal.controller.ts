@@ -1,4 +1,5 @@
 import { controlReportCsv } from './control-report';
+import { units, categories } from './atk-catalog';
 import { Header, StreamableFile, Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import { BusinessGuard, Ctx, RequirePermission, type BusinessContext } from '../businesses/business-access';
@@ -10,10 +11,24 @@ const ControlQuery = z.object({
   env: z.enum(['simulation', 'test', 'production']).default('simulation'),
 }).refine(q => q.from <= q.to);
 
+const AuthorityRequest = z.object({
+  deviceId: z.uuid(), date: z.iso.date(), authority: z.string().trim().min(2).max(120),
+  reference: z.string().trim().min(2).max(120), confirmed: z.literal(true),
+  localIds: z.array(z.uuid()).max(3000),
+}).strict();
+
 @Controller('businesses/:businessId/fiscal')
 @UseGuards(BusinessGuard)
 export class FiscalController {
   constructor(private readonly fiscal: FiscalService) {}
+
+  @Post('reports/untransmitted')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @RequirePermission('fiscal.manage')
+  requestedExport(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(AuthorityRequest)) q: z.infer<typeof AuthorityRequest>) {
+    return this.fiscal.untransmitted(ctx, q);
+  }
 
   @Get('reports/control')
   @RequirePermission('fiscal.read')
@@ -33,7 +48,7 @@ export class FiscalController {
   @Header('Cache-Control', 'private, no-store')
   @RequirePermission('fiscal.read', 'fiscal.issue')
   async settings(@Ctx() ctx: BusinessContext) {
-    const settings = await this.fiscal.getSettings(ctx);
+    const settings = { ...await this.fiscal.getSettings(ctx), catalog: { units, categories } };
     if (settings.environment === 'simulation' && ctx.permissions.includes('fiscal.issue') && await this.fiscal.isCameraTester(ctx.userId)) {
       return { ...settings, cameraScanner: true };
     }

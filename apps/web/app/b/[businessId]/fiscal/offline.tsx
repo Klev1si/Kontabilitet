@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { eur, fiscalUnitPrice } from '@/lib/api';
 import { TAX_LETTER, kosovoTime } from '@/lib/fiscal';
 import {
-  isConnectionError, onQueueChange, queued, remove, retry, syncQueue, type OfflineSale, type SyncResult,
+  isConnectionError, onQueueChange, outageStart, endOutage, queued, remove, retry, syncQueue, type OfflineSale, type SyncResult,
 } from '@/lib/offline-pos';
 
 /** Lidhja me serverin sipas shfletuesit dhe përpjekjes së fundit. */
@@ -43,6 +43,15 @@ export function OfflineQueue({ businessId, canIssue, onSynced }: { businessId: s
   const [list, setList] = useState<OfflineSale[]>([]);
   const [busy, setBusy] = useState(false);
   const [unreachable, setUnreachable] = useState(false);
+  const [start, setStart] = useState<string>();
+  useEffect(() => {
+    if (!canIssue) return;
+    if (!online || unreachable) setStart(outageStart(businessId, new Date().toISOString()));
+    else if (navigator.onLine) {
+      endOutage(businessId);
+      setStart(undefined);
+    }
+  }, [businessId, canIssue, online, unreachable]);
   const [done, setDone] = useState<SyncResult[]>();
   const [error, setError] = useState<string>();
 
@@ -67,6 +76,7 @@ export function OfflineQueue({ businessId, canIssue, onSynced }: { businessId: s
     setError(undefined);
     try {
       const r = await syncQueue(businessId);
+      endOutage(businessId);
       setUnreachable(false);
       const ok = r.filter((x) => x.ok);
       if (ok.length) {
@@ -103,10 +113,15 @@ export function OfflineQueue({ businessId, canIssue, onSynced }: { businessId: s
           lëshohet kur të kthehet lidhja. Blerësit i jepet kuponi i përkohshëm. Mos e pastro shfletuesin dhe mos e ndërro kompjuterin deri atëherë.
         </p>
       )}
+      {(start || list.length > 0) && <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+        Afati 48-orësh për dorëzimin në ATK fillon me ndërprerjen e internetit. Afati sipas kohës së parë të regjistruar këtu është{' '}
+        {kosovoTime(new Date(Math.min(...list.map(s => Date.parse(s.outageAt ?? s.soldAt)), start ? Date.parse(start) : Infinity) + 48 * 3600000).toISOString())}.
+        Nëse lidhja u ndërpre më herët, llogarite nga ndërprerja reale. Kontrollo edhe pranimin në ATK.
+      </p>}
       {done && (
         <p className="rounded-md bg-green-50 p-3 text-sm text-green-800">
           U lëshuan {nos.length} kuponë fiskalë për shitjet pa lidhje (nr. {nos[0]}{nos.length > 1 ? `–${nos.at(-1)}` : ''}).
-          {late > 0 && ` ${late} u dërguan pas afatit prej 48 orësh dhe shënohen me vonesë.`}
+          {late > 0 && ` ${late} arritën në server pas më shumë se 48 orësh nga ndërprerja e regjistruar.`}
           <button className="ml-2 underline" onClick={() => setDone(undefined)}>Mbyll</button>
         </p>
       )}

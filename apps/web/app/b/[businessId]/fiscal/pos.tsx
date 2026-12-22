@@ -5,8 +5,8 @@ import { api, eur, fiscalUnitPrice } from '@/lib/api';
 import type { Item } from '@/lib/inventory';
 
 type PosItem = Pick<Item, 'id' | 'code' | 'barcode' | 'name' | 'unit' | 'vatRate' | 'salePrice'>;
-import { TAX_LABEL, type Coupon, type FiscalDevice, type PaymentKind, type TaxCode } from '@/lib/fiscal';
-import { enqueue, isConnectionError, newClientId, type OfflineSale } from '@/lib/offline-pos';
+import { TAX_LABEL, type Coupon, type FiscalDevice, type FiscalSettings, type PaymentKind, type TaxCode } from '@/lib/fiscal';
+import { enqueue, endOutage, outageStart, isConnectionError, newClientId, type OfflineSale } from '@/lib/offline-pos';
 import { findItem } from '@/lib/barcode';
 import dynamic from 'next/dynamic';
 
@@ -25,7 +25,7 @@ function beep() {
   } catch { /* pa zë */ }
 }
 
-type Line = { key: number; weighed?: boolean; itemId?: string; code?: string; unit?: string; name: string; quantity: string; unitPrice: string; tax: TaxCode; discount: string };
+type Line = { key: number; weighed?: boolean; itemId?: string; code?: string; unit?: string; categoryId?: number; name: string; quantity: string; unitPrice: string; tax: TaxCode; discount: string };
 
 /** Numër i shkruar me presje ose pikë → njësi të plota (p.sh. 4 decimale → ×10⁴); null nëse s'është numër i vlefshëm. */
 function units(v: string, decimals: number): bigint | null {
@@ -50,7 +50,8 @@ const lineCents = (l: Line) => amounts(l)?.total ?? null;
 let nextKey = 1;
 const emptyLine = (tax: TaxCode): Line => ({ key: nextKey++, name: '', quantity: '1', unitPrice: '', tax, discount: '' });
 
-export function Pos({ businessId, devices, vatRegistered, canPrice, cameraAllowed, onIssued, onQueued }: {
+export function Pos({ catalog, businessId, devices, vatRegistered, canPrice, cameraAllowed, onIssued, onQueued }: {
+  catalog?: FiscalSettings['catalog'];
   cameraAllowed: boolean;
   businessId: string; devices: FiscalDevice[]; vatRegistered: boolean; onIssued: (c: Coupon) => void;
   /** Mund të ndryshojë çmimin, të japë zbritje dhe të shesë artikuj jashtë listës (mbikëqyrësi, kontabilisti) */
@@ -58,6 +59,9 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, cameraAllowe
   /** Serveri nuk u arrit: shitja u ruajt në shfletues dhe pret kuponin fiskal */
   onQueued: (s: OfflineSale) => void;
 }) {
+  const [sr, setSr] = useState(false);
+  useEffect(() => { try { setSr(localStorage.getItem('pos.language') === 'sr'); } catch {} }, []);
+  const t = (sq: string, latin: string) => sr ? latin : sq;
   const defaultTax: TaxCode = vatRegistered ? '18' : 'exempt';
   const [deviceId, setDeviceId] = useState(devices[0]?.id ?? '');
   const [lines, setLines] = useState<Line[]>([emptyLine(defaultTax)]);
@@ -164,7 +168,7 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, cameraAllowe
       clientId: newClientId(),
       deviceId, payments,
       items: filled.map((l) => ({
-        itemId: l.itemId ?? null, name: l.name.trim(), ...(l.unit ? { unit: l.unit } : {}), quantity: l.quantity, unitPrice: l.unitPrice, tax: l.tax,
+        itemId: l.itemId ?? null, ...(l.categoryId ? { categoryId: l.categoryId } : {}), name: l.name.trim(), ...(l.unit ? { unit: l.unit } : {}), quantity: l.quantity, unitPrice: l.unitPrice, tax: l.tax,
         ...(l.discount.trim() ? { discountPercent: l.discount.trim().replace(',', '.') } : {}),
       })),
     };
@@ -188,10 +192,12 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, cameraAllowe
       const c = await api<Coupon>(`/businesses/${businessId}/fiscal/coupons`, { method: 'POST', json: sale, signal: ctrl.signal })
         .finally(() => clearTimeout(timer));
       reset();
+      endOutage(businessId);
       onIssued(c);
     } catch (e) {
       if (isConnectionError(e) || (e as Error).name === 'AbortError') {
         const queuedSale: OfflineSale = {
+          outageAt: outageStart(businessId, soldAt),
           ...sale, soldAt, total: fromCents(total), deviceName: devices.find((d) => d.id === deviceId)?.name ?? '',
         };
         try {
@@ -228,11 +234,18 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, cameraAllowe
   }
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
+    <div lang={sr ? 'sr-Latn' : 'sq'} className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <label className="flex items-center gap-2 text-sm lg:col-span-2">
+        Gjuha e arkës / Jezik kase
+        <select className="rounded border p-2" value={sr ? 'sr' : 'sq'} onChange={e => {
+          setSr(e.target.value === 'sr');
+          try { localStorage.setItem('pos.language', e.target.value); } catch {}
+        }}><option value="sq">Shqip</option><option value="sr">Srpski (latinica)</option></select>
+      </label>
       <div className="card space-y-3 p-0">
         {items.length > 0 && (
           <div className="px-4 pt-4">
-            <input ref={scanRef} aria-label="Kërko artikull" className="input text-lg" list="pos-items" autoComplete="off" placeholder="Skano barkodin ose shkruaj kodin / emrin, pastaj Enter (3*barkodi = 3 copë)"
+            <input ref={scanRef} aria-label={t('Kërko artikull', 'Traži artikal')} className="input text-lg" list="pos-items" autoComplete="off" placeholder={t('Skano barkodin ose shkruaj kodin / emrin, pastaj Enter (3*barkodi = 3 copë)', 'Skeniraj barkod ili unesi šifru / naziv, pa Enter')}
               value={search} onChange={(e) => { const v = e.target.value; if (items.some((i) => `${i.code} · ${i.name}` === v)) addItem(v); else setSearch(v); }}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addItem(search); } }} />
             <datalist id="pos-items">{items.map((i) => <option key={i.id} value={`${i.code} · ${i.name}`}>{fiscalUnitPrice(i.salePrice)} €</option>)}</datalist>
@@ -244,9 +257,9 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, cameraAllowe
             {!items.length && <p className="text-sm text-amber-800">Lista e artikujve nuk është ngarkuar ose është bosh. Kontrollo artikujt aktivë te Inventari.</p>}
           </div>
         )}
-        <table className="table">
+        <div className="overflow-x-auto"><table className="table">
           <thead>
-            <tr><th>Artikulli</th><th className="w-24 num">Sasia</th><th className="w-32 num">Çmimi me TVSH</th><th className="w-36">TVSH</th><th className="w-20 num">Zbr. %</th><th className="w-28 num">Vlera</th><th className="w-8" /></tr>
+            <tr><th>{t('Artikulli', 'Artikal')}</th><th className="w-24 num">{t('Sasia', 'Količina')}</th><th className="w-32 num">{t('Çmimi me TVSH', 'Cena sa PDV-om')}</th><th className="w-36">{t('TVSH', 'PDV')}</th><th className="w-20 num">{t('Zbr. %', 'Popust %')}</th><th className="w-28 num">{t('Vlera', 'Iznos')}</th><th className="w-8" /></tr>
           </thead>
           <tbody>
             {lines.filter((l) => !locked || l.itemId).map((l, idx) => {
@@ -256,8 +269,19 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, cameraAllowe
                   <td>
                     {locked
                       ? <div className="py-1 font-medium">{l.name}</div>
-                      : <input aria-label={`Artikulli ${idx + 1}`} className="input py-1" value={l.name} placeholder="p.sh. Kafe makiato" onChange={(e) => set(l.key, { name: e.target.value })} />}
-                    {l.code && <div className="text-xs text-slate-500">{l.code}{l.weighed ? ' · i peshuar' : ''} · del nga magazina</div>}
+                      : <input aria-label={`Artikulli ${idx + 1}`} className="input py-1" value={l.name} placeholder="Kafe makiato" onChange={(e) => set(l.key, { name: e.target.value })} />}
+                    {catalog && <div className="mt-1 grid min-w-40 gap-1 text-xs">
+                      {l.itemId ? <span>{t('Njësia', 'Jedinica')} · {l.unit}</span> :
+                        <select className="w-full rounded border p-1" aria-label={t('Njësia', 'Jedinica') + ' ' + (idx+1)}
+                          value={l.unit ?? 'copë'} onChange={e => set(l.key, { unit: e.target.value })}>
+                          {catalog.units.map(u => <option key={u.id} value={u.code === 'CP' ? 'copë' : u.code}>{u.code} · {u.label}</option>)}
+                        </select>}
+                      <select className="w-full max-w-56 rounded border p-1" aria-label={t('Kategoria', 'Kategorija') + ' ' + (idx+1)}
+                        value={l.categoryId ?? 1} onChange={e => set(l.key, { categoryId: Number(e.target.value) })}>
+                        {catalog.categories.map(c => <option key={c.id} value={c.id}>{c.code} · {c.label}</option>)}
+                      </select>
+                    </div>}
+                    {l.code && <div className="text-xs text-slate-500">{l.code}{l.weighed ? t(' · i peshuar', ' · izmereno') : ''} · {t('del nga magazina', 'izlaz iz skladišta')}</div>}
                   </td>
                   <td><input aria-label={`Sasia ${idx + 1}`} className="input py-1 text-right" inputMode="decimal" value={l.quantity} onChange={(e) => set(l.key, { quantity: e.target.value })} /></td>
                   <td>{locked ? <div className="num py-1">{fiscalUnitPrice(l.unitPrice)}</div> : <input aria-label={`Çmimi ${idx + 1}`} className="input py-1 text-right" inputMode="decimal" value={l.unitPrice} placeholder="0,00"
@@ -273,18 +297,18 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, cameraAllowe
                     {v ? eur(fromCents(v)) : ''}
                     {v && amounts(l)!.discount > 0n && <div className="text-xs text-slate-500 line-through">{eur(fromCents(amounts(l)!.gross))}</div>}
                   </td>
-                  <td>{(lines.length > 1 || locked) && <button aria-label="Hiq rreshtin" className="text-slate-400 hover:text-red-700" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>×</button>}</td>
+                  <td>{(lines.length > 1 || locked) && <button aria-label={t('Hiq rreshtin', 'Ukloni stavku')} className="text-slate-400 hover:text-red-700" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>×</button>}</td>
                 </tr>
               );
             })}
           </tbody>
-        </table>
-        {locked && !filled.length && <p className="px-4 text-center text-sm text-slate-500">Skano artikullin e parë.</p>}
+        </table></div>
+        {locked && !filled.length && <p className="px-4 text-center text-sm text-slate-500">{t('Skano artikullin e parë.', 'Skeniraj prvi artikal.')}</p>}
         <div className="px-4 pb-4">
-          {!locked && <button className="btn-secondary mr-3 py-1" onClick={() => setLines((ls) => [...ls, emptyLine(ls.at(-1)?.tax ?? defaultTax)])}>+ Artikull</button>}
+          {!locked && <button className="btn-secondary mr-3 py-1" onClick={() => setLines((ls) => [...ls, emptyLine(ls.at(-1)?.tax ?? defaultTax)])}>{t('+ Artikull', '+ Artikal')}</button>}
           <span className="text-xs text-slate-500">
-            {locked ? 'Çmimet merren nga lista e artikujve; ndryshimin e çmimit dhe zbritjet i bën mbikëqyrësi i arkave.' : 'Çmimet përfshijnë TVSH-në; Enter në çmim shton rresht të ri.'}
-            {' '}F12 lëshon kuponin.
+            {sr ? (locked ? 'Cene su iz kataloga. Samo nadzornik može da menja cenu ili odobri popust.' : 'Cene uključuju PDV. Enter u polju za cenu dodaje stavku.') : locked ? 'Çmimet merren nga lista e artikujve; ndryshimin e çmimit dhe zbritjet i bën mbikëqyrësi i arkave.' : 'Çmimet përfshijnë TVSH-në; Enter në çmim shton rresht të ri.'}
+            {' '}{t('F12 lëshon kuponin.', 'F12 izdaje račun.')}
           </span>
         </div>
       </div>
@@ -292,7 +316,7 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, cameraAllowe
       <div className="card space-y-4">
         {devices.length > 1 && (
           <div>
-            <label className="label" htmlFor="pos-device">Pajisja</label>
+            <label className="label" htmlFor="pos-device">{t('Pajisja', 'Uređaj')}</label>
             <select id="pos-device" className="input" value={deviceId} onChange={(e) => setDeviceId(e.target.value)}>
               {devices.map((d) => <option key={d.id} value={d.id}>{d.name} · {d.location}</option>)}
             </select>
@@ -300,35 +324,35 @@ export function Pos({ businessId, devices, vatRegistered, canPrice, cameraAllowe
         )}
         <div className="space-y-1 text-sm">
           {vatPreview.map((g) => (
-            <div key={g.tax} className="flex justify-between text-slate-600"><span>TVSH {TAX_LABEL[g.tax]}</span><span className="tabular-nums">{eur(fromCents(g.vat))}</span></div>
+            <div key={g.tax} className="flex justify-between text-slate-600"><span>{t('TVSH', 'PDV')} {TAX_LABEL[g.tax]}</span><span className="tabular-nums">{eur(fromCents(g.vat))}</span></div>
           ))}
           {totalDiscount > 0n && (
-            <div className="flex justify-between text-slate-600"><span>Zbritje</span><span className="tabular-nums">−{eur(fromCents(totalDiscount))}</span></div>
+            <div className="flex justify-between text-slate-600"><span>{t('Zbritje', 'Popust')}</span><span className="tabular-nums">−{eur(fromCents(totalDiscount))}</span></div>
           )}
           <div className="flex items-baseline justify-between border-t border-slate-200 pt-2">
-            <span className="font-medium">Totali</span><span className="text-2xl font-semibold tabular-nums">{eur(fromCents(total))} €</span>
+            <span className="font-medium">{t('Totali', 'Ukupno')}</span><span className="text-2xl font-semibold tabular-nums">{eur(fromCents(total))} €</span>
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="label" htmlFor="pos-card">Me kartelë</label>
+            <label className="label" htmlFor="pos-card">{t('Me kartelë', 'Karticom')}</label>
             <input id="pos-card" className="input text-right" inputMode="decimal" placeholder="0,00" value={card} onChange={(e) => setCard(e.target.value)} />
           </div>
           <div>
-            <label className="label" htmlFor="pos-cash">Para të marra</label>
+            <label className="label" htmlFor="pos-cash">{t('Para të marra', 'Primljeno')}</label>
             <input id="pos-cash" className="input text-right" onKeyDown={(e) => { if (e.key === 'Enter' && canIssue) issue(); }} inputMode="decimal" placeholder={eur(fromCents(cashDue > 0n ? cashDue : 0n))} value={cash} onChange={(e) => setCash(e.target.value)} />
           </div>
         </div>
-        {cardCents > total && <p className="text-sm text-red-700">Pagesa me kartelë kalon totalin.</p>}
+        {cardCents > total && <p className="text-sm text-red-700">{t('Pagesa me kartelë kalon totalin.', 'Iznos plaćen karticom prelazi ukupan iznos.')}</p>}
         {change !== null && change > 0n && cardCents <= total && (
-          <div className="flex justify-between rounded-md bg-blue-50 p-3 text-blue-900"><span>Kusuri</span><span className="font-semibold tabular-nums">{eur(fromCents(change))} €</span></div>
+          <div className="flex justify-between rounded-md bg-blue-50 p-3 text-blue-900"><span>{t('Kusuri', 'Kusur')}</span><span className="font-semibold tabular-nums">{eur(fromCents(change))} €</span></div>
         )}
-        {change !== null && change < 0n && <p className="text-sm text-red-700">Mungojnë {eur(fromCents(-change))} €.</p>}
+        {change !== null && change < 0n && <p className="text-sm text-red-700">{t('Mungojnë', 'Nedostaje')} {eur(fromCents(-change))} €.</p>}
         {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
         {(certificate?.blocked || certificate?.status === 'expiring') && (
           <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">{certificate.label}. {certificate.blocked && 'Lëshimi është bllokuar.'}</p>
         )}
-        <button className="btn w-full py-3 text-base" disabled={!canIssue} onClick={issue}>{busy ? 'Duke lëshuar…' : 'Lësho kuponin fiskal (F12)'}</button>
+        <button className="btn w-full py-3 text-base" disabled={!canIssue} onClick={issue}>{busy ? t('Duke lëshuar…', 'Izdavanje…') : t('Lësho kuponin fiskal (F12)', 'Izdaj fiskalni račun (F12)')}</button>
       </div>
     </div>
   );

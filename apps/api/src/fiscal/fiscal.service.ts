@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { buildControlReport } from './control-report';
+import { categories } from './atk-catalog';
 import { inspectCertificate, requireCertificate } from './pos-certificate';
 import Decimal from 'decimal.js';
 import { createHash, randomUUID, scrypt } from 'node:crypto';
@@ -54,6 +55,7 @@ export const CouponSchema = z.object({
   items: z.array(z.object({
     name: z.string().trim().min(1, 'Shëno artikullin').max(120),
     unit: z.string().trim().min(1).max(20).default('copë'),
+    categoryId: z.number().int().min(1).max(categories.length).optional(),
     quantity: decimalString(3).refine((v) => Number(v) > 0, 'Sasia duhet të jetë pozitive'),
     /** Çmimi për njësi me TVSH */
     unitPrice: decimalString(4),
@@ -173,6 +175,33 @@ export class FiscalService {
       select device_id as "deviceId", count(*) filter(where status='pending')::int as pending,
         count(*) filter(where status='rejected')::int as rejected, max(sent_at) as "lastSent"
       from fiscal_coupons where business_id=${ctx.businessId} group by device_id`)).rows);
+  }
+
+  untransmitted(ctx: BusinessContext, q: { deviceId: string; date: string; authority: string; reference: string; localIds: string[] }) {
+    if (!ctx.permissions.includes('audit.read') || !ctx.permissions.includes('fiscal.read')) throw new ForbiddenException();
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async tx => {
+      const [device] = await tx.select({ environment: fiscalDevices.environment, branch: fiscalDevices.branchId, pos: fiscalDevices.posId })
+        .from(fiscalDevices).where(and(eq(fiscalDevices.businessId, ctx.businessId), eq(fiscalDevices.id, q.deviceId)));
+      if (!device) throw new NotFoundException('Pajisja nuk u gjet');
+      const records = (await tx.execute(sql`
+        select c.id, c.client_id as "clientId", c.status, c.coupon_no::text as number, c.type,
+          c.issued_at as "soldAt", c.total, c.payments, c.verification_no as verification, c.reference_id as reference,
+          i.line_no as line, i.name, i.unit, i.quantity, i.unit_price as price, i.discount, i.tax, i.total as amount,
+          i.category_id as category
+        from fiscal_coupons c join fiscal_coupon_items i on i.coupon_id=c.id and i.business_id=c.business_id
+        where c.business_id=${ctx.businessId} and c.device_id=${q.deviceId} and c.date=${q.date}
+          and c.status in ('pending','rejected') order by c.coupon_no,i.line_no`)).rows;
+      // A lost HTTP response can leave a local copy of an already recorded sale.
+      const known = q.localIds.length ? (await tx.execute<{id: string}>(sql`
+        select client_id as id from fiscal_coupons where business_id=${ctx.businessId}
+          and client_id in (${sql.join(q.localIds.map(id => sql`${id}::uuid`), sql`, `)})`)).rows.map(r => r.id) : [];
+      const localIds = q.localIds.filter(id => !known.includes(id));
+      await this.ledger.audit(tx, ctx, 'authority_export', 'fiscal_device', q.deviceId, {
+        authority: q.authority, reference: q.reference, date: q.date, environment: device.environment,
+        lines: records.length, localSales: localIds.length,
+      });
+      return { device, records, localIds };
+    });
   }
 
   attempts(ctx: BusinessContext, deviceId: string, date: string) {
@@ -324,7 +353,8 @@ export class FiscalService {
       const a = lineAmounts(qty, price4, i.discountPercent ?? '0');
       if (a.total <= 0n) throw new BadRequestException(`Artikulli "${i.name}" ka vlerë zero`);
       return {
-        name: i.name, unit: i.unit, quantity: Number(i.quantity), unitPrice4: price4, totalCents: a.total, tax: i.tax as TaxCode, type: 'TT',
+        name: i.name, unit: i.unit, quantity: Number(i.quantity), unitPrice4: price4, totalCents: a.total, tax: i.tax as TaxCode,
+        categoryId: i.categoryId ?? 1, type: categories[(i.categoryId ?? 1) - 1].code,
         itemId: i.itemId ?? null, discountPercent: a.pct, discountCents: a.discount,
       };
     });
@@ -376,7 +406,7 @@ export class FiscalService {
       const lines = await tx.select().from(fiscalCouponItems).where(eq(fiscalCouponItems.couponId, couponId)).orderBy(asc(fiscalCouponItems.lineNo));
       const items: CouponItemInput[] = lines.map((l) => ({
         name: l.name, unit: l.unit, quantity: Number(l.quantity), unitPrice4: toUnits(new Decimal(l.unitPrice).toFixed(4), 4),
-        totalCents: toUnits(new Decimal(l.total).toFixed(2), 2), tax: l.tax as TaxCode, type: 'TT',
+        totalCents: toUnits(new Decimal(l.total).toFixed(2), 2), tax: l.tax as TaxCode, categoryId: l.categoryId, type: categories[l.categoryId - 1].code,
         discountPercent: new Decimal(l.discountPercent).toFixed(2), discountCents: toUnits(new Decimal(l.discount).toFixed(2), 2),
       }));
       const payments = (orig.payments as { kind: PaymentKind; amount: string }[]).map((p) => ({ kind: p.kind, amountCents: toUnits(p.amount, 2) }));
@@ -424,7 +454,7 @@ export class FiscalService {
         if (totalCents <= 0n) throw new BadRequestException(`Artikulli "${l.name}" ka vlerë zero`);
         return {
           name: l.name, unit: l.unit, quantity: Number(q.toFixed(3)), unitPrice4: price4, totalCents,
-          tax: l.tax as TaxCode, type: 'TT', itemId: l.itemId, sourceItemId: l.id,
+          tax: l.tax as TaxCode, categoryId: l.categoryId, type: categories[l.categoryId - 1].code, itemId: l.itemId, sourceItemId: l.id,
           discountPercent: a.pct, discountCents: a.gross > totalCents ? a.gross - totalCents : 0n,
         };
       });
@@ -598,6 +628,7 @@ export class FiscalService {
     }).returning({ id: fiscalCoupons.id });
     await tx.insert(fiscalCouponItems).values(c.items.map((i, k) => ({
       businessId: ctx.businessId, couponId: row.id, lineNo: k + 1, name: i.name, unit: i.unit, quantity: String(i.quantity),
+      categoryId: i.categoryId ?? 1,
       unitPrice: new Decimal(i.unitPrice4.toString()).div(10_000).toFixed(4), total: cents(i.totalCents), tax: i.tax, itemId: i.itemId ?? null, sourceItemId: i.sourceItemId ?? null,
       discountPercent: i.discountPercent ?? '0.00', discount: cents(i.discountCents ?? 0n),
     })));

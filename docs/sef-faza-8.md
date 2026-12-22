@@ -1,5 +1,24 @@
 # Faza 8 — Auditimi teknik i SEF
 
+## Përditësim 8.4
+
+Matrica më poshtë përshkruan gjendjen në fillim të fazës 8. Që atëherë janë shtuar radha lokale e enkriptuar,
+gjurmët e dërgimit, arsyeja e anulimit, printimi i origjinalit dhe kopjes, kontrollet e certifikatave dhe historiku.
+
+- [Ndryshimi i 22 qershorit 2026](https://apps.atk-ks.org/sefaplikimi/uploads/documents/4994a4cd-75c8-46fd-bb7c-d541e4aa0e40.pdf),
+  nenet 2–3, lejon të paktën një ambient instalimi dhe parashikon eksport sipas kërkesës së autoritetit.
+  Eksporti i shtuar përdor CSV. Vërtetimi i kërkesës dhe dorëzimi bëhen nga personi përgjegjës.
+- [Tabela e ATK-së](https://apps.atk-ks.org/sefaplikimi/uploads/documents/1d551126-ea39-49eb-8b89-6e0deb6e117f.docx)
+  përmban 31 njësi dhe 53 kategori. ID 8 dhe 36 kanë kodin PM. Dallimi mbahet në bazë.
+  Verifiko në ATK Test interpretimin e fushës Unit për njësitë e reja. Për copë ruhet vlera e testuar më parë.
+- [Specifikimet, f. 43–49](https://apps.atk-ks.org/sefaplikimi/uploads/documents/150ab6cc-084f-490d-b5fc-d8639d0287dc.pdf#page=43).
+  Printimi përdor degën, NUI dhe POS si ID SEF. Kodi i operatorit është ende i brendshëm.
+  Mos improvizo kodin e certifikimit ose identifikuesin e zhvilluesit. Kërko konfirmim të hartëzimit nga ATK.
+  Mbeten prova fizike, verifikimi i çmimit në portal dhe mbulimi shumëgjuhësh jashtë shitjes.
+- [UA MF 01/2026, nenet 44–45](https://apps.atk-ks.org/sefaplikimi/uploads/documents/87a43adf-6ee2-42e5-a5af-043c031f514f.pdf#page=37).
+  Ndërprerja e internetit dallohet nga prishja e pajisjes. Koha e zbuluar nga shfletuesi mund të jetë e përafërt.
+  Kuponi i përkohshëm pa qasje në API nuk provon lëshimin e kuponit fiskal gjatë ndërprerjes.
+
 **Vendimi i brendshëm** — Vazhdo me prova të izoluara. Ka ende mangësi përpara deklaratës së pajtueshmërisë. Ky kontroll mbulon arkën me operator, profilin personal të testimit dhe kodin e serverit. Nuk certifikon instalimin në Railway, pajisjen fizike ose konfigurimin e prodhimit.
 
 ## Çmimet dhe prova me dy artikuj
@@ -18,7 +37,7 @@ Për A dhe B, baza është 1,68 €, TVSH-ja 0,07 € + 0,15 € dhe pagesa 1,90
 
 ## Matrica e verifikimit
 
-Referencat i përkasin dokumentit bazë. [Portali SEF](https://apps.atk-ks.org/sefaplikimi/) publikon edhe [ndryshimin e kërkesave](https://apps.atk-ks.org/sefaplikimi/uploads/documents/4994a4cd-75c8-46fd-bb7c-d541e4aa0e40.pdf). Teksti i këtij skanimi nuk u lexua dot gjatë kontrollit. Krahasimi me ndryshimin mbetet i hapur para nënshkrimit të deklaratës.
+Referencat i përkasin dokumentit bazë. Ndryshimi i publikuar në [Portalin SEF](https://apps.atk-ks.org/sefaplikimi/) u lexua gjatë fazës 8.4. Shih përditësimin në fillim të dokumentit.
 
 | Fusha | Evidenca në projekt | Çfarë mbetet për të verifikuar ose zbatuar |
 |---|---|---|
