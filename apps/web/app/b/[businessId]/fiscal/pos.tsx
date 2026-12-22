@@ -6,7 +6,7 @@ import type { Item } from '@/lib/inventory';
 
 type PosItem = Pick<Item, 'id' | 'code' | 'barcode' | 'name' | 'unit' | 'vatRate' | 'salePrice'>;
 import { TAX_LABEL, type Coupon, type FiscalDevice, type FiscalSettings, type PaymentKind, type TaxCode } from '@/lib/fiscal';
-import { enqueue, isConnectionError, newClientId, type OfflineSale } from '@/lib/offline-pos';
+import { enqueue, endOutage, outageStart, isConnectionError, newClientId, type OfflineSale } from '@/lib/offline-pos';
 import { findItem } from '@/lib/barcode';
 import dynamic from 'next/dynamic';
 
@@ -192,10 +192,12 @@ export function Pos({ catalog, businessId, devices, vatRegistered, canPrice, cam
       const c = await api<Coupon>(`/businesses/${businessId}/fiscal/coupons`, { method: 'POST', json: sale, signal: ctrl.signal })
         .finally(() => clearTimeout(timer));
       reset();
+      endOutage(businessId);
       onIssued(c);
     } catch (e) {
       if (isConnectionError(e) || (e as Error).name === 'AbortError') {
         const queuedSale: OfflineSale = {
+          outageAt: outageStart(businessId, soldAt),
           ...sale, soldAt, total: fromCents(total), deviceName: devices.find((d) => d.id === deviceId)?.name ?? '',
         };
         try {

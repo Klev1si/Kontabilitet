@@ -1,9 +1,7 @@
 /**
  * Afatet për blloqet rezervë të kuponëve kur arka fiskale nuk punon.
  *
- * KUJDES: këto vlera janë marrë nga udhëzuesit e konsulentëve për Sistemin Elektronik Fiskal (SEF),
- * jo nga teksti zyrtar i ATK-së (i paarritshëm gjatë punës). Kontrollohen me rregulloren në fuqi
- * para se të mbështeteni tek to.
+ * Udhëzimi Administrativ MF 01/2026, neni 45 paragrafët 5 dhe 6.
  */
 
 /** Pajisja rregullohet ose zëvendësohet brenda kaq orësh nga fillimi i ndërprerjes. */
@@ -35,7 +33,6 @@ export function nextFree(firstNo: number, lastNo: number, used: number[]) {
 }
 
 /**
- * Arka pa lidhje: sa orë pas shitjes pritet të dërgohet kuponi te sistemi. Shitjet më të vjetra pranohen,
- * por shënohen "me vonesë". E njëjta pasiguri si më sipër: nuk është verifikuar me tekstin zyrtar.
+ * Neni 44. Afati nis me ndërprerjen. Sinkronizimi me serverin nuk konfirmon pranimin në ATK.
  */
 export const OFFLINE_MAX_HOURS = 48;

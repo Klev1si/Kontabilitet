@@ -62,8 +62,8 @@ self.addEventListener('activate', (e) => {
 
 /** Rrjeti së pari; kur s'ka rrjet ose serveri ra (5xx), kopja e fundit. */
 async function cacheSettings(cache, key, response) {
-  const { environment } = await response.json();
-  await cache.put(key, Response.json({ environment, applicationId: null, fiscalizationNo: null }));
+  const { environment, catalog } = await response.json();
+  await cache.put(key, Response.json({ environment, catalog, applicationId: null, fiscalizationNo: null }));
 }
 
 async function networkFirst(request, cacheKey) {

@@ -73,12 +73,12 @@ describe('Arka pa lidhje: shitjet e ruajtura në shfletues bëhen kuponë fiskal
 
   it('sinkronizimi: kupon për çdo shitje me kohën dhe datën e saj, sipas radhës; e vonuara shënohet', async () => {
     // Dërguar jashtë radhe: serveri i rendit sipas kohës
-    const res = await sync([sale(ago(0.01), 1, first[2]), sale(ago(50), 1, first[0]), sale(ago(2), 2, first[1])]);
+    const res = await sync([sale(ago(0.01), 1, first[2]), sale(ago(50), 1, first[0]), { ...sale(ago(2), 2, first[1]), outageAt: ago(50) }]);
     expect(res.status).toBe(200);
     expect(res.body.maxHours).toBe(48);
     const byId = Object.fromEntries(res.body.results.map((r: { clientId: string }) => [r.clientId, r]));
     expect(byId[first[0]]).toMatchObject({ ok: true, late: true, coupon: { total: '11.80', status: 'sent' } });
-    expect(byId[first[1]]).toMatchObject({ ok: true, late: false, coupon: { total: '23.60' } });
+    expect(byId[first[1]]).toMatchObject({ ok: true, late: true, coupon: { total: '23.60' } });
     expect(byId[first[2]]).toMatchObject({ ok: true, late: false });
     coupons = first.map((id) => byId[id].coupon);
     expect(coupons[0].couponNo).toBeLessThan(coupons[1].couponNo);
