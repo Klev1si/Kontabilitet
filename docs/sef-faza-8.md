@@ -1,5 +1,21 @@
 # Faza 8 — Auditimi teknik i SEF
 
+## 8.5 në zhvillim — Kthimet dhe anulimet
+
+Zgjedhja Shqip / Srpski (latinica) përdoret te shitja, lista e kuponëve, konfirmimi i anulimit,
+formulari i kthimit dhe lidhjet me kuponin origjinal. Ruhet në shfletues te `pos.language`.
+Teksti i printuar, arsyeja e shkruar nga operatori dhe përgjigjet e serverit mbeten siç janë.
+Mbeten për përkthim raporte, cilësime dhe mesazhe të punës pa lidhje.
+
+Për provën në simulim përdor dy shitje të veçanta dhe një operator me leje kthimi.
+
+1. Nga një shitje me tri njësi me kartelë kthe një njësi. Hape sërish kthimin dhe zgjidh «të gjitha».
+   Kalo në serbisht. Kontrollo që sasia të jetë 2, mënyra «Kartica» dhe shuma të mos ndryshojë.
+   Rifresko pas lëshimit dhe verifiko gjuhën dhe lidhjen me kuponin origjinal.
+2. Për shitjen tjetër zgjidh «Poništi». Provo një arsye bosh dhe pastaj ndërprit konfirmimin
+   me një arsye të vlefshme. Asnjëri veprim nuk duhet të krijojë kupon. Konfirmo një herë
+   dhe krahaso referencën dhe arsyen me origjinalin dhe tekstin e futur.
+
 ## Përditësim 8.4
 
 Matrica më poshtë përshkruan gjendjen në fillim të fazës 8. Që atëherë janë shtuar radha lokale e enkriptuar,

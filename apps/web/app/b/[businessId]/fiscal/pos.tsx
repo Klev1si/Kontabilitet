@@ -50,7 +50,8 @@ const lineCents = (l: Line) => amounts(l)?.total ?? null;
 let nextKey = 1;
 const emptyLine = (tax: TaxCode): Line => ({ key: nextKey++, name: '', quantity: '1', unitPrice: '', tax, discount: '' });
 
-export function Pos({ catalog, businessId, devices, vatRegistered, canPrice, cameraAllowed, onIssued, onQueued }: {
+export function Pos({ sr, catalog, businessId, devices, vatRegistered, canPrice, cameraAllowed, onIssued, onQueued }: {
+  sr: boolean;
   catalog?: FiscalSettings['catalog'];
   cameraAllowed: boolean;
   businessId: string; devices: FiscalDevice[]; vatRegistered: boolean; onIssued: (c: Coupon) => void;
@@ -59,8 +60,6 @@ export function Pos({ catalog, businessId, devices, vatRegistered, canPrice, cam
   /** Serveri nuk u arrit: shitja u ruajt në shfletues dhe pret kuponin fiskal */
   onQueued: (s: OfflineSale) => void;
 }) {
-  const [sr, setSr] = useState(false);
-  useEffect(() => { try { setSr(localStorage.getItem('pos.language') === 'sr'); } catch {} }, []);
   const t = (sq: string, latin: string) => sr ? latin : sq;
   const defaultTax: TaxCode = vatRegistered ? '18' : 'exempt';
   const [deviceId, setDeviceId] = useState(devices[0]?.id ?? '');
@@ -235,13 +234,6 @@ export function Pos({ catalog, businessId, devices, vatRegistered, canPrice, cam
 
   return (
     <div lang={sr ? 'sr-Latn' : 'sq'} className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <label className="flex items-center gap-2 text-sm lg:col-span-2">
-        Gjuha e arkës / Jezik kase
-        <select className="rounded border p-2" value={sr ? 'sr' : 'sq'} onChange={e => {
-          setSr(e.target.value === 'sr');
-          try { localStorage.setItem('pos.language', e.target.value); } catch {}
-        }}><option value="sq">Shqip</option><option value="sr">Srpski (latinica)</option></select>
-      </label>
       <div className="card space-y-3 p-0">
         {items.length > 0 && (
           <div className="px-4 pt-4">

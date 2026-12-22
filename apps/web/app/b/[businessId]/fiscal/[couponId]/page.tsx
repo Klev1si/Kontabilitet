@@ -1,5 +1,6 @@
 'use client';
 
+import { usePosLanguage, type PosLanguage } from '../language';
 import { flushSync } from 'react-dom';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
@@ -7,7 +8,7 @@ import QRCode from 'qrcode';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { api, eur, fiscalUnitPrice } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
-import { ENV_LABEL, PAYMENT_LABEL, STATUS_CLASS, STATUS_LABEL, TAX_LETTER, kosovoTime, type Coupon, type PaymentKind } from '@/lib/fiscal';
+import { ENV_LABEL, PAYMENT_LABEL, STATUS_CLASS, TAX_LETTER, kosovoTime, type Coupon, type PaymentKind } from '@/lib/fiscal';
 
 const qty = (v: string) => String(Number(v)).replace('.', ',');
 
@@ -36,6 +37,8 @@ function paperLines(items: Coupon['items']) {
 }
 
 function Receipt() {
+  const language = usePosLanguage();
+  const { selector, lang, t, statuses } = language;
   const { businessId, couponId } = useParams<{ businessId: string; couponId: string }>();
   const search = useSearchParams();
   const isNew = search.get('new') === '1';
@@ -65,7 +68,7 @@ function Receipt() {
   }, [c]);
 
   if (error) return <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>;
-  if (!c) return <p className="text-sm text-slate-500">Duke ngarkuar…</p>;
+  if (!c) return <p className="text-sm text-slate-500">{t('Duke ngarkuar…', 'Učitavanje…')}</p>;
   const issuer = c.receiptHeader ?? business;
   const device = c.receiptHeader ?? c.device;
   const sign = c.type !== 'sale' ? '−' : '';
@@ -74,17 +77,18 @@ function Receipt() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+      <div lang={lang} className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+        {selector}
         {can('fiscal.read')
-          ? <Link className="text-sm text-slate-600 hover:underline" href={`/b/${businessId}/fiscal?tab=coupons&date=${c.date}`}>← Kuponët</Link>
-          : <Link className="text-sm text-slate-600 hover:underline" href={`/b/${businessId}/fiscal?tab=pos`}>← Arka fiskale</Link>}
+          ? <Link className="text-sm text-slate-600 hover:underline" href={`/b/${businessId}/fiscal?tab=coupons&date=${c.date}`}>{t('← Kuponët', '← Računi')}</Link>
+          : <Link className="text-sm text-slate-600 hover:underline" href={`/b/${businessId}/fiscal?tab=pos`}>{t('← Arka fiskale', '← Fiskalna kasa')}</Link>}
         <div className="flex flex-wrap items-center gap-2">
           <span className={`rounded px-2 py-0.5 text-sm ${STATUS_CLASS[c.status]}`}>
-            ATK: {STATUS_LABEL[c.status]}{c.transactionNo && ` · #${c.transactionNo}`}
+            ATK: {statuses[c.status]}{c.transactionNo && ` · #${c.transactionNo}`}
           </span>
-          {isNew && <Link className="btn-secondary" href={`/b/${businessId}/fiscal?tab=pos`}>Kupon i ri</Link>}
-          {returnable && can('fiscal.return') && !returning && <button className="btn-secondary" onClick={() => setReturning(true)}>Kthim artikujsh</button>}
-          <label className="text-sm">Letra
+          {isNew && <Link className="btn-secondary" href={`/b/${businessId}/fiscal?tab=pos`}>{t('Kupon i ri', 'Novi račun')}</Link>}
+          {returnable && can('fiscal.return') && !returning && <button className="btn-secondary" onClick={() => setReturning(true)}>{t('Kthim artikujsh', 'Povraćaj artikala')}</button>}
+          <label className="text-sm">{t('Letra', 'Papir')}
             <select className="ml-2 rounded border p-2" value={width} onChange={e => setWidth(Number(e.target.value))}>
               {[58, 76, 80, 100].map(mm => <option key={mm} value={mm}>{mm} mm</option>)}
             </select>
@@ -105,54 +109,54 @@ function Receipt() {
               setOriginal(false);
               setPrinting(false);
             }
-          }}>{c.printed ? 'Printo kopjen' : 'Printo'}</button>
+          }}>{c.printed ? t('Printo kopjen', 'Štampaj kopiju') : t('Printo', 'Štampaj')}</button>
         </div>
       </div>
       {c.status !== 'sent' && c.lastError && (
         <p className={`rounded-md p-3 text-sm print:hidden ${c.status === 'rejected' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-900'}`}>
-          {c.status === 'pending' ? 'Kuponi u nënshkrua dhe u regjistrua, por ende nuk është pranuar nga ATK; ridërgohet automatikisht. ' : 'ATK e refuzoi kuponin. '}
+          {c.status === 'pending' ? t('Kuponi u nënshkrua dhe u regjistrua, por ende nuk është pranuar nga ATK; ridërgohet automatikisht. ', 'Račun je potpisan i evidentiran. ATK ga još nije prihvatila. Slanje se automatski ponavlja. ') : t('ATK e refuzoi kuponin. ', 'ATK je odbila račun. ')}
           {c.lastError}
         </p>
       )}
 
       {returnable && returning && can('fiscal.return') && (
-        <ReturnForm coupon={c} businessId={businessId} onCancel={() => setReturning(false)} />
+        <ReturnForm language={language} coupon={c} businessId={businessId} onCancel={() => setReturning(false)} />
       )}
 
       {(c.reference || c.returns.length > 0 || c.cancelledBy || c.stockDocument) && (
-        <ul className="mx-auto max-w-xl space-y-0.5 rounded-md border border-slate-200 bg-white p-3 text-sm text-slate-700 print:hidden">
+        <ul lang={lang} className="mx-auto max-w-xl space-y-0.5 rounded-md border border-slate-200 bg-white p-3 text-sm text-slate-700 print:hidden">
           {c.reference && (
             <li>
-              {c.type === 'return' ? 'Kthim artikujsh nga' : 'Anulon'} kuponi i shitjes{' '}
-              <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/fiscal/${c.reference.id}`}>nr. {c.reference.couponNo}</Link> ({c.reference.date}, {eur(c.reference.total)} €)
+              {c.type === 'return' ? t('Kthim artikujsh nga kuponi i shitjes', 'Povraćaj artikala sa računa') : t('Anulon kuponin e shitjes', 'Poništava račun')}{' '}
+              <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/fiscal/${c.reference.id}`}>{t('nr.', 'br.')} {c.reference.couponNo}</Link> ({c.reference.date}, {eur(c.reference.total)} €)
             </li>
           )}
           {c.cancelledBy && (
-            <li>Anuluar me kuponin <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/fiscal/${c.cancelledBy.id}`}>nr. {c.cancelledBy.couponNo}</Link></li>
+            <li>{t('Anuluar me kuponin', 'Poništeno računom')} <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/fiscal/${c.cancelledBy.id}`}>{t('nr.', 'br.')} {c.cancelledBy.couponNo}</Link></li>
           )}
           {c.returns.length > 0 && (
             <li>
-              Kthime:{' '}
+              {t('Kthime:', 'Povraćaji:')}{' '}
               {c.returns.map((r, k) => (
                 <span key={r.id}>
                   {k > 0 && ', '}
-                  <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/fiscal/${r.id}`}>nr. {r.couponNo}</Link> ({r.date}, −{eur(r.total)} €)
+                  <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/fiscal/${r.id}`}>{t('nr.', 'br.')} {r.couponNo}</Link> ({r.date}, −{eur(r.total)} €)
                 </span>
               ))}
-              {' '}· gjithsej −{eur(c.returnedTotal)} €
+              {' '}· {t('gjithsej −', 'ukupno −')}{eur(c.returnedTotal)} €
             </li>
           )}
           {c.stockDocument && can('inventory.read') && (
             <li>
-              Magazina:{' '}
+              {t('Magazina:', 'Magacin:')}{' '}
               <Link className="text-blue-700 hover:underline" href={`/b/${businessId}/inventory/${c.stockDocument.id}`}>{c.stockDocument.number}</Link>
-              {c.stockDocument.status === 'cancelled' && ' (anuluar)'}
+              {c.stockDocument.status === 'cancelled' && t(' (anuluar)', ' (poništeno)')}
             </li>
           )}
         </ul>
       )}
 
-      {!c.receiptHeader && <p className="text-center text-sm print:hidden">Kupon i vjetër. Të dhënat e lëshuesit merren nga profili aktual.</p>}
+      {!c.receiptHeader && <p className="text-center text-sm print:hidden">{t('Kupon i vjetër. Të dhënat e lëshuesit merren nga profili aktual.', 'Stari račun. Podaci izdavaoca preuzeti su iz trenutnog profila.')}</p>}
       <style>{`
         .sef-paper { width: ${width}mm; max-width: 100%; padding: 4mm; overflow-wrap: anywhere; font-size: ${width === 58 ? 10 : 12}px; }
         .sef-paper .sef-line, .sef-paper footer, .sef-paper tr { break-inside: avoid; }
@@ -242,7 +246,8 @@ function Receipt() {
 }
 
 /** Formulari i kthimit: sasia për çdo rresht (deri sa ka mbetur) dhe si i kthehen paratë blerësit. */
-function ReturnForm({ coupon: c, businessId, onCancel }: { coupon: Coupon; businessId: string; onCancel: () => void }) {
+function ReturnForm({ language, coupon: c, businessId, onCancel }: { language: PosLanguage; coupon: Coupon; businessId: string; onCancel: () => void }) {
+  const { lang, t, payments } = language;
   const router = useRouter();
   const kinds = [...new Set(c.payments.map((p) => p.kind))];
   const [lines, setLines] = useState<Record<number, string>>({});
@@ -274,53 +279,55 @@ function ReturnForm({ coupon: c, businessId, onCancel }: { coupon: Coupon; busin
   }
 
   return (
-    <div className="card mx-auto max-w-3xl space-y-3 border-amber-300 bg-amber-50 print:hidden">
+    <div lang={lang} className="card mx-auto max-w-3xl space-y-3 border-amber-300 bg-amber-50 print:hidden">
       <div>
-        <h2 className="font-semibold">Kthim artikujsh nga kuponi nr. {c.couponNo}</h2>
+        <h2 className="font-semibold">{t('Kthim artikujsh', 'Povraćaj artikala')} {t('nga kuponi nr.', 'sa računa br.')} {c.couponNo}</h2>
         <p className="text-sm text-amber-900">
-          Lëshohet kupon kthimi te ATK me referencë këtë kupon. TVSH dhe të hyrat ulen sot, paratë i kthehen blerësit
-          dhe artikujt e stokut hyjnë në magazinë me koston me të cilën dolën.
+          {t('Lëshohet kupon kthimi te ATK me referencë këtë kupon. TVSH dhe të hyrat ulen sot, paratë i kthehen blerësit dhe artikujt e stokut hyjnë në magazinë me koston me të cilën dolën.',
+            'Izdaje se račun za povraćaj u ATK sa pozivom na ovaj račun. PDV i prihodi se umanjuju danas, novac se vraća kupcu, a roba se vraća u magacin po ceni po kojoj je izašla.')}
         </p>
       </div>
       {error && <p className="rounded-md bg-red-50 p-2 text-sm text-red-700">{error}</p>}
-      <table className="table bg-white">
-        <thead>
-          <tr><th className="w-10">#</th><th>Artikulli</th><th className="w-24 num">Shitur</th><th className="w-24 num">Kthyer</th><th className="w-28 num">Çmimi</th><th className="w-40">Kthen tani</th></tr>
-        </thead>
-        <tbody>
-          {c.items.map((i) => (
-            <tr key={i.lineNo} className={left(i) <= 0 ? 'text-slate-400' : ''}>
-              <td className="tabular-nums">{i.lineNo}</td>
-              <td>{i.name}</td>
-              <td className="num">{qty(i.quantity)} {i.unit}</td>
-              <td className="num">{Number(i.returnedQuantity ?? 0) ? qty(i.returnedQuantity!) : ''}</td>
-              <td className="num">{fiscalUnitPrice(i.unitPrice)}{Number(i.discountPercent) > 0 && <div className="text-xs text-slate-500">−{qty(i.discountPercent)}%</div>}</td>
-              <td>
-                {left(i) > 0 && (
-                  <div className="flex items-center gap-1">
-                    <input aria-label={`Sasia për kthim: ${i.name}`} className="input w-20 py-1 text-right" inputMode="decimal" placeholder="0"
-                      value={lines[i.lineNo] ?? ''} onChange={(e) => setLines((l) => ({ ...l, [i.lineNo]: e.target.value }))} />
-                    <button type="button" className="whitespace-nowrap text-xs text-blue-700 hover:underline" onClick={() => setLines((l) => ({ ...l, [i.lineNo]: String(left(i)) }))}>
-                      të gjitha
-                    </button>
-                  </div>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="overflow-x-auto">
+        <table className="table bg-white">
+          <thead>
+            <tr><th className="w-10">#</th><th>{t('Artikulli', 'Artikal')}</th><th className="w-24 num">{t('Shitur', 'Prodato')}</th><th className="w-24 num">{t('Kthyer', 'Vraćeno')}</th><th className="w-28 num">{t('Çmimi', 'Cena')}</th><th className="w-40">{t('Kthen tani', 'Vraća se sada')}</th></tr>
+          </thead>
+          <tbody>
+            {c.items.map((i) => (
+              <tr key={i.lineNo} className={left(i) <= 0 ? 'text-slate-400' : ''}>
+                <td className="tabular-nums">{i.lineNo}</td>
+                <td>{i.name}</td>
+                <td className="num">{qty(i.quantity)} {i.unit}</td>
+                <td className="num">{Number(i.returnedQuantity ?? 0) ? qty(i.returnedQuantity!) : ''}</td>
+                <td className="num">{fiscalUnitPrice(i.unitPrice)}{Number(i.discountPercent) > 0 && <div className="text-xs text-slate-500">−{qty(i.discountPercent)}%</div>}</td>
+                <td>
+                  {left(i) > 0 && (
+                    <div className="flex items-center gap-1">
+                      <input aria-label={`${t('Sasia për kthim', 'Količina za povraćaj')}: ${i.name}`} className="input w-20 py-1 text-right" inputMode="decimal" placeholder="0"
+                        value={lines[i.lineNo] ?? ''} onChange={(e) => setLines((l) => ({ ...l, [i.lineNo]: e.target.value }))} />
+                      <button type="button" className="whitespace-nowrap text-xs text-blue-700 hover:underline" onClick={() => setLines((l) => ({ ...l, [i.lineNo]: String(left(i)) }))}>
+                        {t('të gjitha', 'sve')}
+                      </button>
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="w-56">
-          <label className="label" htmlFor="refund">Paratë kthehen me</label>
+          <label className="label" htmlFor="refund">{t('Paratë kthehen me', 'Način povraćaja novca')}</label>
           <select id="refund" className="input" value={refundKind} onChange={(e) => setRefundKind(e.target.value as PaymentKind)}>
-            {(Object.keys(PAYMENT_LABEL) as PaymentKind[]).map((k) => <option key={k} value={k}>{PAYMENT_LABEL[k]}</option>)}
+            {(Object.keys(payments) as PaymentKind[]).map((k) => <option key={k} value={k}>{payments[k]}</option>)}
           </select>
         </div>
         <div className="flex items-center gap-3">
-          <span className="text-sm">Për t’u kthyer: <span className="text-lg font-semibold tabular-nums">{eur(total)} €</span></span>
-          <button className="btn-secondary" onClick={onCancel}>Mbyll</button>
-          <button className="btn bg-amber-700 hover:bg-amber-800" disabled={busy || !chosen.length} onClick={submit}>Lësho kuponin e kthimit</button>
+          <span className="text-sm">{t('Për t’u kthyer', 'Za povraćaj')}: <span className="text-lg font-semibold tabular-nums">{eur(total)} €</span></span>
+          <button className="btn-secondary" onClick={onCancel}>{t('Mbyll', 'Zatvori')}</button>
+          <button className="btn bg-amber-700 hover:bg-amber-800" disabled={busy || !chosen.length} onClick={submit}>{t('Lësho kuponin e kthimit', 'Izdaj račun za povraćaj')}</button>
         </div>
       </div>
     </div>
