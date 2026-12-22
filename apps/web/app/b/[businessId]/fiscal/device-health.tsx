@@ -108,7 +108,7 @@ export function DeviceHealth({ language, businessId, devices, refresh }: { langu
         </p>
         {c?.blocked && <p>{t('Lëshimi dhe dërgimi janë bllokuar. Kuponët në pritje ruhen.', 'Izdavanje i slanje su blokirani. Računi na čekanju ostaju sačuvani.')}</p>}
         {rows && <>
-          <p>{statuses.pending} {h?.pending ?? 0} · {statuses.rejected} {h?.rejected ?? 0}</p>
+          <p>{statuses.pending} {h?.pending ?? 0} · {t('Të refuzuar', 'Odbijeno')} {h?.rejected ?? 0}</p>
           <p>{d.environment === 'simulation' ? t('Simulimi i fundit', 'Poslednja simulacija') : t('Dërgimi i fundit me sukses', 'Poslednje uspešno slanje')} · {h?.lastSent ? kosovoTime(h.lastSent) : '—'}</p>
         </>}
         {can('audit.read') && <button className="btn-secondary" aria-expanded={d.id === selected}
