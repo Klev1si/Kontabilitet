@@ -34,6 +34,14 @@ const menuRows = sql`select i.id,i.code,i.name,
   from items i left join dining_menu m on m.item_id=i.id and m.business_id=i.business_id
   where i.active and i.sale_price>0 order by m.position nulls last,i.name,i.id`;
 const table = z.number().int().min(1).max(120);
+const booking=z.union([
+  z.object({id:z.uuid(),outcome:z.enum(['cancelled','seated'])}),
+  z.object({table,guest:z.string().trim().min(1).max(70),party:z.number().int().min(1).max(99),
+    starts:z.iso.datetime({local:true,precision:-1}).refine(s=>s.length===16),minutes:z.number().int().min(15).max(480)})
+]);
+const localTime=sql`(now() at time zone 'Europe/Belgrade')`;
+const bookings=sql`select id,table_no as "table",guest,party,to_char(starts,'DD.MM.YYYY HH24:MI') as starts,
+  to_char(ends,'HH24:MI') as ends from dining_bookings where outcome is null and ends>${localTime}`;
 const staff = z.object({ waiter: z.uuid(), pin: z.string().regex(/^\d{6}$/).optional(),
   badge: z.string().regex(/^[A-Za-z0-9_-]{16,96}$/).optional(), disable: z.boolean().optional() }).strict()
   .refine(v => v.disable ? !v.pin && !v.badge : !!v.pin, 'Shëno PIN me 6 shifra');
@@ -86,7 +94,8 @@ export class DiningController {
       const [config] = (await tx.execute(sql`select tables from dining_config`)).rows;
       const open=manager?(await tx.execute(sql`select id,revision,shift_id as "from",table_no as "table",total
         from dining_orders where finished is null order by table_no`)).rows:[];
-      return { open, staff, shifts, terminal, manager, tables: config?.tables ?? 0 };
+      const reservations=manager?(await tx.execute(sql`${bookings} order by dining_bookings.starts,table_no`)).rows:[];
+      return { reservations, open, staff, shifts, terminal, manager, tables: config?.tables ?? 0 };
     });
   }
 
@@ -142,6 +151,31 @@ export class DiningController {
     });
   }
 
+  @Post('booking')
+  @RequirePermission('members.manage')
+  reserve(@Ctx() ctx:BusinessContext,@Body(new ZodPipe(booking)) input:z.infer<typeof booking>){
+    return this.db.inBusiness(ctx.userId,ctx.businessId,async tx=>{
+      const [config]=(await tx.execute<{tables:number}>(sql`select tables from dining_config for update`)).rows;
+      if('id' in input){
+        const result=await tx.execute(sql`update dining_bookings set outcome=${input.outcome} where id=${input.id} and outcome is null
+          and ends>${localTime} and (${input.outcome}='cancelled' or starts<=${localTime}+interval '1 hour')`);
+        if(!result.rowCount) throw new ConflictException('Kontrollo orarin dhe gjendjen e rezervimit.');
+        await this.ledger.audit(tx,ctx,input.outcome,'dining_booking',input.id,{});
+      }else{
+        if(!config || input.table>config.tables) throw new BadRequestException('Tavolina nuk ekziston.');
+        const start=sql`${input.starts}::timestamp`,end=sql`${start}+${input.minutes}::int*interval '1 minute'`;
+        const [row]=(await tx.execute<{id:string}>(sql`insert into dining_bookings(business_id,table_no,guest,party,starts,ends)
+          select ${ctx.businessId},${input.table},${input.guest},${input.party},${start},${end}
+          where ${start}>=date_trunc('minute',${localTime}) and not exists(
+            select 1 from dining_bookings where table_no=${input.table} and outcome is null and starts<${end} and ends>${start})
+          returning id`)).rows;
+        if(!row) throw new ConflictException('Orari ka kaluar ose tavolina është rezervuar.');
+        await this.ledger.audit(tx,ctx,'reserve','dining_booking',row.id,{table:input.table,starts:input.starts});
+      }
+      return {ok:true};
+    });
+  }
+
   @Post('tables')
   @RequirePermission('members.manage')
   configure(@Ctx() ctx: BusinessContext, @Body(new ZodPipe(z.object({ tables: table }))) input: {tables: number}) {
@@ -150,6 +184,8 @@ export class DiningController {
         on conflict(business_id) do update set tables=excluded.tables`);
       if ((await tx.execute(sql`select 1 from dining_orders where finished is null and table_no>${input.tables}`)).rowCount)
         throw new ConflictException('Ka porosi në tavolinat që po heq.');
+      if((await tx.execute(sql`select 1 from dining_bookings where table_no>${input.tables} and outcome is null and ends>${localTime}`)).rowCount)
+        throw new ConflictException('Tavolina ka rezervime aktive.');
       await this.ledger.audit(tx, ctx, 'dining_tables', 'business', ctx.businessId, input);
       return { ok: true };
     });
@@ -317,7 +353,8 @@ export class DiningController {
       const paid = (await tx.execute(sql`select o.coupon_id as id, o.table_no as "table",o.total,case when o.card_part is null then o.payment else 'mixed' end as payment,c.coupon_no as number
         from dining_orders o join dining_shifts s on s.id=o.shift_id join fiscal_coupons c on c.id=o.coupon_id
         where s.waiter=${actor.userId} and s.closed is null order by o.finished desc`)).rows;
-      return { ...config, shift: shift ?? null, orders, devices, menu, paid };
+      const reservations=(await tx.execute(sql`${bookings} and starts<${localTime}+interval '12 hours' order by dining_bookings.starts`)).rows;
+      return { reservations, ...config, shift: shift ?? null, orders, devices, menu, paid };
     });
   }
 

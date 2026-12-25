@@ -69,6 +69,16 @@ describe('Gastronomia', () => {
     const [a,b2] = staff.map((s:{id:string})=>s.id);
     const badge = 'test-badge-123456789';
     await http.post(path+'/tables').send({tables:8}).expect(201);
+    const starts=new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Belgrade'}).format(new Date(Date.now()+1800000)).replace(' ','T');
+    const booking={starts,minutes:90,table:8,guest:'Mira',party:4};
+    await ana.post(path+'/booking').send(booking).expect(403);
+    const attempts=await Promise.all([1,2].map(()=>http.post(path+'/booking').send(booking)));
+    expect(attempts.map(r=>r.status).sort()).toEqual([201,409]);
+    await http.post(path+'/tables').send({tables:7}).expect(409);
+    const booked=(await ana.get(path+'/floor')).body.reservations[0];
+    expect(booked.guest).toBe('Mira');
+    await http.post(path+'/booking').send({id:booked.id,outcome:'cancelled'}).expect(201);
+    expect((await http.get(path)).body.reservations).toEqual([]);
     for (const waiter of [a,b2]) await http.post(path+'/staff').send({waiter,pin:'351862',badge:waiter===a?badge:undefined}).expect(201);
     await terminal.post(path+'/tables').send({tables:2}).expect(403);
     await terminal.get(root+'/fiscal/items').expect(403);

@@ -11,12 +11,13 @@ import { Receipt } from './[couponId]/receipt';
 type Staff = { id: string; name: string; enabled: boolean; badge: boolean };
 type Shift = { id: string; name: string; environment: FiscalEnv; opened: string; closed: string | null;
   cash: string; card: string; counted: string | null; difference: string | null; pending: number; receipts: number };
-type Overview = { open:{id:string;revision:number;from:string;table:number;total:string}[]; terminal: boolean; manager: boolean; staff: Staff[]; tables: number; shifts: Shift[] };
+type Overview = { reservations:Booking[]; open:{id:string;revision:number;from:string;table:number;total:string}[]; terminal: boolean; manager: boolean; staff: Staff[]; tables: number; shifts: Shift[] };
 
 type Order = { ready?:string; table: number; guests: number; name: string; opened: string;
   mine: null | { id: string; revision: number; total: string; note: string;
     lines: { itemId: string; quantity: string; name: string; unitPrice: string; note?:string }[] } };
-type Floor = { operator: string; environment: FiscalEnv; tables: number; shift: Shift | null; orders: Order[];
+type Booking={id:string;table:number;guest:string;party:number;starts:string;ends:string};
+type Floor = { reservations?:Booking[]; operator: string; environment: FiscalEnv; tables: number; shift: Shift | null; orders: Order[];
   menu: Item[]; devices: {id: string; name: string}[];
   paid: {id: string; table: number; total: string; payment: string; number: number}[] };
 type Session = { token: string; name: string };
@@ -118,6 +119,25 @@ export function DiningPanel() {
           </form>
         })}
       </section>}
+      {info.manager && info.tables>0 && <details className="card space-y-3">
+        <summary className="cursor-pointer font-semibold">Rezervimet · {info.reservations.length}</summary>
+        <form className="flex flex-wrap items-end gap-2" onSubmit={async e=>{
+          e.preventDefault();const form=e.currentTarget;const data=new FormData(form);
+          if(await submit('booking',{guest:data.get('guest'),starts:data.get('starts'),table:Number(data.get('table')),party:Number(data.get('party')),minutes:Number(data.get('minutes'))})) form.reset();
+        }}>
+          <label>Emri<input className="input" name="guest" required maxLength={70}/></label>
+          <label>Tavolina<input className="input" type="number" name="table" required min={1} max={info.tables}/></label>
+          <label>Persona<input className="input" type="number" name="party" required min={1} max={99} defaultValue={2}/></label>
+          <label>Ora e Kosovës<input className="input" type="datetime-local" required name="starts"/></label>
+          <label>Minuta<input className="input" type="number" name="minutes" min={15} max={480} defaultValue={90} required/></label>
+          <button className="btn" disabled={busy}>Rezervo</button>
+        </form>
+        {info.reservations.map(r=><div key={r.id} className="flex flex-wrap items-center gap-2 border-t pt-2">
+          <span>Tavolina {r.table} · {r.starts}–{r.ends} · {r.guest} ({r.party})</span>
+          <button className="btn-secondary" disabled={busy} onClick={()=>submit('booking',{id:r.id,outcome:'seated'})}>U ulën</button>
+          <button className="btn-secondary" disabled={busy} onClick={()=>confirm('Anulo rezervimin?')&&submit('booking',{id:r.id,outcome:'cancelled'})}>Anulo</button>
+        </div>)}
+      </details>}
       {info.manager && <DiningReport root={root}/>}
       {info.manager && <MenuSettings root={root}/>}
       {info.manager && <section className="card space-y-4">
@@ -388,14 +408,16 @@ export function Service({ root, session, lock }: { root:string; session?:Session
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
         {Array.from({length:floor.tables},(_,i)=>i+1).map(n=>{
+          const upcoming=floor.reservations?.filter(r=>r.table===n);
           const o=orders.find(o=>o.table===n);
           if((filter==='Të lira'&&o)||(filter==='Të miat'&&!o?.mine)||(filter==='Të zëna'&&!o)) return null;
           return <button key={n} disabled={busy||!!(o&&!o.mine)} onClick={()=>open(n,o)}
             className={`flex min-h-36 flex-col items-start justify-between gap-2 rounded-2xl border p-4 text-left transition enabled:hover:shadow-md ${!o?'border-emerald-200 bg-emerald-50 text-emerald-900':o.mine?'border-blue-300 bg-blue-50 text-blue-900':'border-amber-200 bg-amber-50 text-amber-900'}`}>
             <span className="flex w-full items-center justify-between gap-2 text-xs font-semibold">
               <span className="text-3xl font-bold tabular-nums text-slate-900">{String(n).padStart(2,'0')}</span>
-              {!o?'E lirë':o.mine?'E imja':'E zënë'}
+              {!o?(upcoming?.length?'Rezervim':'E lirë'):o.mine?'E imja':'E zënë'}
             </span>
+            {upcoming?.map(r=><small key={r.id}>{r.starts}–{r.ends} · {r.guest} ({r.party})</small>)}
             <span className="text-sm">{o?o.mine?money(o.mine.total):o.name:'+ Porosi e re'}</span>
             {o?.ready && <strong className="text-sm">Gati · {o.ready}</strong>}
             {o && <span className="text-xs">{o.guests} persona · {Math.max(0,Math.floor((Date.now()-Date.parse(o.opened))/60000))} min</span>}
