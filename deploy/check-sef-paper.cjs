@@ -69,6 +69,17 @@ async function run() {
     await page.emulateMedia({ media: 'print' });
     await verifyQr(page.getByAltText('QR TEST'), 'KLEMORA-TEST-86|' + 'AbCd0123456789+/'.repeat(14) + '|END-86');
     await page.emulateMedia({ media: 'screen' });
+    await page.getByText('Regjistro provën fizike',{exact:false}).first().click();
+    await page.locator('[name=printer]').fill('Synthetic');
+    await page.locator('[name=dpi]').fill('203');
+    await page.locator('[name=measuredMm]').fill('40');
+    await page.locator('[name=qr0]').selectOption('pass');
+    const download=page.waitForEvent('download');
+    await page.getByText('Shkarko provën JSON').click();
+    const report=JSON.parse(require('node:fs').readFileSync(await (await download).path(),'utf8'));
+    assert.equal(Number(report.width),58);
+    assert.equal(report.results.qr0,'pass');
+    assert.equal(report.results.portal,'untested');
     assert.equal(requests, 0);
     await page.goto(base + 'c1');
     const paper = page.locator('.sef-paper');

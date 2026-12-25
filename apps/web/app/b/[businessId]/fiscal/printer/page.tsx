@@ -42,6 +42,30 @@ export default function PrinterTest() {
         </label>
         <button className="btn" disabled={!ready || failed} onClick={() => window.print()}>{t('Printo provën', 'Štampaj probu')}</button>
       </div>
+      <details key={width} className="rounded-xl border p-3">
+        <summary className="cursor-pointer font-semibold">{t('Regjistro provën fizike','Zabeleži fizički test')} · {width} mm</summary>
+        <form className="mt-3 space-y-3 text-sm" onSubmit={e=>{
+          e.preventDefault();
+          const results=Object.fromEntries(new FormData(e.currentTarget));
+          const file=new Blob([JSON.stringify({at:new Date().toISOString(),width,browser:navigator.userAgent,results},null,2)],{type:'application/json'});
+          const url=URL.createObjectURL(file);
+          const link=document.createElement('a');
+          link.href=url; link.download='SEF-'+width+'mm-'+Date.now()+'.json';link.click();
+          setTimeout(()=>URL.revokeObjectURL(url),5000);
+        }}>
+          <p>{t('Ruhet vetëm në pajisje. Mos përfshi kredenciale ose të dhëna klientësh.','Čuva se samo lokalno. Ne unosite lozinke ni podatke klijenata.')}</p>
+          <label className="block">{t('Modeli i printerit','Model štampača')}<input className="input" name="printer" required maxLength={100}/></label>
+          <label className="block">DPI<input className="input" type="number" name="dpi" min="1" max="9600" required/></label>
+          <label className="block">{t('Gjatësia e matur (mm)','Izmerena dužina (mm)')}<input className="input" type="number" name="measuredMm" min="0" step="0.1" required/></label>
+          {Object.entries({edges:t('Skajet dhe shkronjat','Ivice i slova'),qr0:'QR 0°',qr90:'QR 90°',
+            portal:t('Kuponi në ATK Test','Račun u ATK Test'),price:t('Çmimi në portal','Cena na portalu')}).map(([key,label])=>
+            <label className="block" key={key}>{label}<select name={key} className="input">
+              <option value="untested">{t('Pa provuar','Nije testirano')}</option>
+              <option value="pass">{t('Kaloi','Uspešno')}</option><option value="fail">{t('Dështoi','Neuspešno')}</option>
+            </select></label>)}
+          <button className="btn-secondary">{t('Shkarko provën','Preuzmi test')} JSON</button>
+        </form>
+      </details>
       {failed && <p role="alert">{t('Kodi QR nuk u krijua. Rifresko faqen.', 'QR kod nije kreiran. Osvežite stranicu.')}</p>}
     </div>
     <style>{'@media print { @page { margin: 0 } }'}</style>
