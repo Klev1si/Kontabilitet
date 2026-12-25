@@ -14,6 +14,7 @@ import { CouponSchema, FiscalService, kosovoDate } from './fiscal.service';
 import { syncPrep, type PrepLine } from './dining-prep';
 
 const version = { id: z.uuid(), revision: z.number().int().positive() };
+const transfer=z.object({...version,from:z.uuid(),to:z.uuid(),reason:z.string().trim().min(3).max(160)});
 const printTicket = z.discriminatedUnion('action',[
   z.object({action:z.literal('claim'),...version,orderRevision:z.number().int().positive(),previous:z.uuid().nullable()}),
   z.object({action:z.literal('sent'),id:z.uuid(),printId:z.uuid()}),
@@ -79,7 +80,9 @@ export class DiningController {
       const shifts = terminal ? [] : (await tx.execute(sql`${summaries}
         group by s.id,u.full_name order by s.closed desc nulls first,s.opened desc limit 100`)).rows;
       const [config] = (await tx.execute(sql`select tables from dining_config`)).rows;
-      return { staff, shifts, terminal, manager, tables: config?.tables ?? 0 };
+      const open=manager?(await tx.execute(sql`select id,revision,shift_id as "from",table_no as "table",total
+        from dining_orders where finished is null order by table_no`)).rows:[];
+      return { open, staff, shifts, terminal, manager, tables: config?.tables ?? 0 };
     });
   }
 
@@ -197,6 +200,22 @@ export class DiningController {
       if (renew) await tx.execute(sql`update dining_sessions set expires=now()+interval '2 minutes' where terminal=${ctx.userId}`);
       await tx.execute(sql`select set_config('app.user_id',${session.waiter},true)`);
       return fn(tx, { businessId: ctx.businessId, userId: session.waiter, role: 'cashier', permissions: ['fiscal.issue'] });
+    });
+  }
+
+  @Post('transfer')
+  @RequirePermission('members.manage')
+  transfer(@Ctx() ctx:BusinessContext,@Body(new ZodPipe(transfer)) input:z.infer<typeof transfer>) {
+    return this.db.inBusiness(ctx.userId,ctx.businessId,async tx=>{
+      await tx.execute(sql`select tables from dining_config for update`);
+      const change=await tx.execute(sql`update dining_orders o set shift_id=dest.id,revision=revision+1
+        from dining_shifts src,dining_shifts dest
+        where src.id=o.shift_id and src.id=${input.from} and dest.id=${input.to} and src.id<>dest.id
+        and src.closed is null and dest.closed is null and src.environment=dest.environment
+        and o.id=${input.id} and o.revision=${input.revision} and o.finished is null`);
+      if(!change.rowCount) throw stale();
+      await this.ledger.audit(tx,ctx,'transfer','dining_order',input.id,input);
+      return {ok:true};
     });
   }
 

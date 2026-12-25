@@ -11,7 +11,7 @@ import { Receipt } from './[couponId]/receipt';
 type Staff = { id: string; name: string; enabled: boolean; badge: boolean };
 type Shift = { id: string; name: string; environment: FiscalEnv; opened: string; closed: string | null;
   cash: string; card: string; counted: string | null; difference: string | null; pending: number; receipts: number };
-type Overview = { terminal: boolean; manager: boolean; staff: Staff[]; tables: number; shifts: Shift[] };
+type Overview = { open:{id:string;revision:number;from:string;table:number;total:string}[]; terminal: boolean; manager: boolean; staff: Staff[]; tables: number; shifts: Shift[] };
 
 type Order = { ready?:string; table: number; guests: number; name: string; opened: string;
   mine: null | { id: string; revision: number; total: string; note: string;
@@ -98,6 +98,26 @@ export function DiningPanel() {
       </>}
     </div>}
     {info && !info.terminal && <>
+      {info.manager && !!info.open.length && <section className="card space-y-3">
+        <h3 className="font-semibold">Dorëzo tavolinën te një kamarier tjetër</h3>
+        <p className="text-sm">Kalojnë vetëm artikujt ende të papaguar. Kuponët ekzistues mbeten në turnin e mëparshëm.</p>
+        {info.open.map(o=>{
+          const owner=info.shifts.find(s=>s.id===o.from);
+          return <form key={o.id+o.revision} className="flex flex-wrap items-center gap-2 border-t pt-3" onSubmit={e=>{
+            e.preventDefault();
+            const data=new FormData(e.currentTarget);
+            if(confirm('Transfero tavolinën '+o.table+'?')) void submit('transfer',{...o,to:data.get('to'),reason:data.get('reason')});
+          }}>
+            <strong>{o.table} · {owner?.name} · {money(o.total)}</strong>
+            <select className="input max-w-xs" name="to" aria-label="Kamarieri pritës" required defaultValue="">
+              <option value="">Zgjidh turn aktiv</option>
+              {info.shifts.filter(s=>!s.closed && s.id!==o.from && s.environment===owner?.environment).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+            <input name="reason" required minLength={3} maxLength={160} placeholder="Arsyeja e dorëzimit" className="input max-w-xs"/>
+            <button disabled={busy} className="btn-secondary">Transfero</button>
+          </form>
+        })}
+      </section>}
       {info.manager && <MenuSettings root={root}/>}
       {info.manager && <section className="card space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">

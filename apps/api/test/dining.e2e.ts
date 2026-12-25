@@ -177,6 +177,13 @@ describe('Gastronomia', () => {
     await run(back,part).expect(409);
     const rest=(await floor(back)).orders[0].mine;
     expect(rest.total).toBe('6.00');
+    const transfer={...rest,from:shift,to:otherShift,reason:'Ndërrimi i turnit'};
+    await ana.post(path+'/transfer').send(transfer).expect(403);
+    await http.post(path+'/transfer').send(transfer).expect(201);
+    await http.post(path+'/transfer').send(transfer).expect(409);
+    await run(back,{...pay,...rest}).expect(409);
+    await http.post(path+'/transfer').send({...transfer,from:otherShift,to:shift,revision:rest.revision+1}).expect(201);
+    rest.revision+=2;
     const last=await run(back,{...pay,...rest,payment:'card'}); expect(last.status,JSON.stringify(last.body)).toBe(201);
     expect((await floor(back)).shift).toMatchObject({receipts:3,cash:'26.85',card:'6.75'});
     await run(back,{...close,counted:'26.75'}).expect(201);
