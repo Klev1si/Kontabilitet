@@ -11,6 +11,7 @@ import { DbService, type Tx } from '../db/db.service';
 import { LedgerService } from '../ledger/ledger.service';
 import { CouponSchema, FiscalService, kosovoDate } from './fiscal.service';
 
+import { Public } from '../auth/auth.guard';
 import { syncPrep, type PrepLine } from './dining-prep';
 
 const version = { id: z.uuid(), revision: z.number().int().positive() };
@@ -48,7 +49,7 @@ const staff = z.object({ waiter: z.uuid(), pin: z.string().regex(/^\d{6}$/).opti
 const login = z.object({ waiter: z.uuid(), code: z.string().min(1).max(96) }).strict();
 const command = z.discriminatedUnion('action', [
   z.object({ action: z.literal('start') }),
-  z.object({ action: z.literal('save'), shift: z.uuid(), current: z.object(version).optional(), table, guests: z.number().int().min(1).max(99),
+  z.object({ action: z.literal('save'), mobile:z.uuid().optional(), shift: z.uuid(), current: z.object(version).optional(), table, guests: z.number().int().min(1).max(99),
     note: z.string().trim().max(240), lines: z.array(z.object({ id: z.uuid(), qty: z.number().int().min(1).max(999), note:z.string().trim().max(100).optional() })).min(1).max(100) }),
   z.object({ action: z.literal('void'), ...version, reason: z.string().trim().min(3).max(240) }),
   z.object({ action:z.literal('merge'), ...version, source:z.object(version) }),
@@ -186,6 +187,8 @@ export class DiningController {
         throw new ConflictException('Ka porosi në tavolinat që po heq.');
       if((await tx.execute(sql`select 1 from dining_bookings where table_no>${input.tables} and outcome is null and ends>${localTime}`)).rowCount)
         throw new ConflictException('Tavolina ka rezervime aktive.');
+      if((await tx.execute(sql`select 1 from dining_mobile where table_no>${input.tables} and expires>now()`)).rowCount)
+        throw new ConflictException('Tavolina ka kod QR aktiv.');
       await this.ledger.audit(tx, ctx, 'dining_tables', 'business', ctx.businessId, input);
       return { ok: true };
     });
@@ -329,6 +332,30 @@ export class DiningController {
     });
   }
 
+  @Post('mobile')
+  @RequirePermission('dining.terminal','fiscal.issue')
+  mobile(@Ctx() ctx:BusinessContext,@Headers('x-dining') token='',
+    @Body(new ZodPipe(z.object({table,shift:z.uuid(),dismiss:z.uuid().optional()}))) input:{table:number;shift:string;dismiss?:string}){
+    return this.asWaiter(ctx,token,async(tx,actor)=>{
+      const [config]=(await tx.execute<{tables:number}>(sql`select tables from dining_config for update`)).rows;
+      if(!config || config.tables<input.table || !(await tx.execute(sql`select 1 from dining_shifts
+        where id=${input.shift} and waiter=${actor.userId} and closed is null and environment=${environment}`)).rowCount) throw stale();
+      if(input.dismiss){
+        await tx.execute(sql`delete from dining_mobile where id=${input.dismiss} and shift_id=${input.shift}`);
+        return {ok:true};
+      }
+      if((await tx.execute(sql`select 1 from dining_orders where table_no=${input.table} and finished is null`)).rowCount) throw stale();
+      const key=randomBytes(32).toString('hex');
+      const issued=await tx.execute(sql`insert into dining_mobile(business_id,table_no,shift_id,digest,expires)
+        values(${ctx.businessId},${input.table},${input.shift},${digest(key)},now()+interval '15 minutes')
+        on conflict(business_id,table_no) do update set shift_id=excluded.shift_id,id=gen_random_uuid(),digest=excluded.digest,
+          expires=excluded.expires,lines=null where dining_mobile.expires<now() or
+          (dining_mobile.shift_id=excluded.shift_id and dining_mobile.lines is null)`);
+      if(!issued.rowCount) throw new ConflictException('Ka një kod aktiv ose kërkesë në pritje.');
+      return {key,business:ctx.businessId};
+    });
+  }
+
   @Get('floor')
   @Header('Cache-Control', 'private, no-store')
   @RequirePermission('dining.terminal', 'fiscal.issue')
@@ -354,7 +381,9 @@ export class DiningController {
         from dining_orders o join dining_shifts s on s.id=o.shift_id join fiscal_coupons c on c.id=o.coupon_id
         where s.waiter=${actor.userId} and s.closed is null order by o.finished desc`)).rows;
       const reservations=(await tx.execute(sql`${bookings} and starts<${localTime}+interval '12 hours' order by dining_bookings.starts`)).rows;
-      return { reservations, ...config, shift: shift ?? null, orders, devices, menu, paid };
+      const mobile=shift?(await tx.execute(sql`select table_no as "table",id,lines from dining_mobile where shift_id=${shift.id}
+        and expires>now() `)).rows:[];
+      return { mobile, reservations, ...config, shift: shift ?? null, orders, devices, menu, paid };
     });
   }
 
@@ -380,6 +409,10 @@ export class DiningController {
         if (input.shift !== shift.id) throw stale();
         if ((await tx.execute(sql`select 1 from dining_orders where shift_id=${shift.id} and finished is null`)).rowCount)
           throw new ConflictException('Ka tavolina të hapura. Përfundo porositë para mbylljes.');
+        await tx.execute(sql`select 1 from dining_mobile where shift_id=${shift.id} for update`);
+        if((await tx.execute(sql`select 1 from dining_mobile where shift_id=${shift.id} and expires>now() and lines is not null for update`)).rowCount)
+          throw new ConflictException('Shqyrto porositë QR para mbylljes.');
+        await tx.execute(sql`delete from dining_mobile where shift_id=${shift.id}`);
         await tx.execute(sql`update dining_shifts set closed=now(),counted=${input.counted} where id=${shift.id}`);
         await this.ledger.audit(tx, actor, 'close', 'dining_shift', shift.id, { counted: input.counted, terminal: ctx.userId });
         return {};
@@ -402,6 +435,11 @@ export class DiningController {
         if (input.table > config.tables || (await tx.execute(sql`select 1 from dining_orders where table_no=${input.table}
           and finished is null and id is distinct from ${order?.id ?? null}::uuid`)).rowCount)
           throw new ConflictException('Tavolina nuk është e lirë.');
+        const [request]=(await tx.execute<{id:string;shift_id:string;lines:unknown}>(sql`select id,shift_id,lines from dining_mobile
+          where table_no=${input.table} and expires>now() for update`)).rows;
+        if(input.mobile && (!request?.lines || request.id!==input.mobile || request.shift_id!==shift.id)) throw stale();
+        if(request && !input.mobile) throw new ConflictException('Anulo kodin QR ose shqyrto kërkesën para ruajtjes.');
+        await tx.execute(sql`delete from dining_mobile where table_no=${input.table}`);
         const catalog = (await tx.execute<{id:string; name:string; unit:string; price:string; vat:string}>(sql`
           select id,name,unit,sale_price as price,vat_rate as vat from items where active
           and (kind<>'recipe' or exists(select 1 from item_components where item_id=items.id)) and sale_price>0
@@ -509,5 +547,35 @@ export class DiningController {
   @RequirePermission('dining.terminal', 'fiscal.issue')
   async print(@Ctx() ctx: BusinessContext, @Param('id', ParseUUIDPipe) id: string, @Headers('x-dining') token = '') {
     return this.fiscal.recordPrint(await this.receipt(ctx, token, id), id);
+  }
+}
+
+const guestRequest=z.object({business:z.uuid(),key:z.string().regex(/^[a-f0-9]{64}$/),
+  lines:z.array(z.object({id:z.uuid(),qty:z.number().int().min(1).max(30)})).min(1).max(50).optional()});
+
+@Controller('dining-guest')
+export class GuestController {
+  constructor(private db:DbService){}
+  @Post()
+  @Public()
+  @Header('Cache-Control','no-store')
+  submit(@Body(new ZodPipe(guestRequest)) input:z.infer<typeof guestRequest>){
+    return this.db.anonymous(async tx=>{
+      await tx.execute(sql`select set_config('app.business_id',${input.business},true)`);
+      const [invite]=(await tx.execute(sql`select m.id,m.table_no from dining_mobile m join dining_shifts s on s.id=m.shift_id
+        where m.digest=${digest(input.key)} and m.expires>now() and m.lines is null and s.closed is null
+        for update of m`)).rows;
+      if(!invite) throw new ForbiddenException('Kodi ka skaduar ose është përdorur.');
+      const menu=(await tx.execute<{id:string;name:string;price:string;category:string}>(sql`select i.id,i.name,i.sale_price as price,m.category
+        from dining_menu m join items i on m.item_id=i.id where i.active and i.sale_price>0
+        and (i.kind<>'recipe' or exists(select 1 from item_components where item_id=i.id))
+        order by m.category,m.position,i.name`)).rows;
+      if(!input.lines) return {table:invite.table_no,menu};
+      if(new Set(input.lines.map(l=>l.id)).size!==input.lines.length || input.lines.some(l=>!menu.some(i=>i.id===l.id)))
+        throw new BadRequestException('Rifresko menynë.');
+      await tx.execute(sql`update dining_mobile set lines=${JSON.stringify(input.lines)}::jsonb,expires=now()+interval '30 minutes'
+        where id=${invite.id}`);
+      return {ok:true};
+    });
   }
 }

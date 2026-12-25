@@ -62,6 +62,10 @@ async function run() {
         } else json=ticket.status==='served'?[]:[ticket];
       }
       if(path==='dining') json={terminal:true,staff:[{id:'a',name:'Ana',enabled:true}],tables:8};
+      if(path==='mobile'){
+        states.mobile=req.postDataJSON().dismiss?[]:[{table:1,id:'mobile',lines:null}];
+        json=link;
+      }
       if(path==='login') json={token:'demo'};
       if(path==='floor') { floorReads++; json={...states,operator:'Ana'}; }
       if(path==='settings') json={environment:'simulation'};
@@ -85,6 +89,21 @@ async function run() {
     });
     const btn=name=>page.getByRole('button',{name});
     const url=(process.env.SEF_URL||'http://127.0.0.1:3000')+'/b/b1/fiscal';
+    const phone=await browser.newPage({viewport:{width:360,height:780},serviceWorkers:'block'});
+    const link={business:'b1',key:'a'.repeat(64)};
+    let requested;
+    await phone.route('**/api/dining-guest',route=>{
+      const body=route.request().postDataJSON();
+      assert.equal(body.key,link.key);
+      requested=body.lines;
+      return route.fulfill({json:requested?{ok:true}:{table:1,menu:states.menu}});
+    });
+    await phone.goto(new URL(url).origin+'/menu#b1/'+link.key);
+    await phone.getByRole('button',{name:'Shto Espresso'}).click();
+    await phone.getByRole('button',{name:/Dërgo te kamarieri.*1.50/}).click();
+    await phone.getByText(/Kërkesa u dërgua/).waitFor();
+    assert.deepEqual(requested,[{id:'i1',qty:1}]);
+    await phone.close();
     await page.goto(url);
     await btn('Ana').click();
     await page.getByLabel(/PIN me/).fill('135790');
@@ -114,6 +133,11 @@ async function run() {
     await btn(/01 E lirë/).waitFor();
     assert.ok(await btn(/02 E zënë/).isDisabled());
     await btn(/01 E lirë/).click();
+    await btn('Hap menynë QR').click();
+    await page.getByAltText('Skano menynë e tavolinës').waitFor();
+    page.once('dialog',dialog=>dialog.accept());
+    await btn('Mbyll QR').click();
+    await btn('Hap menynë QR').waitFor();
     for (const width of [390,820,1280]) {
       await page.setViewportSize({width,height:844});
       const sizes=await products.evaluateAll(nodes=>nodes.map(el=>{

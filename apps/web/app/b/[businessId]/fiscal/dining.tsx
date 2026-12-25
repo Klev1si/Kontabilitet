@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
+import QRCode from 'qrcode';
 import { api, ApiError, eur } from '@/lib/api';
 import { ENV_LABEL, kosovoTime, type FiscalEnv } from '@/lib/fiscal';
 import { MenuSettings, Photo, type Item } from './dining-menu';
@@ -17,7 +18,7 @@ type Order = { ready?:string; table: number; guests: number; name: string; opene
   mine: null | { id: string; revision: number; total: string; note: string;
     lines: { itemId: string; quantity: string; name: string; unitPrice: string; note?:string }[] } };
 type Booking={id:string;table:number;guest:string;party:number;starts:string;ends:string};
-type Floor = { reservations?:Booking[]; operator: string; environment: FiscalEnv; tables: number; shift: Shift | null; orders: Order[];
+type Floor = { mobile?:{table:number;id:string;lines:null|{id:string;qty:number}[]}[]; reservations?:Booking[]; operator: string; environment: FiscalEnv; tables: number; shift: Shift | null; orders: Order[];
   menu: Item[]; devices: {id: string; name: string}[];
   paid: {id: string; table: number; total: string; payment: string; number: number}[] };
 type Session = { token: string; name: string };
@@ -186,7 +187,7 @@ export function DiningPanel() {
   </div>;
 }
 
-type Draft = { notes?:Record<string,string>; shift:string; table:number; guests:number; note:string; quantities:Record<string,number>; current?:{id:string;revision:number} };
+type Draft = { mobile?:string; notes?:Record<string,string>; shift:string; table:number; guests:number; note:string; quantities:Record<string,number>; current?:{id:string;revision:number} };
 export function Service({ root, session, lock }: { root:string; session?:Session; lock?:()=>void }) {
   const [liveFloor,setFloor] = useState<Floor>();
   const [demo,setDemo] = useState<Floor>();
@@ -334,7 +335,7 @@ export function Service({ root, session, lock }: { root:string; session?:Session
     setDraft(undefined); setDirty(false); setFilter('Të gjitha');
     setNotice('Tavolina '+draft.table+' · '+money(gross)+(finish?' · Prova përfundoi.':' · Hape përsëri për të shtuar produkte.'));
   }
-  const save=()=>demo ? updateDemo(false) : draft && run('save',{shift:draft.shift,table:draft.table,guests:draft.guests,note:draft.note,current:draft.current,
+  const save=()=>demo ? updateDemo(false) : draft && run('save',{mobile:draft.mobile,shift:draft.shift,table:draft.table,guests:draft.guests,note:draft.note,current:draft.current,
     lines:entries.map(([id,qty])=>({id,qty,note:draft.notes?.[id]||undefined}))});
   function pay(payment:'cash'|'card') {
     if(!draft?.current || !selected || dirty || stale) return;
@@ -408,6 +409,7 @@ export function Service({ root, session, lock }: { root:string; session?:Session
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
         {Array.from({length:floor.tables},(_,i)=>i+1).map(n=>{
+          const phone=floor.mobile?.find(r=>r.table===n);
           const upcoming=floor.reservations?.filter(r=>r.table===n);
           const o=orders.find(o=>o.table===n);
           if((filter==='Të lira'&&o)||(filter==='Të miat'&&!o?.mine)||(filter==='Të zëna'&&!o)) return null;
@@ -417,6 +419,7 @@ export function Service({ root, session, lock }: { root:string; session?:Session
               <span className="text-3xl font-bold tabular-nums text-slate-900">{String(n).padStart(2,'0')}</span>
               {!o?(upcoming?.length?'Rezervim':'E lirë'):o.mine?'E imja':'E zënë'}
             </span>
+            {phone && <strong>{phone.lines?'Porosi nga telefoni':'QR aktiv'}</strong>}
             {upcoming?.map(r=><small key={r.id}>{r.starts}–{r.ends} · {r.guest} ({r.party})</small>)}
             <span className="text-sm">{o?o.mine?money(o.mine.total):o.name:'+ Porosi e re'}</span>
             {o?.ready && <strong className="text-sm">Gati · {o.ready}</strong>}
@@ -461,8 +464,10 @@ export function Service({ root, session, lock }: { root:string; session?:Session
         </div>
       </section>
       <section className="card space-y-4">
+        {!demo && !draft.current && !dirty && <Invite key={draft.table} root={root} token={token} draft={draft} floor={floor}
+          refresh={load} accept={(mobile,quantities)=>change({mobile,quantities})}/>}
         <div className="grid grid-cols-2 gap-3">
-          <label className="text-sm">Tavolina<select className="input mt-1" value={draft.table} onChange={e=>change({table:Number(e.target.value)})}>
+          <label className="text-sm">Tavolina<select className="input mt-1" disabled={!!draft.mobile} value={draft.table} onChange={e=>change({table:Number(e.target.value)})}>
             {Array.from({length:floor.tables},(_,i)=>i+1).map(n=><option key={n} disabled={orders.some(o=>o.table===n && (!o.mine || o.mine.id!==draft.current?.id))}>{n}</option>)}
           </select></label>
           <label className="text-sm">Persona<input className="input mt-1" type="number" min={1} max={99} value={draft.guests||''} onChange={e=>change({guests:Number(e.target.value)})}/></label>
@@ -583,4 +588,32 @@ function DiningReport({root}:{root:string}){
       </div>)}
     </div>)}
   </details>;
+}
+
+function Invite({root,token,draft,floor,refresh,accept}:{root:string;token:string;draft:Draft;floor:Floor;refresh:()=>Promise<void>;accept:(id:string,q:Record<string,number>)=>void}){
+  const [image,setImage]=useState('');
+  const [error,setError]=useState('');
+  const [busy,setBusy]=useState(false);
+  const request=floor.mobile?.find(r=>r.table===draft.table);
+  async function send(dismiss?:string){
+    setBusy(true);setError('');setImage('');
+    try{
+      const res=await api<{key?:string;business:string}>(root+'/mobile',{method:'POST',headers:headers(token),json:{shift:draft.shift,table:draft.table,dismiss}});
+      if(res.key) setImage(await QRCode.toDataURL(location.origin+'/menu#'+res.business+'/'+res.key,{width:300}));
+      await refresh();
+    }catch(e){setError(errorText(e))}finally{setBusy(false)}
+  }
+  return <div className="space-y-2 rounded-xl border p-3 text-sm">
+    {request?.lines ? <>
+      <strong>Porosi nga telefoni · në pritje të miratimit</strong>
+      {request.lines.map(l=><p key={l.id}>{l.qty} × {floor.menu.find(i=>i.id===l.id)?.name??'Joaktiv'}</p>)}
+      <button className="btn" disabled={busy} onClick={()=>accept(request.id,Object.fromEntries(request.lines!.map(l=>[l.id,l.qty])))}>Kontrollo para ruajtjes</button>
+    </> : <>
+      <button className="btn-secondary" disabled={busy} onClick={()=>send()}>{request?'Rinovo QR':'Hap menynë QR'}</button>
+      {image && request && <img className="mx-auto w-full max-w-72" alt="Skano menynë e tavolinës" src={image}/>}
+      <p>Vetëm produktet e personalizuara · 15 minuta · një kërkesë. Mbyll QR për porosi manuale.</p>
+    </>}
+    {request && <button disabled={busy} className="btn-secondary" onClick={()=>confirm('Mbyll kodin dhe hiq kërkesën?')&&send(request.id)}>Mbyll QR</button>}
+    {error && <p role="alert">{error}</p>}
+  </div>;
 }
