@@ -14,6 +14,8 @@ import { CouponSchema, FiscalService, kosovoDate } from './fiscal.service';
 import { syncPrep, type PrepLine } from './dining-prep';
 
 const version = { id: z.uuid(), revision: z.number().int().positive() };
+const period=z.object({start:z.iso.date(),end:z.iso.date(),environment:z.enum(['simulation','test','production'])})
+  .refine(v=>v.start<=v.end && Date.parse(v.end)-Date.parse(v.start)<=365*86400000);
 const transfer=z.object({...version,from:z.uuid(),to:z.uuid(),reason:z.string().trim().min(3).max(160)});
 const printTicket = z.discriminatedUnion('action',[
   z.object({action:z.literal('claim'),...version,orderRevision:z.number().int().positive(),previous:z.uuid().nullable()}),
@@ -85,6 +87,26 @@ export class DiningController {
       const open=manager?(await tx.execute(sql`select id,revision,shift_id as "from",table_no as "table",total
         from dining_orders where finished is null order by table_no`)).rows:[];
       return { open, staff, shifts, terminal, manager, tables: config?.tables ?? 0 };
+    });
+  }
+
+  @Post('report')
+  @RequirePermission('members.manage')
+  report(@Ctx() ctx:BusinessContext,@Body(new ZodPipe(period)) input:z.infer<typeof period>) {
+    return this.db.inBusiness(ctx.userId,ctx.businessId,async tx=>{
+      const rows=await tx.execute(sql`with sales as (
+        select o.*,s.waiter,u.full_name from dining_orders o join dining_shifts s on s.id=o.shift_id
+        join users u on u.id=s.waiter where s.environment=${input.environment} and o.coupon_id is not null
+        and o.finished>= (${input.start}::date::timestamp at time zone 'Europe/Belgrade')
+        and o.finished< ((${input.end}::date+1)::timestamp at time zone 'Europe/Belgrade'))
+        select case when grouping(waiter)=0 then 'Kamarierët' when grouping(table_no)=0 then 'Tavolinat' else 'Gjithsej' end as section,
+          coalesce(full_name,table_no::text,'Të gjitha') as label,count(*) as qty,sum(total) as amount
+          from sales group by grouping sets ((waiter,full_name),(table_no),())
+        union all select 'Produktet',l->>'name',sum((l->>'quantity')::numeric),
+          sum(round((l->>'quantity')::numeric*(l->>'unitPrice')::numeric,2))
+          from sales cross join lateral jsonb_array_elements(lines) l group by l->>'itemId',l->>'name'
+        order by section,amount desc,label`);
+      return rows.rows;
     });
   }
 

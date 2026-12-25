@@ -198,6 +198,12 @@ describe('Gastronomia', () => {
     const dishOrder=(await floor(back)).orders[0].mine;
     await run(back,{...pay,...dishOrder,payment:'card'}).expect(201);
     expect(await coffee()).toBeCloseTo(before-0.02,4);
+    const period={start:kosovoDate(new Date()),end:kosovoDate(new Date()),environment:'simulation'};
+    await ana.post(path+'/report').send(period).expect(403);
+    const report=(await http.post(path+'/report').send(period).expect(201)).body;
+    expect(report).toContainEqual({section:'Gjithsej',label:'Të gjitha',qty:'4',amount:'36.60'});
+    expect(report).toContainEqual({section:'Produktet',label:'Ujë',qty:'5',amount:'10.00'});
+    expect((await http.post(path+'/report').send({...period,environment:'test'})).body[0].qty).toBe('0');
     await run(back,{...close,counted:'26.75'}).expect(201);
     const shifts = (await http.get(path).expect(200)).body.shifts;
     expect(shifts.find((s:{waiter:string})=>s.waiter===a).difference).toBe('-0.10');

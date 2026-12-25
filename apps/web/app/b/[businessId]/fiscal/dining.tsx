@@ -118,6 +118,7 @@ export function DiningPanel() {
           </form>
         })}
       </section>}
+      {info.manager && <DiningReport root={root}/>}
       {info.manager && <MenuSettings root={root}/>}
       {info.manager && <section className="card space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -529,5 +530,35 @@ function Split({order,others,blocked,device,run}:{order:NonNullable<Order['mine'
         if(confirm('Bashko porosinë dhe liro tavolinën '+o.table+'?')) void run('merge',{...current,source:{id:o.mine!.id,revision:o.mine!.revision}});
       }}>Bashko me tavolinën {o.table} · {money(o.mine!.total)}</button>)}
     </fieldset>
+  </details>;
+}
+
+function DiningReport({root}:{root:string}){
+  const [rows,setRows]=useState<{section:string;label:string;qty:string;amount:string}[]>([]);
+  const [error,setError]=useState('');
+  const [busy,setBusy]=useState(false);
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Belgrade'}).format(new Date());
+  return <details className="card space-y-3">
+    <summary className="cursor-pointer font-semibold">Shitjet e gastronomisë</summary>
+    <p className="text-sm">Kuponët e shitjes sipas datës së pagesës, pa zbritur kthimet dhe anulimet fiskale. Zgjidh deri në 366 ditë.</p>
+    <form onChange={()=>setRows([])} className="flex flex-wrap items-end gap-2" onSubmit={async e=>{
+      e.preventDefault(); setError(''); setRows([]); setBusy(true);
+      try{setRows(await api<typeof rows>(root+'/report',{method:'POST',json:Object.fromEntries(new FormData(e.currentTarget))}))}
+      catch(e){setError(errorText(e))}finally{setBusy(false)}
+    }}>
+      <fieldset disabled={busy} className="flex flex-wrap items-end gap-2">
+        <label>Nga<input className="input" type="date" name="start" required defaultValue={today}/></label>
+        <label>Deri<input className="input" type="date" name="end" required defaultValue={today}/></label>
+        <label>Mjedisi<select className="input" name="environment">{Object.entries(ENV_LABEL).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+        <button className="btn">Shfaq raportin</button>
+      </fieldset>
+    </form>
+    {error && <p role="alert">{error}</p>}
+    {Array.from(new Set(rows.map(r=>r.section))).map(section=><div key={section}>
+      <h4 className="font-semibold">{section} · {section==='Produktet'?'Sasia':'Kuponë'} / Vlera</h4>
+      {rows.filter(r=>r.section===section).map((r,i)=><div key={i} className="flex justify-between gap-3 border-b py-2">
+        <span>{r.label}</span><span className="tabular-nums">{r.qty} · {money(r.amount||0)}</span>
+      </div>)}
+    </div>)}
   </details>;
 }
