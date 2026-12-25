@@ -354,7 +354,7 @@ export function Service({ root, session, lock }: { root:string; session?:Session
       <div className="card space-y-2"><h2 className="font-semibold">Kuponët e mi · {shift.receipts}</h2>
         {floor.paid.map(p=><button key={p.id} onClick={()=>setReceipt(p.id)}
           className="flex w-full flex-wrap justify-between gap-2 border-t py-3 text-sm hover:text-blue-700">
-          <span>Nr. {p.number} · Tavolina {p.table}</span><span>{p.payment==='card'?'Kartelë':'Para në dorë'} · {money(p.total)}</span>
+          <span>Nr. {p.number} · Tavolina {p.table}</span><span>{p.payment==='mixed'?'Para + kartelë':p.payment==='card'?'Kartelë':'Para në dorë'} · {money(p.total)}</span>
         </button>)}
       </div>
     </div>
@@ -454,6 +454,8 @@ export function Service({ root, session, lock }: { root:string; session?:Session
             <label className="block text-sm">Pajisja fiskale<select className="input mt-1" value={device} onChange={e=>setDevice(e.target.value)}>
               <option value="">Zgjidh POS-in</option>{floor.devices.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}
             </select></label>
+            <Split key={selected.id} order={selected} others={mine.filter(o=>o.mine?.id!==selected.id)}
+              blocked={busy||stale} device={device} run={run}/>
             {!floor.devices.length && <p>Nuk ka pajisje fiskale aktive.</p>}
             <div className="grid grid-cols-2 gap-2">
               <button className="btn min-h-12" disabled={busy||stale||!device} onClick={()=>pay('cash')}>Para në dorë</button>
@@ -467,4 +469,44 @@ export function Service({ root, session, lock }: { root:string; session?:Session
       </section>
     </div>}
   </div>;
+}
+
+function Split({order,others,blocked,device,run}:{order:NonNullable<Order['mine']>;others:Order[];blocked:boolean;device:string;run:(a:string,v:object)=>Promise<void>}) {
+  const [take,setTake]=useState<Record<string,number>>({});
+  const [people,setPeople]=useState(2);
+  const [cards,setCards]=useState<number[]>([]);
+  const current={id:order.id,revision:order.revision};
+  const cents=Math.round(Number(order.total)*100);
+  const selected=order.lines.reduce((s,l)=>s+Math.floor((Math.round(Number(l.unitPrice)*10000)*(take[l.itemId]||0)+50)/100),0);
+  const shares=Array.from({length:people},(_,i)=>Math.floor(cents/people)+(i<cents%people?1:0));
+  const card=shares.reduce((s,n,i)=>s+(cards.includes(i)?n:0),0);
+  function charge(amount:number,byCard:number,products:boolean){
+    if(!confirm('Lësho një kupon për '+money(amount/100)+'? Para '+money((amount-byCard)/100)+' · Kartelë '+money(byCard/100))) return;
+    void run('pay',{...current,total:order.total,device,payment:byCard===amount?'card':'cash',
+      cardPart:byCard && byCard<amount?(byCard/100).toFixed(2):undefined,take:products?take:undefined});
+  }
+  return <details className="rounded-xl border p-3 text-sm">
+    <summary className="cursor-pointer font-semibold">Ndaj faturën ose bashko tavolina</summary>
+    <fieldset disabled={blocked} className="mt-3 space-y-3">
+      <p>Një kupon për person · zgjidh sasitë</p>
+      {order.lines.map(l=><label key={l.itemId} className="flex items-center justify-between gap-2">{l.name} × {l.quantity}
+        <input type="number" min="0" max={l.quantity} className="input max-w-20" value={take[l.itemId]??0}
+          onChange={e=>{const next={...take};const q=Math.trunc(Number(e.target.value));if(q>0) next[l.itemId]=Math.min(q,+l.quantity);else delete next[l.itemId];setTake(next)}}/>
+      </label>)}
+      <p>Për pagesë {money(selected/100)} · Mbeten {money((cents-selected)/100)}</p>
+      <div className="flex gap-2">{['Para','Kartelë'].map((name,i)=><button key={name} className="btn-secondary" disabled={!device||!selected} onClick={()=>charge(selected,i?selected:0,true)}>{name} · {money(selected/100)}</button>)}</div>
+      <label className="block border-t pt-3">Pjesë të barabarta · një kupon i përbashkët
+        <select className="input" value={people} onChange={e=>{setPeople(+e.target.value);setCards([])}}>
+          {Array.from({length:98},(_,i)=><option key={i} value={i+2}>{i+2} persona</option>)}
+        </select>
+      </label>
+      <div className="max-h-48 overflow-auto">{shares.map((n,i)=><label className="block py-1" key={i}>
+        <input type="checkbox" checked={cards.includes(i)} onChange={e=>setCards(e.target.checked?[...cards,i]:cards.filter(c=>c!==i))}/> {i+1} · {money(n/100)} · {cards.includes(i)?'Kartelë':'Para'}
+      </label>)}</div>
+      <button className="btn" disabled={!device||people>cents} onClick={()=>charge(cents,card,false)}>Paguaj të gjitha · {money(order.total)}</button>
+      {others.map(o=><button key={o.table} className="btn-secondary w-full" onClick={()=>{
+        if(confirm('Bashko porosinë dhe liro tavolinën '+o.table+'?')) void run('merge',{...current,source:{id:o.mine!.id,revision:o.mine!.revision}});
+      }}>Bashko me tavolinën {o.table} · {money(o.mine!.total)}</button>)}
+    </fieldset>
+  </details>;
 }

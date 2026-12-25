@@ -38,7 +38,9 @@ const command = z.discriminatedUnion('action', [
   z.object({ action: z.literal('save'), shift: z.uuid(), current: z.object(version).optional(), table, guests: z.number().int().min(1).max(99),
     note: z.string().trim().max(240), lines: z.array(z.object({ id: z.uuid(), qty: z.number().int().min(1).max(999), note:z.string().trim().max(100).optional() })).min(1).max(100) }),
   z.object({ action: z.literal('void'), ...version, reason: z.string().trim().min(3).max(240) }),
-  z.object({ action: z.literal('pay'), ...version, device: z.uuid(), payment: z.enum(['cash','card']), total: z.string().regex(/^\d+\.\d{2}$/) }),
+  z.object({ action:z.literal('merge'), ...version, source:z.object(version) }),
+  z.object({ action: z.literal('pay'), take:z.record(z.uuid(),z.number().int().min(1).max(999)).optional(),
+    cardPart:z.string().regex(/^\d{1,12}\.\d{2}$/).optional(), ...version, device: z.uuid(), payment: z.enum(['cash','card']), total: z.string().regex(/^\d+\.\d{2}$/) }),
   z.object({ action: z.literal('close'), shift: z.uuid(), counted: z.string().regex(/^\d{1,12}(\.\d{1,2})?$/) }),
 ]);
 type Command = z.infer<typeof command>;
@@ -47,9 +49,9 @@ const stale = () => new ConflictException('Porosia ose turni ndryshoi. Rifresko 
 const environment = sql`coalesce((select environment from fiscal_settings where business_id=app_current_business()),'simulation')`;
 const summaries = sql`select s.id,s.waiter,u.full_name as name,s.opened,s.closed,s.counted,s.environment,
   count(o.coupon_id)::int as receipts, count(o.id) filter(where o.finished is null)::int as pending,
-  coalesce(sum(o.total) filter(where o.payment='cash'),0) as cash,
-  coalesce(sum(o.total) filter(where o.payment='card'),0) as card,
-  s.counted-coalesce(sum(o.total) filter(where o.payment='cash'),0) as difference
+  coalesce(sum(o.total-coalesce(o.card_part,0)) filter(where o.payment='cash'),0) as cash,
+  coalesce(sum(case when o.payment='card' then o.total else o.card_part end),0) as card,
+  s.counted-coalesce(sum(o.total-coalesce(o.card_part,0)) filter(where o.payment='cash'),0) as difference
   from dining_shifts s join users u on u.id=s.waiter left join dining_orders o on o.shift_id=s.id`;
 
 @Controller('businesses/:businessId/dining')
@@ -269,7 +271,7 @@ export class DiningController {
         group by 1 order by qty desc,1 limit 12)
         select m.*,p.qty as sold from (${menuRows}) m left join popular p on p.id=m.id::text
         order by m.position nulls last,m.name,m.id`)).rows;
-      const paid = (await tx.execute(sql`select o.coupon_id as id, o.table_no as "table",o.total,o.payment,c.coupon_no as number
+      const paid = (await tx.execute(sql`select o.coupon_id as id, o.table_no as "table",o.total,case when o.card_part is null then o.payment else 'mixed' end as payment,c.coupon_no as number
         from dining_orders o join dining_shifts s on s.id=o.shift_id join fiscal_coupons c on c.id=o.coupon_id
         where s.waiter=${actor.userId} and s.closed is null order by o.finished desc`)).rows;
       return { ...config, shift: shift ?? null, orders, devices, menu, paid };
@@ -303,7 +305,7 @@ export class DiningController {
         return {};
       }
       const current = input.action === 'save' ? input.current : input;
-      const [order] = current ? (await tx.execute<{id:string;total:string;lines:unknown}>(sql`
+      const [order] = current ? (await tx.execute<{id:string;total:string;lines:(PrepLine & {unitPrice:string;tax:string;unit:string})[]}>(sql`
         select id,total,lines from dining_orders where id=${current.id} and shift_id=${shift.id}
         and revision=${current.revision} and finished is null for update`)).rows : [];
       if (current && !order) throw stale();
@@ -344,11 +346,58 @@ export class DiningController {
         await this.ledger.audit(tx, actor, 'save', 'dining_order', row.id, { terminal: ctx.userId, table: input.table, total: sum, items: input.lines });
         return {};
       }
-      if (!order || input.total !== order.total) throw stale();
-      const sale = CouponSchema.safeParse({ deviceId: input.device, items: order.lines, payments: [{ kind: input.payment, amount: order.total }] });
+      if (!order) throw stale();
+      if (input.action === 'merge') {
+        const [source]=(await tx.execute<{lines:typeof order.lines}>(sql`select lines from dining_orders
+          where id=${input.source.id} and revision=${input.source.revision} and shift_id=${shift.id}
+          and finished is null and id<>${order.id} for update`)).rows;
+        if(!source) throw stale();
+        const lines=order.lines.slice();
+        for(const line of source.lines) {
+          const old=lines.find(l=>l.itemId===line.itemId);
+          if(!old) { lines.push(line); continue; }
+          const qty=Number(old.quantity)+Number(line.quantity);
+          if(old.unitPrice!==line.unitPrice || old.tax!==line.tax || old.name!==line.name || old.unit!==line.unit ||
+             old.note!==line.note || qty>999 || new Decimal(line.unitPrice).decimalPlaces()>2)
+            throw new ConflictException('Kontrollo çmimet, sasitë dhe shënimet e artikujve të njëjtë.');
+          old.quantity=String(qty);
+        }
+        const changed=await tx.execute(sql`update dining_orders o set guests=o.guests+s.guests,
+          lines=${JSON.stringify(lines)}::jsonb,total=o.total+s.total,note=concat_ws(' · ',nullif(o.note,''),nullif(s.note,'')),
+          revision=o.revision+1 from dining_orders s where o.id=${order.id} and s.id=${input.source.id}
+          and o.guests+s.guests<=99 and length(o.note)+length(s.note)<=237`);
+        if(!changed.rowCount || lines.length>100) throw new BadRequestException('Tejkalohet kufiri i porosisë.');
+        await tx.execute(sql`update dining_prep set order_id=${order.id},version=version+1 where order_id=${input.source.id}`);
+        await tx.execute(sql`update dining_orders set finished=now(),reason=${'Bashkuar me '+order.id} where id=${input.source.id}`);
+        await this.ledger.audit(tx,actor,'merge','dining_order',order.id,{source:input.source,terminal:ctx.userId});
+        return {};
+      }
+      if(input.total!==order.total) throw stale();
+      const paid:typeof order.lines=[], rest:typeof order.lines=[];
+      let due=new Decimal(0), balance=new Decimal(0);
+      for(const l of order.lines) {
+        const n=Number(l.quantity), q=input.take ? input.take[l.itemId]??0 : n;
+        if(q>n) throw stale();
+        if(q) paid.push({...l,quantity:String(q)});
+        if(q<n) rest.push({...l,quantity:String(n-q)});
+        due=due.plus(new Decimal(l.unitPrice).mul(q).toDecimalPlaces(2,Decimal.ROUND_HALF_UP));
+        balance=balance.plus(new Decimal(l.unitPrice).mul(n-q).toDecimalPlaces(2,Decimal.ROUND_HALF_UP));
+      }
+      if(!paid.length || (input.take && paid.length!==Object.keys(input.take).length) || !due.plus(balance).eq(order.total))
+        throw new BadRequestException('Kontrollo sasitë dhe rrumbullakimin e ndarjes.');
+      const card=new Decimal(input.cardPart??0);
+      if(input.cardPart && (input.payment!=='cash'||card.isZero()||card.gte(due))) throw stale();
+      const payments=[{kind:input.payment,amount:due.minus(card).toFixed(2)}];
+      if(input.cardPart) payments.push({kind:'card',amount:input.cardPart});
+      const sale = CouponSchema.safeParse({ deviceId: input.device, items: paid, payments });
       if (!sale.success) throw new BadRequestException('Kontrollo emrin, njësinë dhe çmimin e artikujve para pagesës.');
       const couponId = await this.fiscal.issueSaleTx(tx, actor, sale.data);
-      await tx.execute(sql`update dining_orders set coupon_id=${couponId},payment=${input.payment},finished=now() where id=${order.id}`);
+      if(rest.length) {
+        await tx.execute(sql`insert into dining_orders(business_id,shift_id,table_no,guests,note,lines,total,coupon_id,payment,finished,opened,card_part)
+          select business_id,shift_id,table_no,guests,note,${JSON.stringify(paid)}::jsonb,${due.toFixed(2)},${couponId},
+          ${input.payment},now(),opened,${input.cardPart??null} from dining_orders where id=${order.id}`);
+        await tx.execute(sql`update dining_orders set lines=${JSON.stringify(rest)}::jsonb,total=${balance.toFixed(2)},revision=revision+1 where id=${order.id}`);
+      } else await tx.execute(sql`update dining_orders set card_part=${input.cardPart??null},coupon_id=${couponId},payment=${input.payment},finished=now() where id=${order.id}`);
       await this.ledger.audit(tx, actor, 'pay', 'dining_order', order.id, { terminal: ctx.userId, couponId });
       return { couponId, actor };
     }, true);
