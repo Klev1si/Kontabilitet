@@ -132,6 +132,21 @@ describe('Arka pa lidhje: shitjet e ruajtura në shfletues bëhen kuponë fiskal
     expect(row.source).toBeNull();
   });
 
+  it('dy skeda rikuperojnë shitjen pas humbjes së përgjigjes pa zbritur stokun dy herë',async()=>{
+    const item=sale(ago(0.02));
+    const stock=async()=>Number((await http.get('/businesses/'+b+'/inventory/items')).body.find((i:{id:string})=>i.id===kafe).totalQuantity);
+    const before=await stock();
+    const n=await count();
+    const first=(await sync([item]).expect(200)).body.results[0];
+    expect(first.ok).toBe(true);
+    const retries=await Promise.all([sync([item]),sync([item])]);
+    for(const response of retries) expect(response.body.results[0]).toMatchObject({ok:true,coupon:{id:first.coupon.id}});
+    expect(await count()).toBe(n+1);
+    expect(await stock()).toBe(before-1);
+    const rows=await asApp('select 1 from fiscal_offline_sales where fiscal_coupon_id=$1',[first.coupon.id]);
+    expect(rows.rowCount).toBe(1);
+  });
+
   it('kontrollet e kërkesës dhe të bazës', async () => {
     expect((await sync([])).status).toBe(400);
     expect((await sync([{ ...sale(ago(1)), clientId: 'jo-uuid' }])).status).toBe(400);
