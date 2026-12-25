@@ -422,11 +422,12 @@ export function Service({ root, session, lock }: { root:string; session?:Session
         <div role="group" aria-label="Produktet" className="grid max-h-[48dvh] grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2 overflow-y-auto p-0.5 md:max-h-[65dvh]">
           {products.map(i=>{
             const qty=draft.quantities[i.id]??0;
-            return <button key={i.id} type="button" title={i.name} style={i.color?{borderTop:'4px solid '+i.color}:undefined} disabled={busy||stale||qty>=999}
+            return <button key={i.id} type="button" title={i.name} style={i.color?{borderTop:'4px solid '+i.color}:undefined} disabled={busy||stale||qty>=999||i.ingredients===0}
               className={`flex aspect-square w-full min-w-0 touch-manipulation select-none flex-col justify-between overflow-hidden rounded-xl border p-2 text-left active:scale-95 focus-visible:outline-blue-600 ${qty?'border-blue-500 bg-blue-50':'border-slate-200 bg-white hover:border-blue-400'}`}
               onClick={()=>change({quantities:{...draft.quantities,[i.id]:qty+1}})}>
               {i.photoId && <Photo item={i} root={root} token={token}/>}
               <span className="line-clamp-3 w-full text-sm font-semibold leading-tight text-slate-900 [overflow-wrap:anywhere]">{i.name}</span>
+              {i.ingredients!=null && <small>{i.ingredients?'Recetë · '+i.ingredients+' përbërës':'Pa përbërës'}</small>}
               <span className="flex w-full flex-wrap items-center justify-between gap-1 text-sm font-semibold tabular-nums text-blue-700">
                 {money(i.price)}
                 {qty>0 ? <span className="rounded-md bg-blue-700 px-1.5 py-1 text-xs text-white">×{qty}</span>

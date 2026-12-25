@@ -186,6 +186,18 @@ describe('Gastronomia', () => {
     rest.revision+=2;
     const last=await run(back,{...pay,...rest,payment:'card'}); expect(last.status,JSON.stringify(last.body)).toBe(201);
     expect((await floor(back)).shift).toMatchObject({receipts:3,cash:'26.85',card:'6.75'});
+    const inventory='/businesses/'+b+'/inventory/items';
+    const dish=(await http.post(inventory).send({code:'E1',name:'Espresso',unit:'copë',vatRate:18,salePrice:'1.50',kind:'recipe'}).expect(201)).body.id;
+    const coffee=async()=>Number((await http.get(inventory)).body.find((i:{id:string})=>i.id===kafe).totalQuantity);
+    const ticket={...save,lines:[{id:dish,qty:2}]};
+    await run(back,ticket).expect(400);
+    await http.put(inventory+'/'+dish+'/components').send({components:[{itemId:kafe,quantity:'0.01'}]}).expect(200);
+    const before=await coffee();
+    await run(back,ticket).expect(201);
+    expect(await coffee()).toBe(before);
+    const dishOrder=(await floor(back)).orders[0].mine;
+    await run(back,{...pay,...dishOrder,payment:'card'}).expect(201);
+    expect(await coffee()).toBeCloseTo(before-0.02,4);
     await run(back,{...close,counted:'26.75'}).expect(201);
     const shifts = (await http.get(path).expect(200)).body.shifts;
     expect(shifts.find((s:{waiter:string})=>s.waiter===a).difference).toBe('-0.10');

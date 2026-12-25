@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 
-export type Item = { id:string; name:string; code:string; price:string; category?:string; color?:string;
+export type Item = { ingredients?:number|null; id:string; name:string; code:string; price:string; category?:string; color?:string;
   station?:string; favorite?:boolean; position?:number; photoId?:string; sold?:string };
 
 export function Photo({item,root,token}:{item:Item;root:string;token?:string}) {
@@ -55,6 +55,10 @@ export function MenuSettings({root}:{root:string}) {
       <option value="">Zgjidh produktin</option>
       {items.map(i=><option key={i.id} value={i.id}>{i.name} · {i.code}</option>)}
     </select></label>
+    {item?.ingredients!=null && <p className="text-sm">
+      {item.ingredients ? item.ingredients+' përbërës · zbriten nga stoku kur lëshohet kuponi.' : 'Produkti është bllokuar derisa të plotësohet receta.'}
+      {' '}<a className="underline" href={'/b/'+root.split('/')[2]+'/inventory/items/'+item.id}>Hap recetën</a>
+    </p>}
     {item && <form key={item.id} onSubmit={async e=>{
       e.preventDefault();
       const data=new FormData(e.currentTarget);

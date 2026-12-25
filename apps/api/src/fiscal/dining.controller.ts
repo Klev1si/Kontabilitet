@@ -25,7 +25,9 @@ const menuItem = z.object({
   station:z.enum(['none','kitchen','bar']).optional(),
   photo:z.string().max(60000).regex(/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+=*$/).nullable().optional(),
 });
-const menuRows = sql`select i.id,i.code,i.name,i.sale_price as price,m.category,m.color,m.position,m.favorite,m.station,
+const menuRows = sql`select i.id,i.code,i.name,
+  case when i.kind='recipe' then (select count(*)::int from item_components where item_id=i.id) end as ingredients,
+  i.sale_price as price,m.category,m.color,m.position,m.favorite,m.station,
   case when m.photo is not null then m.version end as "photoId"
   from items i left join dining_menu m on m.item_id=i.id and m.business_id=i.business_id
   where i.active and i.sale_price>0 order by m.position nulls last,i.name,i.id`;
@@ -342,7 +344,8 @@ export class DiningController {
           and finished is null and id is distinct from ${order?.id ?? null}::uuid`)).rowCount)
           throw new ConflictException('Tavolina nuk është e lirë.');
         const catalog = (await tx.execute<{id:string; name:string; unit:string; price:string; vat:string}>(sql`
-          select id,name,unit,sale_price as price,vat_rate as vat from items where active and sale_price>0
+          select id,name,unit,sale_price as price,vat_rate as vat from items where active
+          and (kind<>'recipe' or exists(select 1 from item_components where item_id=items.id)) and sale_price>0
           and id in (${sql.join(input.lines.map(l => sql`${l.id}::uuid`),sql`,`)}) for share`)).rows;
         if (catalog.length !== input.lines.length) throw new BadRequestException('Kontrollo artikujt e porosisë.');
         const vat = vatActiveOn(await loadVatStatus(tx, ctx.businessId), kosovoDate(new Date()));
