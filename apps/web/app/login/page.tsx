@@ -115,6 +115,7 @@ export default function LoginPage() {
       {registration === 'open' && <p className="mt-4 text-sm text-slate-600">
         Zyrë e re? <Link href="/register" className="text-blue-700 underline">Regjistrohu</Link>
       </p>}
+      {!challenge && <Link className="btn-secondary mt-4 w-full" href="/tablet">Aktivizo tabletin e kuzhinës ose banakut</Link>}
       <div className="mt-5 text-right text-sm"><InstallApp /></div>
     </main>
   );

@@ -11,6 +11,7 @@ import { DbService, type Tx } from '../db/db.service';
 import { LedgerService } from '../ledger/ledger.service';
 import { CouponSchema, FiscalService, kosovoDate } from './fiscal.service';
 
+import { advancePrep, printPrep, printTicket, readPrep } from './prep-actions';
 import { Public } from '../auth/auth.guard';
 import { allocatePaidPrep, syncPrep, type PrepLine } from './dining-prep';
 
@@ -18,10 +19,6 @@ const version = { id: z.uuid(), revision: z.number().int().positive() };
 const period=z.object({start:z.iso.date(),end:z.iso.date(),environment:z.enum(['simulation','test','production'])})
   .refine(v=>v.start<=v.end && Date.parse(v.end)-Date.parse(v.start)<=365*86400000);
 const transfer=z.object({...version,from:z.uuid(),to:z.uuid(),reason:z.string().trim().min(3).max(160)});
-const printTicket = z.discriminatedUnion('action',[
-  z.object({action:z.literal('claim'),...version,orderRevision:z.number().int().positive(),previous:z.uuid().nullable()}),
-  z.object({action:z.literal('sent'),id:z.uuid(),printId:z.uuid()}),
-]);
 const menuItem = z.object({
   id:z.uuid(), category:z.string().trim().max(40), color:z.string().regex(/^#[a-fA-F0-9]{6}$/),
   position:z.number().int().min(0).max(9999), favorite:z.boolean(),
@@ -317,44 +314,20 @@ export class DiningController {
   @Header('Cache-Control','private, no-store')
   @RequirePermission('dining.prepare')
   prep(@Ctx() ctx:BusinessContext) {
-    return this.db.inBusiness(ctx.userId,ctx.businessId,async tx=>(await tx.execute(sql`
-      select p.id,p.print_id as "printId",p.print_sent as "printSent",o.revision as "orderRevision",
-        s.environment,p.station,p.name,p.qty,p.status,p.version,p.note,p.created,o.table_no as "table",
-        o.note as "orderNote",u.full_name as waiter,o.coupon_id is not null as paid
-      from dining_prep p join dining_orders o on o.id=p.order_id
-      join dining_shifts s on s.id=o.shift_id join users u on u.id=s.waiter
-      where p.status not in ('served','dismissed') order by p.created,p.id`)).rows);
+    return this.db.inBusiness(ctx.userId,ctx.businessId,async tx=>readPrep(tx,ctx));
   }
 
   // Claim before dispatch. If delivery is uncertain only an explicit reprint can replace the claim.
   @Post('prep/print')
   @RequirePermission('dining.prepare')
   printPrep(@Ctx() ctx:BusinessContext,@Body(new ZodPipe(printTicket)) input:z.infer<typeof printTicket>) {
-    return this.db.inBusiness(ctx.userId,ctx.businessId,async tx=>{
-      const [row]=(await tx.execute(input.action==='claim'
-        ? sql`update dining_prep p set print_id=gen_random_uuid(),print_sent=false
-            from dining_orders o where o.id=p.order_id and o.revision=${input.orderRevision}
-            and p.id=${input.id} and p.version=${input.revision} and p.status not in ('served','dismissed')
-            and p.print_id is not distinct from ${input.previous}::uuid returning p.print_id as "printId"`
-        : sql`update dining_prep set print_sent=true where id=${input.id} and print_id=${input.printId}
-            and not print_sent returning print_id as "printId"`)).rows;
-      if(!row) throw new ConflictException('Porosia ose printimi ndryshoi. Kontrollo gjendjen para riprovimit.');
-      await this.ledger.audit(tx,ctx,input.action==='sent'?'print_sent':'print_claim','dining_prep',input.id,row);
-      return row;
-    });
+    return this.db.inBusiness(ctx.userId,ctx.businessId,tx=>printPrep(tx,ctx,this.ledger,input));
   }
 
   @Post('prep')
   @RequirePermission('dining.prepare')
   advance(@Ctx() ctx:BusinessContext,@Body(new ZodPipe(z.object(version))) input:{id:string;revision:number}) {
-    return this.db.inBusiness(ctx.userId,ctx.businessId,async tx=>{
-      const [row]=(await tx.execute(sql`update dining_prep set version=version+1,status=case status
-        when 'new' then 'working' when 'working' then 'ready' when 'ready' then 'served' when 'cancelled' then 'dismissed' end
-        where id=${input.id} and version=${input.revision} and status not in ('served','dismissed') returning status`)).rows;
-      if(!row) throw new ConflictException('Porosia ka ndryshuar. Kontrollo gjendjen e re.');
-      await this.ledger.audit(tx,ctx,'advance','dining_prep',input.id,row);
-      return row;
-    });
+    return this.db.inBusiness(ctx.userId,ctx.businessId,tx=>advancePrep(tx,ctx,this.ledger,input));
   }
 
   @Post('mobile')

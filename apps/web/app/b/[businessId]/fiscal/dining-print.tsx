@@ -85,7 +85,7 @@ export async function printSlip(route:Route,lines:string[]){
   } finally {setTimeout(()=>frame.remove(),60000);}
 }
 
-export function usePrinters(root:string,mode:'prep'|'cash'){
+export function usePrinters(root:string,mode:'prep'|'cash',fixed?:'kitchen'|'bar'){
   const key='dining.print.'+root+'.'+mode;
   const [routes,setRoutes]=useState<Record<Station,Route>>({kitchen:empty,bar:empty,cash:empty});
   const [devices,setDevices]=useState<string[]>([]);
@@ -106,7 +106,7 @@ export function usePrinters(root:string,mode:'prep'|'cash'){
     setMessage('Duke u lidhur…');
     try {setMessage(await fn());} catch(e){setMessage(String(e));}
   }
-  const stations:Station[]=mode==='prep'?['kitchen','bar']:['cash'];
+  const stations:Station[]=fixed?[fixed]:mode==='prep'?['kitchen','bar']:['cash'];
   const settings=<details className="card space-y-3 print:hidden">
     <summary className="cursor-pointer font-semibold">Printerët · {stations.map(s=>routes[s].printer||'Manual').join(' / ')}</summary>
     <p className="text-sm">Hap QZ Tray për printerët lokalë ose zgjidh printimin manual në shfletues.</p>

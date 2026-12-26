@@ -8,6 +8,7 @@ import { VirtualPrinter, type VirtualSource } from './virtual-printer';
 import QRCode from 'qrcode';
 import { api, ApiError, eur } from '@/lib/api';
 import { ENV_LABEL, kosovoTime, type FiscalEnv } from '@/lib/fiscal';
+import { TabletSettings } from './tablet-settings';
 import { MenuSettings, Photo, type Item } from './dining-menu';
 import { Receipt } from './[couponId]/receipt';
 
@@ -144,6 +145,7 @@ export function DiningPanel() {
         </div>)}
       </details>}
       {info.manager && <DiningReport root={root}/>}
+      {info.manager && <TabletSettings root={root}/>}
       {info.manager && <MenuSettings root={root}/>}
       {info.manager && <section className="card space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">

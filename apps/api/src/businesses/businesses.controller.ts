@@ -98,7 +98,7 @@ export class BusinessesController {
 
   @Get('roles')
   roles() {
-    return this.dbs.db.select().from(roles).where(sql`${roles.key} not in ('dining_terminal','dining_prep')`);
+    return this.dbs.db.select().from(roles).where(sql`${roles.key} not in ('dining_terminal','dining_prep','dining_kitchen','dining_bar')`);
   }
 
   /** Bizneset që përdoruesi mund të shohë (RLS bën filtrimin). */
@@ -212,12 +212,14 @@ export class BusinessesController {
   @UseGuards(BusinessGuard)
   @RequirePermission('members.manage')
   addMember(@Ctx() ctx: BusinessContext, @Param('businessId') _id: string, @Body(new ZodPipe(AddMemberSchema)) body: z.infer<typeof AddMemberSchema>) {
-    if (['dining_terminal','dining_prep'].includes(body.roleKey) && ctx.categoryKey !== 'hospitality') {
+    if (['dining_terminal','dining_prep','dining_kitchen','dining_bar'].includes(body.roleKey) && ctx.categoryKey !== 'hospitality') {
       throw new BadRequestException('Terminali i sallës përdoret vetëm për restorante dhe bare.');
     }
     // Shtimi i drejtpërdrejtë me ID (pa ftesë me email): vetëm pronari/administratori i zyrës.
     if (!ctx.role.startsWith('firm_')) throw new ForbiddenException('Përdoruesit e rinj shtohen me ftesë (Biznesi → Përdoruesit)');
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      if (!(await tx.execute(sql`select 1 from users where id=${body.userId} and email is not null`)).rowCount)
+        throw new BadRequestException('Zgjidh një përdorues me llogari personale.');
       await tx
         .insert(businessMembers)
         .values({ businessId: ctx.businessId, userId: body.userId, roleKey: body.roleKey })

@@ -303,8 +303,9 @@ function Daily({ language, report, businessName, nui }: { language: PosLanguage;
 
 export default function FiscalPage() {
   const business = useBusiness();
-  if (business?.access?.role === 'dining_prep') {
-    return business.categoryKey === 'hospitality' ? <PrepBoard key={business.id} root={`/businesses/${business.id}/dining`}/> : <p>Qasja nuk lejohet.</p>;
+  const role=business?.access?.role;
+  if (business && (role==='dining_prep'||role==='dining_kitchen'||role==='dining_bar')) {
+    return business.categoryKey === 'hospitality' ? <PrepBoard fixed={role==='dining_bar'?'bar':role==='dining_kitchen'?'kitchen':undefined} key={business.id+role} root={`/businesses/${business.id}/dining`}/> : <p>Qasja nuk lejohet.</p>;
   }
   if (business?.access?.role === 'dining_terminal') {
     return business.categoryKey === 'hospitality' ? <DiningPanel key={business.id} /> : <p>Qasja nuk lejohet.</p>;

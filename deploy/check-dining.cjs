@@ -37,6 +37,7 @@ async function run() {
       paid:[],environment:'simulation',shift:null,orders:[{table:2,guests:2,name:'Beni',opened:shift.opened,mine:null}]};
     const ticket={environment:'simulation',orderRevision:1,printId:null,printSent:false,id:'t1',table:3,station:'bar',qty:2,name:'Espresso',note:'Pa sheqer',waiter:'Ana',
       created:new Date().toISOString(),status:'new',version:1};
+    const devices=[];
     const staff=[{id:'a',name:'Ana',enabled:true}];
     let saved,locked=false,floorReads=0,orderRequests=0;
     await page.route('**/api/**',route=>{
@@ -64,6 +65,15 @@ async function run() {
       }
       if(path==='dining') json={terminal:business.access.role==='dining_terminal',manager:business.access.role==='firm_owner',
         staff,tables:8,open:[],reservations:[],shifts:[]};
+      if(path==='tablets'){
+        if(req.method()==='POST'){
+          const body=req.postDataJSON();
+          assert.deepEqual(body,{label:'Kuzhina 1',station:'kitchen'});
+          devices.push({...body,id:'station1',activated:null,expires:new Date(Date.now()+600000).toISOString()});
+          json={id:'station1',expires:devices[0].expires,code:'ABCD-2345-EFGH'};
+        }else json=devices;
+      }
+      if(path==='revoke'){devices.length=0;json={ok:true}}
       if(path==='waiters'){
         const body=req.postDataJSON();
         assert.deepEqual(body,{name:'Era Gashi',pin:'012345'});
@@ -124,6 +134,56 @@ async function run() {
     await page.getByText(/U shtua Era Gashi/).waitFor();
     assert.equal(await page.getByLabel('PIN me 6 shifra').inputValue(),'');
     await page.getByText('Vetëm terminal · PIN aktiv').waitFor();
+    await page.getByText('Tabletat e kuzhinës dhe banakut').click();
+    await page.getByLabel('Emri i tabletit').fill('Kuzhina 1');
+    await btn('Krijo kod aktivizimi').click();
+    await page.getByText('ABCD-2345-EFGH').waitFor();
+    const tablet=await browser.newPage({viewport:{width:820,height:1000},hasTouch:true,serviceWorkers:'block'});
+    tablet.setDefaultTimeout(14000);
+    tablet.on('pageerror',e=>errors.push(e.message));
+    let active=false;
+    let tabletRows=[{...ticket,id:'k1',station:'kitchen',name:'Pica',orderRevision:1,note:''}];
+    await tablet.route('**/api/tablets/**',route=>{
+      const req=route.request(),last=new URL(req.url()).pathname.split('/').pop();
+      if(last==='activate'){
+        assert.equal(req.postDataJSON().code,'ABCD-2345-EFGH');
+        active=true;devices[0].activated=new Date().toISOString();
+      }
+      if(!active||!devices.length) return route.fulfill({status:403,json:{message:'Joaktive'}});
+      if(last==='prep') return route.fulfill({json:[...tabletRows,ticket]});
+      return route.fulfill({json:devices[0]});
+    });
+    await tablet.goto(new URL(url).origin+'/tablet');
+    await tablet.getByLabel('Kodi i aktivizimit').fill('ABCD-2345-EFGH');
+    const tbtn=name=>tablet.getByRole('button',{name,exact:true});
+    await tbtn('Aktivizo').tap();
+    await tablet.getByText('2 × Pica').waitFor();
+    await tablet.reload();
+    await tablet.getByText('2 × Pica').waitFor();
+    assert.equal(await tablet.getByText(/Espresso|Të gjitha|Banaku/).count(),0);
+    await tablet.locator('summary').filter({hasText:'Printerët'}).click();
+    assert.equal(await tablet.getByLabel('Banaku',{exact:true}).count(),0);
+    assert.equal(await tablet.getByLabel('Kuzhina',{exact:true}).count(),1);
+    await tablet.evaluate(()=>{
+      const create=AudioContext.prototype.createOscillator;
+      window.signals=0;
+      AudioContext.prototype.createOscillator=function(){window.signals++;return create.call(this)};
+    });
+    await tbtn('Aktivizo zërin').tap();
+    await tbtn('Fik zërin').waitFor();
+    tabletRows.push({...tabletRows[0],id:'k2',name:'Sallatë'});
+    await tbtn('Rifresko').tap();
+    await tablet.getByText('2 × Sallatë').waitFor();
+    assert.equal(await tablet.evaluate(()=>window.signals),2);
+    await tbtn('Ekran i plotë').tap();
+    await tbtn('Dil nga ekrani i plotë').tap();
+    await btn('Hiq qasjen').waitFor();
+    page.once('dialog',dialog=>dialog.accept());
+    await btn('Hiq qasjen').click();
+    await btn('Hiq qasjen').waitFor({state:'hidden'});
+    await tablet.getByLabel('Kodi i aktivizimit').waitFor();
+    assert.equal(await tablet.getByText('2 × Pica').count(),0);
+    await tablet.close();
     business.access=terminalAccess;
     await page.goto(url);
     await btn('Era Gashi').waitFor();
