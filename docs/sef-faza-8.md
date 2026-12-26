@@ -1,5 +1,34 @@
 # Faza 8 — Auditimi teknik i SEF
 
+## 8.9 — Kontrolli teknik i brendshëm, 26 dhjetor 2026
+
+Gjendja e provave për versionin `cf25aed` dhe korrigjimin e ndarjes së porosive `c5ac623`.
+
+| Fusha | Rezultati | Prova e hapur |
+| --- | --- | --- |
+| 8.6 · Rimëkëmbja | PostgreSQL i përkohshëm. Dy ridërgime paralele pas pranimit kthyen të njëjtin kupon, me një dalje stoku dhe një rresht offline. Chrome kaloi provën me dy skeda. | Ndërprerja reale në pajisje dhe përgjigjja e humbur e ATK-së. |
+| 8.7 · Letra | Chrome në 203 dpi të simuluar. QR u lexua drejt për 58 dhe 100 mm, në 90° për 76 dhe 80 mm. | Printimi fizik, matja, skanimi dhe krahasimi i çmimit në portal. |
+| 8.8 · Rakordimi | Testet lokale dalluan kuponët e munguar, shtesë, në pritje dhe të dyfishuar, si dhe ndryshimin e një shifre në transaksionin 20-shifror. | Të krahasohet një ditë reale e ATK Test me të gjitha pajisjet e biznesit. |
+| Gastronomia | Kontrolli i qasjes, transferimi, pagesa e pjesshme, recetat, raportet, rezervimet dhe QR u provuan në API. Pas korrigjimit, anulimi i pjesës së papaguar la aktive sasinë e paguar në kuzhinë. | NFC, printerët fizikë dhe prova me dy pajisje në rrjetin e lokalit. |
+
+### Riprodhimi
+
+- Në `apps/api` përdor vetëm PostgreSQL të izoluar. Konfigurimi i testeve rikrijon bazën `kontabilist_test`. Ekzekuto `node node_modules/vitest/vitest.mjs run test/dining.e2e.ts test/fiscal test/sef src/fiscal`. Kaluan 71 teste në 11 skedarë. Pas korrigjimit G5 u riprovua `test/dining.e2e.ts`.
+- Nga rrënja ekzekuto `node --experimental-strip-types --test apps/web/sef-compare.test.mjs`. Krahasimi ruan numrat e transaksioneve si tekst dhe përdor centë të plotë.
+- Me aplikacionin lokal të ndërtuar, Chrome, playwright-core dhe esbuild, ekzekuto `node deploy/check-dining.cjs`, `node deploy/check-sef-paper.cjs` dhe `node deploy/check-offline-pos.cjs`. Këto prova përdorin shërbime të simuluara.
+
+### Regjistrimi i provave
+
+Te prova e printerit hap **Regjistro provën fizike** dhe shkarko JSON për secilën gjerësi. Shëno vetëm kontrollet e kryera. Ruaj veçmas pajisjen, datën, versionin dhe provat e anonimizuara të portalit. Skedari mbetet lokal.
+
+Te raporti i kontrollit zgjidh **Test** dhe të njëjtën datë në të dy fushat. Hap **Krahaso me portalin e ATK-së**. Fut nga një rresht pa kokë për çdo kupon të biznesit. Formati i brendshëm është `kupon;transaksion;shumë`, p.sh. `123;456789;7.50`. Për kthime dhe anulime përdor vlerë negative. Ruaj numrin e plotë të transaksionit. Lejohet edhe ndarja me tab. Nuk kryhet import automatik nga portali.
+
+Shenja L tregon rresht të palexueshëm. Shenja # tregon kupon për kontroll. Shfaqen 50 mospërputhjet e para. Krahaso edhe statuset, normat e TVSH-së dhe raportet e mbylljes për të njëjtën periudhë. Mos rilësho kupon kur përgjigjja është e paqartë.
+
+### Faza 9 — Në pritje
+
+Nuk janë verifikuar rezultatet fizike, të dhënat e portalit, miratimi i ATK-së ose kredencialet e biznesit. Mbyllja e auditimit dhe aktivizimi fiskal në prodhim mbeten të hapura. Publikimi i aplikacionit në Railway nuk e vërteton certifikimin. Mos ruaj në Git kredenciale, çelësa privatë ose kuponë realë.
+
 ## 8.6 në zhvillim — Letra termike, QR dhe rikuperimi
 
 Te **Fiskalizimi → Pajisjet dhe cilësimet → Provo printerin dhe kodin QR**, zgjidh
