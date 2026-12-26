@@ -8,6 +8,7 @@ import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
 import { accounts, auditLog, businesses, creditNoteLines, creditNotes, items, invoiceLines, invoicePayments, invoices, partners, cashDocuments, projects } from '../db/schema';
 import { InventoryService } from '../inventory/inventory.service';
+import { requireApproval } from '../ledger/automation';
 import { LedgerService } from '../ledger/ledger.service';
 import Decimal from 'decimal.js';
 import { paymentNet } from '../common/farmer-payment';
@@ -249,6 +250,7 @@ export class InvoicesService {
   issue(ctx: BusinessContext, id: string, confirmation?: string, creditConfirmation?: string) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const inv = await this.lockDraft(tx, id);
+      await requireApproval(tx,'invoice',id);
       const full = await this.load(tx, id);
       if(inv.kind==='purchase'){
         const errors=await checkSupplyInvoice(tx,id,full);

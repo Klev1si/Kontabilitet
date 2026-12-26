@@ -639,6 +639,10 @@ Te **Banka**, për çdo llogari: "Lidh me bankën". Transaksionet merren vetë d
   `BANK_SYNC_ENABLED=false` e ndal). Çdo herë rimerren 3 ditët e fundit; dyfishimet anashkalohen nga gjurmët.
 - Pauzë, "Sinkronizo tani" dhe ndërprerja (transaksionet mbeten, tokeni fshihet).
 
+## Automatizimi i kontabilitetit
+
+[Udhëzuesi i Fazës 5](docs/automatizimi.md) për planet, shabllonet, bankën, valutat, miratimet, kontrollin mujor dhe qendrat e kostos.
+
 ## Struktura
 
 ```

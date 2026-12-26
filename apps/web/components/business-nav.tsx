@@ -62,6 +62,7 @@ const NAV: Entry[] = [
   {
     label: 'Kontabiliteti',
     items: [
+      { href: 'automation', label: 'Automatizimi', perm: 'journal.read' },
       { href: 'journal', label: 'Regjistrimet', perm: 'journal.read' },
       { href: 'accounts', label: 'Plani kontabël', perm: 'journal.read' },
       { href: 'opening', label: 'Gjendja fillestare', perm: 'journal.read' },

@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { approvalEnabled, ensure, pending, requireApproval } from './automation';
 import Decimal from 'decimal.js';
 import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -104,6 +105,7 @@ export class LedgerService {
   createEntry(ctx: BusinessContext, input: CreateEntryInput) {
     assertBalanced(input.lines);
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      if(input.post) ensure(!await approvalEnabled(tx),'Ruaje si draft dhe kërko miratim te Automatizimi');
       const id = await this.insertEntry(tx, ctx, { ...input, source: 'manual' });
       await this.audit(tx, ctx, input.post ? 'create_posted' : 'create_draft', 'journal_entry', id, input);
       return this.loadEntry(tx, id);
@@ -137,6 +139,7 @@ export class LedgerService {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const entry = await this.loadEntry(tx, id);
       if (entry.status === 'posted') throw new BadRequestException('Regjistrimi është postuar tashmë');
+      await requireApproval(tx,'journal',id);
       assertBalanced(entry.lines);
       await tx.update(journalEntries).set({ status: 'posted' }).where(eq(journalEntries.id, id));
       await this.audit(tx, ctx, 'post', 'journal_entry', id);
@@ -148,6 +151,11 @@ export class LedgerService {
   reverseEntry(ctx: BusinessContext, id: string, date?: string) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const entry = await this.loadEntry(tx, id);
+      if(entry.source==='fx'){
+        await tx.execute(sql`select 1 from ledger_fx where entry_id=${id} for update`);
+        ensure(!(await tx.execute(sql`select 1 from ledger_fx where entry_id=${id} and settlement is not null
+          and not exists(select 1 from journal_entries where reversal_of=settlement)`)).rowCount,'Anulo fillimisht shlyerjen valutore');
+      }
       if (entry.source === 'invoice') {
         throw new BadRequestException('Regjistrimi i një fature stornohet duke anuluar faturën');
       }
@@ -258,10 +266,12 @@ export class LedgerService {
 
   closePeriod(ctx: BusinessContext, year: number, month: number) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
-      const pending = await tx.execute<{ n: string }>(sql`
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('fiscal_year:' || ${ctx.businessId}))`);
+      ensure(!await pending(tx,year,month),'Ka këste të pagjeneruara te Automatizimi');
+      const draftCount = await tx.execute<{ n: string }>(sql`
         select count(*)::text as n from journal_entries
          where status = 'draft' and extract(year from date) = ${year} and extract(month from date) = ${month}`);
-      if (Number(pending.rows[0]?.n) > 0) {
+      if (Number(draftCount.rows[0]?.n) > 0) {
         throw new BadRequestException('Periudha ka drafte të papostuara; postoji ose fshiji para mbylljes');
       }
       await tx

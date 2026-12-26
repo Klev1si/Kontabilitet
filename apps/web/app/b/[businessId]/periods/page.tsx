@@ -50,7 +50,17 @@ export default function PeriodsPage() {
     run(() => api(`/businesses/${businessId}/years/${y}/reopen`, { method: 'POST' }));
   };
   const toggleMonth = (y: number, m: Month) =>
-    run(() => api(`/businesses/${businessId}/periods/${y}/${m.month}/${m.status === 'closed' ? 'reopen' : 'close'}`, { method: 'POST' }));
+    run(async () => {
+      if(m.status!=='closed'){
+        const period=y+'-'+String(m.month).padStart(2,'0');
+        const check=await api<Record<string,number>>(`/businesses/${businessId}/automation/check?month=${period}`);
+        if(check.pending||check.drafts||check.unbalanced)throw new Error(
+          `Kontrollo Automatizimin për ${period}. Këste pa regjistrim ${check.pending}, drafte ${check.drafts}, të pabalancuara ${check.unbalanced}.`);
+        if((check.unmatched||check.inactive||check.invoices)&&!window.confirm(
+          `Muaji ${period} ka ${check.unmatched} transaksione pa përputhje, ${check.invoices} fatura draft dhe ${check.inactive} regjistrime me llogari joaktive. Vazhdo mbylljen?`))return;
+      }
+      return api(`/businesses/${businessId}/periods/${y}/${m.month}/${m.status === 'closed' ? 'reopen' : 'close'}`, { method: 'POST' });
+    });
 
   const lastClosed = years?.find((y) => y.status === 'closed')?.year;
   const firstOpen = years?.filter((y) => y.status === 'open').at(-1)?.year;

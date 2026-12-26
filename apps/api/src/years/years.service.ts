@@ -3,6 +3,7 @@ import Decimal from 'decimal.js';
 import { sql } from 'drizzle-orm';
 import type { BusinessContext } from '../businesses/business-access';
 import { DbService, type Tx } from '../db/db.service';
+import { pending } from '../ledger/automation';
 import { LedgerService } from '../ledger/ledger.service';
 
 /** Llogaria ku kalon rezultati i vitit. */
@@ -144,6 +145,7 @@ export class YearsService {
       return { problems };
     }
     if (closedYears.has(year)) problems.push(`Viti ${year} është mbyllur tashmë`);
+    if(await pending(tx,year)) problems.push('Ka këste të pagjeneruara te Automatizimi');
     if (year >= new Date().getUTCFullYear()) problems.push(`Viti ${year} nuk ka mbaruar ende`);
     const earlier = (await tx.execute<{ year: number }>(sql`
       select distinct extract(year from date)::int as year from journal_entries
