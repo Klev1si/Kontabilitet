@@ -11,7 +11,7 @@ import { DbService, type Tx } from '../db/db.service';
 import { LedgerService } from '../ledger/ledger.service';
 import { CouponSchema, FiscalService, kosovoDate } from './fiscal.service';
 
-import { advancePrep, printPrep, printTicket, readPrep } from './prep-actions';
+import { dismissPrep, printPrep, printTicket, readPrep } from './prep-actions';
 import { Public } from '../auth/auth.guard';
 import { allocatePaidPrep, syncPrep, type PrepLine } from './dining-prep';
 
@@ -324,10 +324,10 @@ export class DiningController {
     return this.db.inBusiness(ctx.userId,ctx.businessId,tx=>printPrep(tx,ctx,this.ledger,input));
   }
 
-  @Post('prep')
+  @Post('prep/dismiss')
   @RequirePermission('dining.prepare')
-  advance(@Ctx() ctx:BusinessContext,@Body(new ZodPipe(z.object(version))) input:{id:string;revision:number}) {
-    return this.db.inBusiness(ctx.userId,ctx.businessId,tx=>advancePrep(tx,ctx,this.ledger,input));
+  dismiss(@Ctx() ctx:BusinessContext,@Body(new ZodPipe(z.object(version))) input:{id:string;revision:number}) {
+    return this.db.inBusiness(ctx.userId,ctx.businessId,tx=>dismissPrep(tx,ctx,this.ledger,input));
   }
 
   @Post('mobile')
@@ -363,8 +363,6 @@ export class DiningController {
         (select full_name from users where id=${actor.userId}) as operator`)).rows;
       const [shift] = (await tx.execute(sql`${summaries} where s.waiter=${actor.userId} and s.closed is null group by s.id,u.full_name`)).rows;
       const orders = (await tx.execute(sql`select o.table_no as "table",u.full_name as name,o.guests,o.opened,
-        case when s.waiter=${actor.userId} then (select string_agg(p.qty::text||' × '||p.name,', ')
-          from dining_prep p where p.order_id=o.id and p.status='ready') end as ready,
         case when s.waiter=${actor.userId} then json_build_object('id',o.id,'revision',o.revision,'lines',o.lines,'note',o.note,'total',o.total::text) end as mine
         from dining_orders o join dining_shifts s on s.id=o.shift_id join users u on u.id=s.waiter where o.finished is null`)).rows;
       const devices = (await tx.execute(sql`select id,name from fiscal_devices where active and environment=${environment} order by name`)).rows;

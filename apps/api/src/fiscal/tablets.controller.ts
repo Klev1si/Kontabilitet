@@ -8,7 +8,7 @@ import { BusinessGuard, Ctx, HospitalityOnly, RequirePermission, resolveAccess, 
 import { ZodPipe } from '../common/zod.pipe';
 import { DbService, type Tx } from '../db/db.service';
 import { LedgerService } from '../ledger/ledger.service';
-import { advancePrep, printPrep, printTicket, readPrep, ticketVersion } from './prep-actions';
+import { dismissPrep, printPrep, printTicket, readPrep, ticketVersion } from './prep-actions';
 
 const register=z.object({label:z.string().trim().min(1).max(60),station:z.enum(['bar','kitchen'])}).strict();
 const activate=z.object({code:z.string().max(24).transform(v=>v.toUpperCase().replace(/[\s-]/g,''))
@@ -125,9 +125,9 @@ export class TabletController {
   @Header('Cache-Control','no-store')
   prep(@Req() req:Request){return this.use(req,readPrep);}
 
-  @Post(':id/prep')
-  advance(@Req() req:Request,@Body(new ZodPipe(ticketVersion)) input:z.infer<typeof ticketVersion>){
-    return this.use(req,(tx,ctx)=>advancePrep(tx,ctx,this.ledger,input));
+  @Post(':id/prep/dismiss')
+  dismiss(@Req() req:Request,@Body(new ZodPipe(ticketVersion)) input:z.infer<typeof ticketVersion>){
+    return this.use(req,(tx,ctx)=>dismissPrep(tx,ctx,this.ledger,input));
   }
 
   @Post(':id/prep/print')

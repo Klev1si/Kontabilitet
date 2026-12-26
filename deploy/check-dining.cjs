@@ -56,12 +56,13 @@ async function run() {
         }
         json={printId:ticket.printId};
       }
-      if(path==='prep'){
+      if(path==='prep'||path==='dismiss'){
         if(req.method()==='POST'){
           assert.deepEqual(req.postDataJSON(),{id:ticket.id,revision:ticket.version});
-          ticket.status=['working','ready','served'][ticket.version++ - 1];
+          assert.equal(path,'dismiss');
+          ticket.status='dismissed';
           json={ok:true};
-        } else json=ticket.status==='served'?[]:[ticket];
+        } else json=ticket.status==='dismissed'?[]:[ticket];
       }
       if(path==='dining') json={terminal:business.access.role==='dining_terminal',manager:business.access.role==='firm_owner',
         staff,tables:8,open:[],reservations:[],shifts:[]};
@@ -267,8 +268,9 @@ async function run() {
     assert.match(await kitchen.innerText(),/Pa ullinj/);
     assert.doesNotMatch(await bar.innerText(),/Pica|ullinj/);
     assert.doesNotMatch(await kitchen.innerText(),/Espresso|sheqer/);
-    for(const name of ['Fillo përgatitjen','Shëno gati']) await bar.getByRole('button',{name}).click();
-    await btn(/01 E imja.*Gati.*Espresso/).waitFor();
+    await bar.getByRole('button',{name:'Hiq nga ekrani'}).click();
+    await bar.getByText('Nuk ka artikuj për këtë stacion.').waitFor();
+    await kitchen.getByText('1 × Pica Margarita').waitFor();
     assert.match(await kitchen.innerText(),/Porosi e re/);
     await btn(/01 E imja/).click();
     await btn(/Espresso/).click();
@@ -430,11 +432,9 @@ async function run() {
     await page.getByText('Nuk ka porosi në pritje.').waitFor();
     await btn(/Banaku · 1/).click();
     await page.getByText('Pa sheqer').waitFor();
-    await btn('Fillo përgatitjen').click();
-    await btn('Gati').click();
-    await btn('Shërbyer').click();
+    await btn('Hiq nga ekrani').click();
     await page.getByText('Nuk ka porosi në pritje.').waitFor();
-    assert.equal(ticket.status,'served');
+    assert.equal(ticket.status,'dismissed');
     Object.assign(ticket,{id:'t2',station:'kitchen',status:'cancelled',printSent:false,printId:null});
     await btn('Rifresko').click();
     await btn(/Kuzhina · 1/).click();

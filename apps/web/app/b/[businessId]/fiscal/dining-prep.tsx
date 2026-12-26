@@ -7,10 +7,8 @@ import { api, ApiError } from '@/lib/api';
 
 const stations={kitchen:'Kuzhina',bar:'Banaku'};
 const stages={
-  cancelled:['Anuluar','Konfirmo anulimin','border-red-500'],
-  new:['Porosi e re','Fillo përgatitjen','border-blue-500'],
-  working:['Në përgatitje','Gati','border-amber-500'],
-  ready:['Gati','Shërbyer','border-emerald-500'],
+  cancelled:['Anuluar','border-red-500'],
+  new:['Porositë','border-blue-500'],
 };
 type Ticket={environment:string;id:string;orderRevision:number;printId:string|null;printSent:boolean;table:number;name:string;qty:number;note:string;orderNote:string;waiter:string;
   station:keyof typeof stations;status:keyof typeof stages;version:number;created:string;paid:boolean};
@@ -86,9 +84,9 @@ export function PrepBoard({root,fixed,onRevoked}:{root:string;fixed?:keyof typeo
     const poll=setInterval(load,4000);
     return ()=>{clearInterval(poll);seq.current++;};
   },[load]);
-  async function advance(row:Ticket) {
+  async function dismiss(row:Ticket) {
     setBusy(true); setError('');
-    try {await api(root+'/prep',{method:'POST',json:{id:row.id,revision:row.version}});}
+    try {await api(root+'/prep/dismiss',{method:'POST',json:{id:row.id,revision:row.version}});}
     catch(e) {setError((e as Error).message);}
     finally {await load();setBusy(false);}
   }
@@ -150,7 +148,7 @@ export function PrepBoard({root,fixed,onRevoked}:{root:string;fixed?:keyof typeo
     {error && <p role="alert">{error}</p>}
     {!visible && !offline && <p>Duke ngarkuar porositë…</p>}
     {visible?.length===0 && <p role="status" className="card">Nuk ka porosi në pritje.</p>}
-    {Object.entries(stages).map(([status,[title,action,border]])=>{
+    {Object.entries(stages).map(([status,[title,border]])=>{
       const rows=visible?.filter(t=>t.status===status);
       if(!rows?.length) return null;
       return <section key={status} className="space-y-2">
@@ -170,7 +168,7 @@ export function PrepBoard({root,fixed,onRevoked}:{root:string;fixed?:keyof typeo
             <button disabled={busy||offline} className="btn-secondary min-h-11" onClick={()=>dispatch(row)}>
               {row.printId?'Riprinto':row.status==='cancelled'?'Printo anulimin':'Printo porosinë'}
             </button>
-            <button disabled={busy||offline} className="btn mt-auto min-h-12" onClick={()=>advance(row)}>{action}</button>
+            <button disabled={busy||offline} className="btn mt-auto min-h-12" onClick={()=>dismiss(row)}>Hiq nga ekrani</button>
           </article>)}
         </div>
       </section>;

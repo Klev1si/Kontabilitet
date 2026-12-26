@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { DemoBoard, destination, prepareDemo, readyItems, type DemoTicket } from './demo-prep';
+import { DemoBoard, destination, prepareDemo, type DemoTicket } from './demo-prep';
 import { VirtualPrinter, type VirtualSource } from './virtual-printer';
 import QRCode from 'qrcode';
 import { api, ApiError, eur } from '@/lib/api';
@@ -17,7 +17,7 @@ type Shift = { id: string; name: string; environment: FiscalEnv; opened: string;
   cash: string; card: string; counted: string | null; difference: string | null; pending: number; receipts: number };
 type Overview = { reservations:Booking[]; open:{id:string;revision:number;from:string;table:number;total:string}[]; terminal: boolean; manager: boolean; staff: Staff[]; tables: number; shifts: Shift[] };
 
-type Order = { tickets?:DemoTicket[]; ready?:string; table: number; guests: number; name: string; opened: string;
+type Order = { tickets?:DemoTicket[]; table: number; guests: number; name: string; opened: string;
   mine: null | { id: string; revision: number; total: string; note: string;
     lines: { itemId: string; quantity: string; name: string; unitPrice: string; note?:string }[] } };
 type Booking={id:string;table:number;guest:string;party:number;starts:string;ends:string};
@@ -358,7 +358,7 @@ export function Service({ root, session, lock }: { root:string; session?:Session
     const next=orders.filter(o=>o!==previous);
     if(!finish) {
       const tickets=prepareDemo(previous?.tickets??[],previous?.mine?.lines??[],draft.quantities,draft.notes??{},menu,(draft.current?.revision??0)+1);
-      next.push({tickets,ready:readyItems(tickets),table:draft.table,guests:draft.guests,name:demo.operator,opened:previous?.opened??new Date().toISOString(),
+      next.push({tickets,table:draft.table,guests:draft.guests,name:demo.operator,opened:previous?.opened??new Date().toISOString(),
         mine:{id:previous?.mine?.id??crypto.randomUUID(),revision:(draft.current?.revision??0)+1,total:gross.toFixed(2),note:draft.note,
           lines:entries.map(([itemId,qty])=>({itemId,note:draft.notes?.[itemId],quantity:String(qty),name:menu.get(itemId)!.name,unitPrice:menu.get(itemId)!.price}))}});
     }
@@ -454,11 +454,11 @@ export function Service({ root, session, lock }: { root:string; session?:Session
       </div>
     </div>
     : !draft ? <>
-      {demo && orders.length>0 && <DemoBoard orders={orders} advance={(table,index)=>{
+      {demo && orders.length>0 && <DemoBoard orders={orders} dismiss={(table,index)=>{
         setDemo({...demo,orders:orders.map(o=>{
           if(o.table!==table || !o.tickets) return o;
-          const tickets=o.tickets.map((t,i)=>i===index&&t.stage<3?{...t,stage:t.stage+1}:t);
-          return {...o,tickets,ready:readyItems(tickets)};
+          const tickets=o.tickets.map((t,i)=>i===index?{...t,stage:3}:t);
+          return {...o,tickets};
         })});
       }}/>}
       <div className="flex flex-wrap items-center gap-2">
@@ -482,7 +482,6 @@ export function Service({ root, session, lock }: { root:string; session?:Session
             {phone && <strong>{phone.lines?'Porosi nga telefoni':'QR aktiv'}</strong>}
             {upcoming?.map(r=><small key={r.id}>{r.starts}–{r.ends} · {r.guest} ({r.party})</small>)}
             <span className="text-sm">{o?o.mine?money(o.mine.total):o.name:'+ Porosi e re'}</span>
-            {o?.ready && <strong className="text-sm">Gati · {o.ready}</strong>}
             {o && <span className="text-xs">{o.guests} persona · {Math.max(0,Math.floor((Date.now()-Date.parse(o.opened))/60000))} min</span>}
           </button>;
         })}
@@ -532,8 +531,6 @@ export function Service({ root, session, lock }: { root:string; session?:Session
           </select></label>
           <label className="text-sm">Persona<input className="input mt-1" type="number" min={1} max={99} value={draft.guests||''} onChange={e=>change({guests:Number(e.target.value)})}/></label>
         </div>
-        {orders.filter(o=>o.ready && o.mine?.id===draft.current?.id).map(o=>
-          <p key={o.table} role="status" className="font-semibold">Gati · {o.ready}</p>)}
         {!entries.length && <p className="text-sm text-slate-500">Zgjidh artikujt nga menuja.</p>}
         <div className="max-h-[35dvh] space-y-2 overflow-y-auto">
         {entries.map(([id,qty])=><div key={id} className="space-y-1 border-t pt-2">
