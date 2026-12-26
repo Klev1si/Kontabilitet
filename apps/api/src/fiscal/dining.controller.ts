@@ -12,7 +12,7 @@ import { LedgerService } from '../ledger/ledger.service';
 import { CouponSchema, FiscalService, kosovoDate } from './fiscal.service';
 
 import { Public } from '../auth/auth.guard';
-import { syncPrep, type PrepLine } from './dining-prep';
+import { allocatePaidPrep, syncPrep, type PrepLine } from './dining-prep';
 
 const version = { id: z.uuid(), revision: z.number().int().positive() };
 const period=z.object({start:z.iso.date(),end:z.iso.date(),environment:z.enum(['simulation','test','production'])})
@@ -512,9 +512,10 @@ export class DiningController {
       if (!sale.success) throw new BadRequestException('Kontrollo emrin, njësinë dhe çmimin e artikujve para pagesës.');
       const couponId = await this.fiscal.issueSaleTx(tx, actor, sale.data);
       if(rest.length) {
-        await tx.execute(sql`insert into dining_orders(business_id,shift_id,table_no,guests,note,lines,total,coupon_id,payment,finished,opened,card_part)
+        const [receipt]=(await tx.execute<{id:string}>(sql`insert into dining_orders(business_id,shift_id,table_no,guests,note,lines,total,coupon_id,payment,finished,opened,card_part)
           select business_id,shift_id,table_no,guests,note,${JSON.stringify(paid)}::jsonb,${due.toFixed(2)},${couponId},
-          ${input.payment},now(),opened,${input.cardPart??null} from dining_orders where id=${order.id}`);
+          ${input.payment},now(),opened,${input.cardPart??null} from dining_orders where id=${order.id} returning id`)).rows;
+        await allocatePaidPrep(tx,order.id,receipt.id,paid);
         await tx.execute(sql`update dining_orders set lines=${JSON.stringify(rest)}::jsonb,total=${balance.toFixed(2)},revision=revision+1 where id=${order.id}`);
       } else await tx.execute(sql`update dining_orders set card_part=${input.cardPart??null},coupon_id=${couponId},payment=${input.payment},finished=now() where id=${order.id}`);
       await this.ledger.audit(tx, actor, 'pay', 'dining_order', order.id, { terminal: ctx.userId, couponId });

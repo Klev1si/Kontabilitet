@@ -207,6 +207,9 @@ describe('Gastronomia', () => {
     await run(back,{...part,take:{[water]:5}}).expect(409);
     await run(back,part).expect(201);
     await run(back,part).expect(409);
+    const pieces=(await queue()).filter((r:{table:number})=>r.table===target.table);
+    expect(pieces.filter((r:{paid:boolean})=>r.paid)).toMatchObject([{qty:1,status:'new'}]);
+    expect(pieces.reduce((s:number,r:{qty:number})=>s+r.qty,0)).toBe(4);
     const rest=(await floor(back)).orders[0].mine;
     expect(rest.total).toBe('6.00');
     const transfer={...rest,from:shift,to:otherShift,reason:'Ndërrimi i turnit'};
@@ -239,6 +242,14 @@ describe('Gastronomia', () => {
     await run(back,{...close,counted:'26.75'}).expect(201);
     const shifts = (await http.get(path).expect(200)).body.shifts;
     expect(shifts.find((s:{waiter:string})=>s.waiter===a).difference).toBe('-0.10');
+    await run(two,{...save,table:6,shift:otherShift,lines:[{id:water,qty:2}]},second).expect(201);
+    const secondFloor=async()=>(await second.get(path+'/floor').set('x-dining',two)).body.orders[0].mine;
+    await run(two,{...pay,...await secondFloor(),take:{[water]:1}},second).expect(201);
+    await run(two,{action:'void',...await secondFloor(),reason:'Resti u anulua'},second).expect(201);
+    const splitPrep=(await queue()).filter((r:{table:number})=>r.table===6);
+    expect(splitPrep).toHaveLength(2);
+    expect(splitPrep).toEqual(expect.arrayContaining([expect.objectContaining({paid:true,qty:1,status:'new'}),
+      expect.objectContaining({paid:false,qty:1,status:'cancelled'})]));
     await terminal.post(path+'/lock').set('x-dining',back).expect(201);
     await terminal.get(path+'/floor').set('x-dining',back).expect(403);
     await second.post(path+'/active').set('x-dining',two).expect(201);

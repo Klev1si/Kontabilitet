@@ -40,3 +40,25 @@ export async function syncPrep(tx:Tx,business:string,order:string,before:PrepLin
       join dining_menu m on m.item_id=l.id where m.station in ('kitchen','bar')`);
   }
 }
+
+// A later void or table transfer may only affect the unpaid quantities.
+// Allocate served items first and retain the original print claim on both fragments.
+export async function allocatePaidPrep(tx:Tx,order:string,receipt:string,paid:PrepLine[]){
+  const remaining=new Map(paid.map(line=>[line.itemId,Number(line.quantity)]));
+  const tickets=(await tx.execute<{id:string;item_id:string;qty:number}>(sql`select id,item_id,qty from dining_prep
+    where order_id=${order} and status not in ('cancelled','dismissed')
+    order by (status='served') desc,created,id for update`)).rows;
+  for(const ticket of tickets){
+    const quantity=remaining.get(ticket.item_id)??0;
+    if(!quantity) continue;
+    remaining.set(ticket.item_id,Math.max(0,quantity-ticket.qty));
+    if(quantity>=ticket.qty){
+      await tx.execute(sql`update dining_prep set order_id=${receipt},version=version+1 where id=${ticket.id}`);
+    }else{
+      await tx.execute(sql`insert into dining_prep(business_id,order_id,item_id,name,qty,note,station,status,created,print_id,print_sent)
+        select business_id,${receipt},item_id,name,${quantity},note,station,status,created,print_id,print_sent
+        from dining_prep where id=${ticket.id}`);
+      await tx.execute(sql`update dining_prep set qty=qty-${quantity},version=version+1 where id=${ticket.id}`);
+    }
+  }
+}
