@@ -78,7 +78,12 @@ export async function profitability(tx:Tx,analytics:AnalyticsService,from:string
     select p.id,p.name,count(*) filter(where not d.credit)::int as count,sum(d.revenue)::text revenue,
       coalesce(sum(c.amount),0)::text as cost from docs d join partners p on p.id=d.partner_id
       left join costs c on c.id=d.id group by p.id`)).rows);
-  const branches=margins((await tx.execute<Sale>(sql`
+  const branches=await branchMargins(tx,from,to);
+  return {products,customers,branches};
+}
+
+export async function branchMargins(tx:Tx,from:string,to:string,branch?:number){
+  return margins((await tx.execute<Sale>(sql`
     with sales as (
       select coalesce((c.receipt_header->>'branchId')::int,d.branch_id) branch,c.id,c.type,
        case when c.type='sale' then c.total_no_tax else -c.total_no_tax end amount
@@ -88,9 +93,9 @@ export async function profitability(tx:Tx,analytics:AnalyticsService,from:string
       select d.coupon_id,-sum(m.value) amount from stock_documents d join stock_movements m on m.document_id=d.id
       where d.kind in ('pos','pos_return') and d.status='posted' and m.date between ${from} and ${to} group by 1
     )
-    select s.branch::text id,'Dega '||s.branch as name,count(*) filter(where s.type='sale')::int as count,
-      sum(s.amount)::text revenue,coalesce(sum(c.amount),0)::text cost from sales s left join costs c on c.coupon_id=s.id group by s.branch`)).rows);
-  return {products,customers,branches};
+    select s.branch::text id,coalesce(max(b.name),'Dega '||s.branch) as name,count(*) filter(where s.type='sale')::int as count,
+      sum(s.amount)::text revenue,coalesce(sum(c.amount),0)::text cost from sales s left join business_branches b on b.number=s.branch
+      left join costs c on c.coupon_id=s.id where (${branch??null}::int is null or s.branch=${branch??null}) group by s.branch`)).rows);
 }
 
 export async function overview(tx:Tx,analytics:AnalyticsService,from:string,to:string){

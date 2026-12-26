@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, eur, fiscalUnitPrice } from '@/lib/api';
 import type { Item } from '@/lib/inventory';
 
-type PosItem = Pick<Item, 'id' | 'code' | 'barcode' | 'name' | 'unit' | 'vatRate' | 'salePrice' | 'packs'>;
+type PosItem = Pick<Item, 'id' | 'code' | 'barcode' | 'name' | 'unit' | 'vatRate' | 'salePrice' | 'packs'> & {branchPrices?:Record<string,string>|null};
 import { TAX_LABEL, type Coupon, type FiscalDevice, type FiscalSettings, type PaymentKind, type TaxCode } from '@/lib/fiscal';
 import { offlineMessage } from './language';
 import { enqueue, endOutage, outageStart, isConnectionError, newClientId, type OfflineSale } from '@/lib/offline-pos';
@@ -69,7 +69,12 @@ export function Pos({ sr, catalog, businessId, devices, vatRegistered, canPrice,
   const [card, setCard] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [items, setItems] = useState<PosItem[]>([]);
+  const [baseItems, setItems] = useState<PosItem[]>([]);
+  const branch=devices.find(d=>d.id===deviceId)?.branchId;
+  const items=useMemo(()=>baseItems.map(item=>{
+    const price=branch?item.branchPrices?.[String(branch)]:null;
+    return price?{...item,salePrice:price}:item;
+  }),[baseItems,branch]);
   const [search, setSearch] = useState('');
   const [last, setLast] = useState<number>();
   const scanRef = useRef<HTMLInputElement>(null);
@@ -316,7 +321,14 @@ export function Pos({ sr, catalog, businessId, devices, vatRegistered, canPrice,
         {devices.length > 1 && (
           <div>
             <label className="label" htmlFor="pos-device">{t('Pajisja', 'Uređaj')}</label>
-            <select id="pos-device" className="input" value={deviceId} onChange={(e) => setDeviceId(e.target.value)}>
+            <select id="pos-device" className="input" disabled={busy} value={deviceId} onChange={e=>{
+              const target=devices.find(d=>d.id===e.target.value);
+              if(target?.branchId!==branch){
+                if(lines.some(l=>l.name.trim()||l.unitPrice.trim())&&!window.confirm(sr?'Promena poslovnice briše trenutnu prodaju. Nastaviti?':'Ndërrimi i degës zbraz shportën. Vazhdo?'))return;
+                setLines([emptyLine(defaultTax)]);setCash('');setCard('');setLast(undefined);setSearch('');setError(undefined);
+              }
+              setDeviceId(e.target.value);
+            }}>
               {devices.map((d) => <option key={d.id} value={d.id}>{d.name} · {d.location}</option>)}
             </select>
           </div>

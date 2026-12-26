@@ -41,7 +41,7 @@ export class StockToolsController{
         t.size_label as size,t.fifo,t.expiry-${kosovoDate(new Date())}::date as days from item_tracking t order by t.expiry nulls last`)).rows;
       const costs=(await tx.execute(sql`${layers} group by f.item_id,f.layer having sum(f.quantity)>0 order by min(f.seq)`)).rows;
       const devices=c.permissions.includes('fiscal.manage')?(await tx.execute(sql`select d.id,d.name,d.environment,d.pos_id as pos,
-        d.branch_id as branch,p.warehouse_id as warehouse from fiscal_devices d left join pos_warehouses p on p.device_id=d.id where d.active order by d.name`)).rows:[];
+        d.branch_id as branch,coalesce(b.warehouse_id,p.warehouse_id) as warehouse from fiscal_devices d left join business_branches b on b.number=d.branch_id left join pos_warehouses p on p.device_id=d.id where d.active order by d.name`)).rows:[];
       const damage=(await tx.execute(sql`select d.id,d.number,d.date::text as date,d.status,w.name as warehouse,x.reason,
         (select -sum(m.value) from stock_movements m where m.document_id=d.id and not m.reversal) as cost
         from stock_damage x join stock_documents d on d.id=x.document_id join warehouses w on w.id=d.warehouse_id order by d.created_at desc`)).rows;
@@ -112,6 +112,11 @@ export class StockToolsController{
   @RequirePermission('fiscal.manage')
   warehouse(@Ctx() c:BusinessContext,@Param('id',ParseUUIDPipe) id:string,@Body(new ZodPipe(destination)) b:z.infer<typeof destination>){
     return this.db.inBusiness(c.userId,c.businessId,async tx=>{
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('branches:' || ${c.businessId}))`);
+      if((await tx.execute(sql`select 1 from fiscal_devices d join business_branches x
+        on (x.number=d.branch_id or x.warehouse_id=${b.warehouse}) where d.id=${id}
+        and (x.number<>d.branch_id or x.warehouse_id is distinct from ${b.warehouse}::uuid)`)).rowCount)
+        throw new BadRequestException('POS-i duhet të përdorë magazinën e degës së vet');
       if(!(await tx.execute(sql`select id from fiscal_devices where id=${id} and active`)).rowCount)throw new BadRequestException('Pajisja nuk u gjet.');
       if(b.warehouse){
         if(!(await tx.execute(sql`select id from warehouses where id=${b.warehouse} and active`)).rowCount)throw new BadRequestException('Magazina nuk u gjet.');

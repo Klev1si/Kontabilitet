@@ -245,12 +245,22 @@ export class FiscalService {
     );
   }
 
+  private async validateBranch(tx:Tx,c:BusinessContext,number:number,register:string,device?:string){
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('branches:' || ${c.businessId}))`);
+    const mismatch=await tx.execute(sql`select 1 from business_branches b
+      where (b.number=${number} and b.register_id<>${register}) or (b.number<>${number} and b.register_id=${register})
+      or exists(select 1 from pos_warehouses p where p.device_id=${device??null}::uuid and
+        ((p.warehouse_id=b.warehouse_id and b.number<>${number}) or (b.number=${number} and p.warehouse_id<>b.warehouse_id)))`);
+    if(mismatch.rowCount)throw new BadRequestException('Kontrollo arkën dhe magazinën e caktuar për degën e POS-it');
+  }
+
   /**
    * Regjistron një POS. Në mjedisin test/prodhim ndjek procedurën e ATK-së: verifikimi me numrin e fiskalizimit,
    * CSR me çelësin e ri dhe nënshkrimi i saj nga ATK. Thirrjet te ATK bëhen jashtë transaksionit të bazës.
    */
   async createDevice(ctx: BusinessContext, input: z.infer<typeof DeviceSchema>) {
     const pre = await this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      await this.validateBranch(tx,ctx,input.branchId,input.cashRegisterId);
       const s = await this.settings(tx, ctx.businessId);
       const [b] = await tx.select({ nui: businesses.nui, name: businesses.name }).from(businesses).where(eq(businesses.id, ctx.businessId));
       const [dup] = await tx.select({ id: fiscalDevices.id }).from(fiscalDevices).where(and(
@@ -293,6 +303,7 @@ export class FiscalService {
     }
     const k = keys!;
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      await this.validateBranch(tx,ctx,input.branchId,input.cashRegisterId);
       const [d] = await tx.insert(fiscalDevices).values({
         businessId: ctx.businessId, environment: pre.s.environment, ...input,
         privateKeyEnc: k.ref, publicKeyPem: k.publicKeyPem, certificatePem, createdBy: ctx.userId,
@@ -304,6 +315,9 @@ export class FiscalService {
 
   updateDevice(ctx: BusinessContext, id: string, input: z.infer<typeof DeviceUpdateSchema>) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+      const [current]=await tx.select({number:fiscalDevices.branchId,register:fiscalDevices.cashRegisterId,active:fiscalDevices.active})
+        .from(fiscalDevices).where(eq(fiscalDevices.id,id)).for('update');
+      if(current && (input.active??current.active))await this.validateBranch(tx,ctx,current.number,input.cashRegisterId??current.register,id);
       if (input.active) {
         const [device] = await tx.select({ environment: fiscalDevices.environment, publicKeyPem: fiscalDevices.publicKeyPem,
           certificatePem: fiscalDevices.certificatePem }).from(fiscalDevices).where(eq(fiscalDevices.id, id));
@@ -340,13 +354,13 @@ export class FiscalService {
    * Shitja brenda një transaksioni. Me `issuedAt` (regjistrimi i kuponit nga blloku rezervë) kuponi merr
    * kohën dhe datën e shkruar në letër: libri kryesor, TVSH-ja dhe magazina shkojnë në atë ditë.
    */
-  async issueSaleTx(tx: Tx, ctx: BusinessContext, input: CouponInput, issuedAt?: Date) {
+  async issueSaleTx(tx: Tx, ctx: BusinessContext, input: CouponInput, issuedAt?: Date, diningOrder=false) {
     const device = await this.device(tx, input.deviceId);
     const vs = await loadVatStatus(tx, ctx.businessId);
     if (!vatActiveOn(vs, kosovoDate(issuedAt ?? new Date())) && input.items.some((i) => i.tax === '8' || i.tax === '18')) {
       throw new BadRequestException('Biznesi nuk është në TVSH: artikujt janë të përjashtuar (A)');
     }
-    if (!ctx.permissions.includes('fiscal.price')) input = await this.fromCatalog(tx, input, !issuedAt);
+    if (!ctx.permissions.includes('fiscal.price')) input = await this.fromCatalog(tx, input, !issuedAt, diningOrder?null:device.branchId);
     const items: CouponItemInput[] = input.items.map((i) => {
       const qty = toUnits(i.quantity, 3);
       const price4 = toUnits(i.unitPrice, 4);
@@ -370,8 +384,10 @@ export class FiscalService {
    * (kur biznesi ka artikuj; pa listë, si në shërbime, shkruan artikullin vetë). Emri dhe njësia merren nga lista.
    * Shitjet pa lidhje dhe nga blloku (`checkPrice` = false) mbajnë çmimin e çastit të shitjes.
    */
-  private async fromCatalog(tx: Tx, input: CouponInput, checkPrice: boolean): Promise<CouponInput> {
-    const catalog = await tx.select({ id: itemsTable.id, name: itemsTable.name, unit: itemsTable.unit, salePrice: itemsTable.salePrice })
+  private async fromCatalog(tx: Tx, input: CouponInput, checkPrice: boolean, branch:number|null): Promise<CouponInput> {
+    const catalog = await tx.select({ id: itemsTable.id, name: itemsTable.name, unit: itemsTable.unit,
+      salePrice: sql<string>`coalesce((select p.price from branch_prices p join business_branches b on b.id=p.branch
+        where b.number=${branch}::int and p.item_id=items.id),items.sale_price)::text` })
       .from(itemsTable).where(eq(itemsTable.active, true));
     if (!catalog.length) return input;
     const byId = new Map(catalog.map((c) => [c.id, c]));
@@ -788,12 +804,15 @@ export class FiscalService {
     });
   }
 
-  posItems(ctx: BusinessContext) {
-    return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => tx.select({
+  async posItems(ctx: BusinessContext) {
+    const rows=await this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => tx.select({
       id: itemsTable.id, code: itemsTable.code, barcode: itemsTable.barcode, name: itemsTable.name, unit: itemsTable.unit,
       vatRate: itemsTable.vatRate, salePrice: itemsTable.salePrice,
+      branchPrices:sql<Record<string,string>|null>`(select json_object_agg(b.number::text,p.price::text) from branch_prices p
+        join business_branches b on b.id=p.branch where p.item_id=items.id)`,
       packs:sql`(select json_agg(json_build_object('label',u.label,'barcode',u.barcode,'factor',u.factor::text) order by u.label) from stock_units u where u.item_id=items.id)`,
     }).from(itemsTable).where(eq(itemsTable.active, true)).orderBy(asc(itemsTable.code)));
+    return rows.map(({branchPrices,...item})=>branchPrices?{...item,branchPrices}:item);
   }
 
   async recordPrint(ctx: BusinessContext, id: string) {

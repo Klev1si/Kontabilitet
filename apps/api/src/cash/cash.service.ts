@@ -84,7 +84,11 @@ export class CashService {
 
   /** E para merr 1100; të tjerat 1101–1109 ("Arka · emri"). */
   createRegister(ctx: BusinessContext, input: z.infer<typeof RegisterSchema>) {
-    return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
+    return this.dbs.inBusiness(ctx.userId, ctx.businessId, tx => this.createRegisterTx(tx,ctx,input));
+  }
+
+  async createRegisterTx(tx:Tx,ctx:BusinessContext,input:z.infer<typeof RegisterSchema>){
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('register:' || ${ctx.businessId}))`);
       const used = new Set((await tx.select({ id: cashRegisters.ledgerAccountId }).from(cashRegisters)).map((r) => r.id));
       const cashish = await tx.select().from(accounts).where(sql`${accounts.code} like '110%'`).orderBy(asc(accounts.code));
       let ledgerAccountId = cashish.find((a) => a.code === '1100' && !used.has(a.id) && a.isPostable)?.id;
@@ -100,7 +104,6 @@ export class CashService {
       await this.ledger.audit(tx, ctx, 'create', 'cash_register', id, input);
       const [c] = await tx.select().from(cashRegisters).where(eq(cashRegisters.id, id));
       return c;
-    });
   }
 
   // ---------- Mandatet ----------

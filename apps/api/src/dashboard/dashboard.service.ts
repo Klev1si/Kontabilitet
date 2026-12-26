@@ -140,7 +140,7 @@ export class DashboardService {
       const out = [];
       for (const b of rows) {
         const access = await resolveAccess(tx, userId, b.id);
-        if (access) out.push({ ...b, access });
+        if (access && access.role!=='branch_manager') out.push({ ...b, access });
       }
       return out;
     });

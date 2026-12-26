@@ -117,6 +117,11 @@ export class InventoryService {
       if (!cur) throw new NotFoundException('Magazina nuk u gjet');
       if (input.isDefault && !(input.active ?? cur.active)) throw new BadRequestException('Një magazinë joaktive nuk bëhet kryesore');
       if (input.isDefault) await tx.update(warehouses).set({ isDefault: false }).where(eq(warehouses.isDefault, true));
+      if(input.active===false){
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('branches:' || ${ctx.businessId}))`);
+        if((await tx.execute(sql`select 1 from business_branches where warehouse_id=${id}`)).rowCount)
+          throw new BadRequestException('Magazina e degës nuk mund të çaktivizohet');
+      }
       if (input.active === false && (input.isDefault ?? cur.isDefault)) throw new BadRequestException('Magazina kryesore nuk çaktivizohet; zgjidh një tjetër si kryesore');
       const [w] = await tx.update(warehouses).set(input).where(eq(warehouses.id, id)).returning();
       await this.ledger.audit(tx, ctx, 'update', 'warehouse', id, input);
@@ -562,8 +567,12 @@ export class InventoryService {
     const withItems = lines.filter((l) => l.itemId);
     if (!withItems.length) return null;
     await this.lock(tx, ctx);
-    const [route]=(await tx.execute<{id:string}>(sql`select p.warehouse_id as id from fiscal_coupons c join pos_warehouses p on p.device_id=c.device_id where c.id=${couponId}`)).rows;
+    const [route]=(await tx.execute<{id:string}>(sql`select coalesce(b.warehouse_id,p.warehouse_id) as id from fiscal_coupons c
+      join fiscal_devices d on d.id=c.device_id left join business_branches b on b.number=d.branch_id
+      left join pos_warehouses p on p.device_id=d.id where c.id=${couponId} and coalesce(b.warehouse_id,p.warehouse_id) is not null`)).rows;
     const wh = route?await this.warehouse(tx,route.id):await this.defaultWarehouse(tx, ctx);
+    if(!route && (await tx.execute(sql`select 1 from business_branches where warehouse_id=${wh.id}`)).rowCount)
+      throw new BadRequestException('Magazina kryesore i takon një dege tjetër. Cakto magazinën e këtij POS-i te Inventari');
     const moves = await this.expandRecipes(tx, withItems.map((l) => ({ itemId: l.itemId!, quantity: new Decimal(l.quantity) })), wh.id);
     if (!moves.length) return null;
     return this.post(tx, ctx, { kind: 'pos', date, warehouseId: wh.id, couponId, description: `Kupon fiskal nr. ${couponNo}`, moves });

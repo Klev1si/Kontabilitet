@@ -647,6 +647,10 @@ Te **Banka**, për çdo llogari: "Lidh me bankën". Transaksionet merren vetë d
 
 [Udhëzuesi i Fazës 6](docs/menaxhimi-financiar.md) për buxhetin, parashikimin e parasë, marzhet, degët, konsolidimin, rentabilitetin dhe raportet me email.
 
+## Degët e biznesit
+
+[Udhëzuesi i Fazës 7](docs/deget.md) për degët, menaxherët, stafin, arkat, magazinat, transferimet dhe çmimet e POS-it.
+
 ## Struktura
 
 ```

@@ -67,6 +67,7 @@ export class BusinessGuard implements CanActivate {
       throw new ForbiddenException('Tavolinat përdoren vetëm për restorante dhe bare.');
     }
     const needed = this.reflector.getAllAndOverride<Permission[] | undefined>(REQUIRED_PERMISSION, [ctx.getHandler(), ctx.getClass()]);
+    if(access.role==='branch_manager' && !needed?.includes('branches.local')) throw new ForbiddenException('Qasja kufizohet te dega juaj');
     if (needed && !needed.some((p) => access.permissions.includes(p))) {
       throw new ForbiddenException(`Roli juaj nuk lejon ${PERMISSION_LABELS[needed[0]]}`);
     }

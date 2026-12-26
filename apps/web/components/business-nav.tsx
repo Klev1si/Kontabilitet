@@ -44,7 +44,8 @@ const NAV: Entry[] = [
       { href: 'cash', label: 'Arka', perm: 'cash.read' },
     ],
   },
-  { href: 'hr', label: 'Personeli', perm: ['payroll.manage','hr.self'] },
+  { href: 'branches', label: 'Degët', perm: ['branches.manage','branches.local'] },
+      { href: 'hr', label: 'Personeli', perm: ['payroll.manage','hr.self'] },
   { href: 'payroll', label: 'Pagat', perm: 'payroll.read' },
   {
     label: 'Tatimet',

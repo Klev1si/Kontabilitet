@@ -506,7 +506,7 @@ export class DiningController {
       if(input.cardPart) payments.push({kind:'card',amount:input.cardPart});
       const sale = CouponSchema.safeParse({ deviceId: input.device, items: paid, payments });
       if (!sale.success) throw new BadRequestException('Kontrollo emrin, njësinë dhe çmimin e artikujve para pagesës.');
-      const couponId = await this.fiscal.issueSaleTx(tx, actor, sale.data);
+      const couponId = await this.fiscal.issueSaleTx(tx, actor, sale.data, undefined, true);
       if(rest.length) {
         const [receipt]=(await tx.execute<{id:string}>(sql`insert into dining_orders(business_id,shift_id,table_no,guests,note,lines,total,coupon_id,payment,finished,opened,card_part)
           select business_id,shift_id,table_no,guests,note,${JSON.stringify(paid)}::jsonb,${due.toFixed(2)},${couponId},

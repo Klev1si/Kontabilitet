@@ -652,6 +652,13 @@
       "when": 1798000000092,
       "tag": "0092_finance",
       "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1798000000093,
+      "tag": "0093_branches",
+      "breakpoints": true
     }
   ]
 }
