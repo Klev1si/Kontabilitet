@@ -164,7 +164,8 @@ export function InvoiceForm({ commercial, businessId, kind, invoice, documentId,
     })) ?? [],
   );
 
-  const [terms,setTerms]=useState<{client:string;prices:Record<string,string>;limit:string|null;debt:string}>();
+  const [applied,setApplied]=useState<string>();
+  const [terms,setTerms]=useState<{client:string;personalDiscount?:string|null;prices:Record<string,string>;limit:string|null;debt:string}>();
   const prices=terms?.client===partnerId ? terms.prices : {};
   const [repricing,setRepricing]=useState(false);
   const [termsPending,setTermsPending]=useState(false);
@@ -172,7 +173,7 @@ export function InvoiceForm({ commercial, businessId, kind, invoice, documentId,
     if(kind!=='sales'||!partnerId){setTermsPending(false);return;}
     setTermsPending(true);
     let active=true;
-    api<{prices:Record<string,string>;limit:string|null;debt:string}>('/businesses/'+businessId+'/commercial/terms/'+partnerId)
+    api<{personalDiscount?:string|null;prices:Record<string,string>;limit:string|null;debt:string}>('/businesses/'+businessId+'/commercial/terms/'+partnerId)
       .then(data=>{if(active){setTerms({...data,client:partnerId});setTermsPending(false)}},()=>{if(active){setTermsPending(false);setError('Çmimet e klientit nuk u ngarkuan. Kontrollo çmimet para ruajtjes.')}});
     return ()=>{active=false};
   },[businessId,kind,partnerId]);
@@ -238,6 +239,10 @@ export function InvoiceForm({ commercial, businessId, kind, invoice, documentId,
   const relevantPartners = partners.filter((p) => (kind === 'sales' ? p.isCustomer : p.isSupplier) || p.id === invoice?.partnerId);
 
   function choosePartner(id: string, partner?: Partner) {
+    if(id!==partnerId && applied){
+      setLines(rows=>rows.map(l=>l.discountPercent===applied?{...l,discountPercent:'0'}:l));
+      setApplied(undefined);
+    }
     if(kind==='sales' && id!==partnerId && !source){
       setTerms(undefined);
       setRepricing(!!id);
@@ -709,6 +714,13 @@ export function InvoiceForm({ commercial, businessId, kind, invoice, documentId,
         {!vatAllowed && <p className="mt-2 text-sm text-slate-500">Biznesi nuk është i regjistruar për TVSH, kështu faturat e shitjes kanë TVSH 0%.</p>}
       </div>
 
+      {terms?.client===partnerId && terms.personalDiscount && Number(terms.personalDiscount)>0 &&
+        <button type="button" className="btn-secondary" onClick={()=>{
+          if(lines.some(l=>Number(l.discountPercent)>0)&&!window.confirm('Të zëvendësohen zbritjet në të gjithë rreshtat aktualë?'))return;
+          const discountPercent=terms.personalDiscount!;
+          setApplied(discountPercent);
+          setLines(rows=>rows.map(l=>({...l,discountPercent})));
+        }}>Apliko zbritjen personale {Number(terms.personalDiscount)}% në rreshtat aktualë</button>}
       {terms?.client===partnerId && terms.limit!==null && <p className="card text-sm">
         Borxhi aktual {eur(terms.debt)} € · Limiti {eur(terms.limit)} €
         {round2(Number(terms.debt)+totals.total)>Number(terms.limit) && <strong className="block text-amber-800">Kjo shitje do ta tejkalonte limitin e kreditit.</strong>}

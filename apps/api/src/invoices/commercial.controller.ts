@@ -143,10 +143,10 @@ export class CommercialController {
   @Get('terms/:partner')
   terms(@Ctx() c:BusinessContext,@Param('partner',ParseUUIDPipe) partner:string){
     return this.db.inBusiness(c.userId,c.businessId,async tx=>{
-      const [data]=(await tx.execute(sql`select t.credit_limit as "limit",coalesce(t.prices,'{}'::jsonb) as prices,
+      const [data]=(await tx.execute(sql`select c.discount as "personalDiscount",t.credit_limit as "limit",coalesce(t.prices,'{}'::jsonb) as prices,
         coalesce((select sum(i.total-coalesce((select sum(p.amount) from invoice_payments p where p.invoice_id=i.id),0))
         from invoices i where i.partner_id=a.id and i.kind='sales' and i.status='issued'),0)::text as debt
-        from partners a left join sales_terms t on t.partner_id=a.id where a.id=${partner}`)).rows;
+        from partners a left join sales_terms t on t.partner_id=a.id left join crm_profiles c on c.partner=a.id where a.id=${partner}`)).rows;
       if(!data) throw new NotFoundException('Klienti nuk u gjet.');
       return data;
     });

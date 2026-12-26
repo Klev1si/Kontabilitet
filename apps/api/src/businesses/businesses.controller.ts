@@ -109,7 +109,7 @@ export class BusinessesController {
       const out = [];
       for (const b of rows) {
         const access=await resolveAccess(tx,req.userId,b.id);
-        out.push(access?.role==='branch_manager'
+        out.push(access?.role==='branch_manager'||access?.role==='sales_agent'
           ? {id:b.id,name:b.name,categoryKey:b.categoryKey,access}
           : {...b,access});
       }
@@ -140,11 +140,11 @@ export class BusinessesController {
 
   @Get('businesses/:businessId')
   @UseGuards(BusinessGuard)
-  @RequirePermission('business.read','branches.local')
+  @RequirePermission('business.read','branches.local','crm.agent')
   get(@Ctx() ctx: BusinessContext) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const [b] = await tx.select().from(businesses).where(eq(businesses.id, ctx.businessId));
-      if(ctx.role==='branch_manager') return {id:b.id,name:b.name,categoryKey:b.categoryKey,access:{role:ctx.role,permissions:ctx.permissions}};
+      if(ctx.role==='branch_manager'||ctx.role==='sales_agent') return {id:b.id,name:b.name,categoryKey:b.categoryKey,access:{role:ctx.role,permissions:ctx.permissions}};
       return { ...b, access: { role: ctx.role, permissions: ctx.permissions } };
     });
   }

@@ -23,6 +23,7 @@ const ROUTES: [RegExp, Need][] = [
   [/^inventory(\/|$)/, 'inventory.read'],
   [/^bank(\/|$)/, 'bank.read'],
   [/^cash(\/|$)/, 'cash.read'],
+  [/^crm$/, ['partners.manage','crm.agent']],
   [/^branches$/, ['branches.manage','branches.local']],
   [/^hr$/, ['hr.self','payroll.manage']],
   [/^payroll(\/|$)/, 'payroll.read'],
