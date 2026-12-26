@@ -124,6 +124,8 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     ], [{ kind: 'cash', amount: '5' }, { kind: 'card', amount: '2.50' }]);
     expect(r.status).toBe(201);
     c.a = r.body.id;
+    const byBranch=await http.get(`/businesses/${b}/finance?year=${today.slice(0,4)}&month=${today.slice(5,7)}`).expect(200);
+    expect(byBranch.body.branches[0]).toMatchObject({id:'1',revenue:'6.59',count:1});
     expect(r.body).toMatchObject({ dailyNo: 1, printed: false, issuedOffline: false,
       operatorCode: expect.stringMatching(/^[A-F0-9]{12}$/), receiptHeader: { name: expect.any(String) } });
     expect(r.body).toMatchObject({
@@ -187,6 +189,8 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
     }
     const r = await http.post(`/businesses/${b}/fiscal/coupons/${c.a}/cancel`).send({ reason: 'Gabim në shitje' });
     expect(r.status).toBe(201);
+    const branches=await http.get(`/businesses/${b}/finance?year=${today.slice(0,4)}&month=${today.slice(5,7)}`).expect(200);
+    expect(branches.body.branches[0].revenue).toBe('0.00');
     expect(r.body).toMatchObject({ couponNo: 2, dailyNo: 2, cancellationReason: 'Gabim në shitje', type: 'cancel', total: '7.50', status: 'sent', related: { couponNo: 1, type: 'sale' } });
     expect(r.body.items.map((i: { categoryId: number }) => i.categoryId)).toEqual([45, 1]);
     expect((await tb())['1100']).toEqual(['5.00', '5.00']);

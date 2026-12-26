@@ -68,7 +68,8 @@ export class AnalyticsService {
       const previousPosition = await this.position(tx, prev.to);
       const sales = await this.partners(tx, 'sales', from, to, prev);
       const purchases = await this.partners(tx, 'purchase', from, to, prev);
-      const items = await this.items(tx, from, to);
+      const {count,top,lowMargin}=await this.items(tx, from, to);
+      const items={count,top,lowMargin};
       const expenses = await this.expenses(tx, from, to, prev);
       const forecast = await this.forecast(tx, to > today ? to : today, position.cash);
       const n = days(from, to);
@@ -97,7 +98,7 @@ export class AnalyticsService {
   }
 
   /** Fitimi/humbja nga libri kryesor, pa regjistrimet e mbylljes së vitit. */
-  private async pnl(tx: Tx, from: string, to: string): Promise<Pnl> {
+  async pnl(tx: Tx, from: string, to: string): Promise<Pnl> {
     const [r] = (await tx.execute<{ revenue: string; cogs: string; opex: string; tax: string }>(sql`
       select coalesce(sum(case when a.type = 'revenue' then l.credit - l.debit end), 0)::text as revenue,
              coalesce(sum(case when a.code = ${COGS} then l.debit - l.credit end), 0)::text as cogs,
@@ -141,7 +142,7 @@ export class AnalyticsService {
   }
 
   /** Paraja, borxhet dhe detyrimet në një datë (faturat e lëshuara minus pagesat deri atëherë). */
-  private async position(tx: Tx, date: string) {
+  async position(tx: Tx, date: string) {
     const [r] = (await tx.execute<Record<string, string>>(sql`
       with open as (
         select i.kind, coalesce(i.due_date, i.issue_date) as due,
@@ -185,7 +186,7 @@ export class AnalyticsService {
     if (kind === 'sales') {
       const pos = (f: string, t: string) => sql`
         select coalesce(sum(case when c.type = 'sale' then c.total_no_tax else -c.total_no_tax end), 0)::numeric(18,2)::text as amount
-          from fiscal_coupons c join fiscal_settings s on s.environment = c.environment where c.date between ${f}::date and ${t}::date`;
+          from fiscal_coupons c left join fiscal_settings s on s.business_id=c.business_id where c.environment=coalesce(s.environment,'simulation') and c.date between ${f}::date and ${t}::date`;
       const [a] = (await tx.execute<{ amount: string }>(pos(from, to))).rows;
       const [b] = (await tx.execute<{ amount: string }>(pos(prev.from, prev.to))).rows;
       if (!D(a.amount).isZero() || !D(b.amount).isZero())
@@ -198,7 +199,7 @@ export class AnalyticsService {
   }
 
   /** Marzhi sipas artikullit: të hyrat neto (fatura, kupon, minus kthimet) dhe kosto nga daljet e magazinës. */
-  private async items(tx: Tx, from: string, to: string) {
+  async items(tx: Tx, from: string, to: string) {
     const rows = (await tx.execute<{ id: string; code: string; name: string; unit: string; qty: string; revenue: string; cost: string }>(sql`
       with rev as (
         select l.item_id, l.quantity as qty, l.net as revenue from invoice_lines l join invoices i on i.id = l.invoice_id
@@ -209,8 +210,8 @@ export class AnalyticsService {
         union all
         select ci.item_id, case when c.type = 'sale' then ci.quantity else -ci.quantity end,
                (case when c.type = 'sale' then 1 else -1 end) * round(ci.total / (1 + case ci.tax when '18' then 0.18 when '8' then 0.08 else 0 end), 2)
-          from fiscal_coupon_items ci join fiscal_coupons c on c.id = ci.coupon_id join fiscal_settings s on s.environment = c.environment
-         where ci.item_id is not null and c.date between ${from}::date and ${to}::date),
+          from fiscal_coupon_items ci join fiscal_coupons c on c.id = ci.coupon_id left join fiscal_settings s on s.business_id=c.business_id
+         where c.environment=coalesce(s.environment,'simulation') and ci.item_id is not null and c.date between ${from}::date and ${to}::date),
       cost as (
         select coalesce(m.sold_item_id, m.item_id) as item_id, -sum(m.value) as cost from stock_movements m join stock_documents d on d.id = m.document_id
          where d.kind in ('sale', 'pos', 'sale_return', 'pos_return') and m.date between ${from}::date and ${to}::date group by 1)
@@ -223,7 +224,7 @@ export class AnalyticsService {
       return { ...r, margin: money(margin), marginPct: pct(margin, D(r.revenue)) };
     });
     const lowMargin = all.filter((r) => D(r.revenue).gt(0) && r.marginPct !== null && r.marginPct < 10).slice(0, 5);
-    return { count: all.length, top: all.slice(0, 15), lowMargin };
+    return { count: all.length, top: all.slice(0, 15), lowMargin, all };
   }
 
   private async expenses(tx: Tx, from: string, to: string, prev: { from: string; to: string }) {
@@ -247,11 +248,16 @@ export class AnalyticsService {
    * Parashikimi i parasë për 8 javë: hyrjet nga borxhet e klientëve sipas afatit (të vonuarat në javën e parë),
    * daljet për furnitorët, pagat (mesatarja e 3 muajve të fundit, më 15), TVSH-ja e pagueshme (më 20) dhe afatet e veta me shumë.
    */
-  private async forecast(tx: Tx, today: string, cash: string) {
-    const weeks = Array.from({ length: 8 }, (_, i) => ({ start: addDays(today, i * 7), end: addDays(today, i * 7 + 6), inflow: D(0), outflow: D(0), items: [] as { label: string; amount: string; kind: 'in' | 'out' }[] }));
-    const end = weeks[7].end;
+  async forecast(tx: Tx, today: string, cash: string, extended=false) {
+    const weeks = Array.from({ length: extended?13:8 }, (_, i) => ({ start: addDays(today, i * 7), end: addDays(today, i * 7 + 6), inflow: D(0), outflow: D(0), items: [] as { label: string; amount: string; kind: 'in' | 'out' }[] }));
+    const end = extended?addDays(today,89):weeks[7].end;
+    const horizons=[30,60,90].map(days=>({days,end:addDays(today,days-1),inflow:D(0),outflow:D(0)}));
     const put = (date: string, amount: Decimal, label: string, kind: 'in' | 'out') => {
       if (amount.lte(0) || date > end) return;
+      for(const horizon of horizons) if(date<=horizon.end){
+        if(kind==='in') horizon.inflow=horizon.inflow.plus(amount);
+        else horizon.outflow=horizon.outflow.plus(amount);
+      }
       const w = weeks.find((x) => date <= x.end) ?? weeks[0];
       if (kind === 'in') w.inflow = w.inflow.plus(amount);
       else w.outflow = w.outflow.plus(amount);
@@ -306,7 +312,9 @@ export class AnalyticsService {
       return { start: w.start, end: w.end, inflow: money(w.inflow), outflow: money(w.outflow), balance: money(balance), items: w.items.sort((a, b) => D(b.amount).comparedTo(a.amount)).slice(0, 6) };
     });
     const low = out.reduce((m, w) => (D(w.balance).lt(m.balance) ? w : m), out[0]);
-    return { start: money(cash), weeks: out, lowest: { week: low.start, balance: low.balance }, doubtful: money(doubtful) };
+    return { start: money(cash), horizons:horizons.filter(()=>extended).map(h=>({
+      days:h.days,end:h.end,inflow:money(h.inflow),outflow:money(h.outflow),balance:money(D(cash).plus(h.inflow).minus(h.outflow))
+    })), weeks: out, lowest: { week: low.start, balance: low.balance }, doubtful: money(doubtful) };
   }
 
   private insights(a: {

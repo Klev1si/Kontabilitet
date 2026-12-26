@@ -643,6 +643,10 @@ Te **Banka**, për çdo llogari: "Lidh me bankën". Transaksionet merren vetë d
 
 [Udhëzuesi i Fazës 5](docs/automatizimi.md) për planet, shabllonet, bankën, valutat, miratimet, kontrollin mujor dhe qendrat e kostos.
 
+## Menaxhimi financiar
+
+[Udhëzuesi i Fazës 6](docs/menaxhimi-financiar.md) për buxhetin, parashikimin e parasë, marzhet, degët, konsolidimin, rentabilitetin dhe raportet me email.
+
 ## Struktura
 
 ```

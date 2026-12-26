@@ -75,6 +75,7 @@ const NAV: Entry[] = [
     label: 'Raportet',
     items: [
       { href: 'reports', label: 'Raportet financiare', also: ['trial-balance'], perm: 'reports.read' },
+      { href: 'finance', label: 'Menaxhimi financiar', perm: 'reports.read' },
       { href: 'analytics', label: 'Analitika', perm: 'reports.read' },
     ],
   },

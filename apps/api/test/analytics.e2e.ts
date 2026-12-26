@@ -15,6 +15,7 @@ describe('Analitika', () => {
   let cashier: ReturnType<typeof request.agent>;
   let outsider: ReturnType<typeof request.agent>;
   let b: string;
+  let ownerUser:string,firm:string;
   let acc: Record<string, string>;
   const ids: Record<string, string> = {};
 
@@ -39,6 +40,8 @@ describe('Analitika', () => {
     await app.init();
     const o = await reg('Zyra Analitika', 'Mira Analiste', 'zyra-analitika@test.ks');
     office = o.agent;
+    ownerUser=o.userId;
+    firm=o.firmId;
     b = (await office.post('/businesses').send({ firmId: o.firmId, name: 'Kafeteria Analitika', nui: '811330001', categoryKey: 'retail', vatRegistered: true })).body.id;
     acc = Object.fromEntries((await office.get(`/businesses/${b}/accounts`)).body.map((a: { code: string; id: string }) => [a.code, a.id]));
     const w = await reg('Pronari Analitika', 'Pronari', 'pronari-analitika@test.ks');
@@ -68,7 +71,67 @@ describe('Analitika', () => {
     expect((await cash({ kind: 'receipt', date: '2026-11-20', description: 'Hoteli paguan', allocations: [{ invoiceId: ids.saleA, amount: '94.40' }] })).status).toBe(201);
   });
 
+  const finance=()=>`/businesses/${b}/finance`;
+  const report=async()=> (await office.get(finance()+'?year=2026&month=11').expect(200)).body;
+
+  it('buxheti, marzhi bruto, pika e rentabilitetit dhe lejet',async()=>{
+    const plan={year:2026,account:acc['4100'],amounts:'1200.01',variable:false,version:0};
+    await owner.post(finance()+'/budget').send(plan).expect(403);
+    await cashier.get(finance()+'?year=2026').expect(403);
+    await office.post(finance()+'/budget').send(plan).expect(201);
+    await office.post(finance()+'/budget').send(plan).expect(409);
+    await office.post(finance()+'/budget').send({...plan,account:acc['5300'],amounts:Array(12).fill('120')}).expect(201);
+    const r=await report();
+    expect(r.budget.real).toMatchObject({revenue:'200.00',expense:'132.00',result:'68.00',point:{target:'119.05',variable:'32.00',fixed:'100.00'}});
+    expect(r.budget.planned.result).toBe('-20.00');
+    expect(r.budget.rows.find((x:{code:string})=>x.code==='4100').plan[0]).toBe('100.01');
+    expect(r.products[0]).toMatchObject({margin:'48.00',marginPct:60});
+    expect(r.customers.find((x:{id:string})=>x.id===ids.hotel)).toMatchObject({margin:'48.00',revenue:'80.00',cost:'32.00'});
+    expect(r.forecast.horizons.map((x:{days:number})=>x.days)).toEqual([30,60,90]);
+    for(const h of r.forecast.horizons)expect(Number(h.balance)).toBeCloseTo(Number(r.forecast.start)+Number(h.inflow)-Number(h.outflow));
+    expect((await office.get(finance()+'?year=2026')).body.budget.planned.revenue).toBe('1200.01');
+  });
+
+  it('përmbledh vetëm bizneset ku përdoruesi ka leje për raporte',async()=>{
+    await office.post('/businesses').send({firmId:firm,name:'Biznesi tjetër',categoryKey:'retail',vatRegistered:true}).expect(201);
+    const url=finance()+'/group?year=2026&month=11';
+    const group=(await office.get(url).expect(200)).body;
+    expect(group.rows).toHaveLength(2);
+    expect(group.totals).toMatchObject({result:'68.00',cash:'594.40'});
+    expect((await owner.get(url).expect(200)).body.rows).toHaveLength(1);
+    await cashier.get(url).expect(403);
+  });
+
+  it('raporti personal me email dërgohet vetëm një herë dhe vetëm në adresën e llogarisë',async()=>{
+    const {FinanceScheduler,delivery}=await import('../src/analytics/finance-mail');
+    const {Mailer}=await import('../src/reminders/mailer');
+    const {DbService}=await import('../src/db/db.service');
+    const {sql}=await import('drizzle-orm');
+    expect(delivery('2024-03-01','monthly')).toEqual({from:'2024-02-01',to:'2024-02-29',next:'2024-04-01'});
+    expect(delivery('2026-12-07','weekly').from).toBe('2026-11-30');
+    vi.stubEnv('SMTP_URL','json');
+    const send=vi.spyOn(Mailer.prototype,'send').mockResolvedValue({status:'sent'});
+    const payload={frequency:'monthly',active:true,email:'other@test.ks'};
+    await office.post(finance()+'/mail').send(payload).expect(201);
+    expect((await owner.get(finance()+'?year=2026')).body.subscriptions).toEqual([]);
+    const moved=await app.get(DbService).inBusiness(ownerUser,b,tx=>tx.execute(sql`update finance_mail set next_day='2020-01-01' returning user_id`));
+    expect(moved.rows).toEqual([{user_id:ownerUser}]);
+    const due=await app.get(DbService).db.execute(sql`select * from app_finance_due()`);
+    expect(due.rows).toContainEqual({user_id:ownerUser,business_id:b,frequency:'monthly'});
+    const jobs=app.get(FinanceScheduler);
+    await Promise.all([jobs.tick(),jobs.tick()]);
+    expect((await report()).subscriptions[0]).toMatchObject({state:'sent'});
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0][0]).toMatchObject({to:'zyra-analitika@test.ks',text:expect.stringContaining('68.00 €')});
+    await office.post(finance()+'/mail').send({...payload,active:false}).expect(201);
+    expect((await report()).subscriptions[0]).toMatchObject({active:false,state:'sent'});
+    send.mockRestore();
+    vi.unstubAllEnvs();
+  });
+
   afterAll(async () => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     vi.useRealTimers();
     await app?.close();
   });
