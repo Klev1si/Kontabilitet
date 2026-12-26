@@ -10,7 +10,7 @@ import { ENV_LABEL, kosovoTime, type FiscalEnv } from '@/lib/fiscal';
 import { MenuSettings, Photo, type Item } from './dining-menu';
 import { Receipt } from './[couponId]/receipt';
 
-type Staff = { id: string; name: string; enabled: boolean; badge: boolean };
+type Staff = { terminalOnly: boolean; id: string; name: string; enabled: boolean; badge: boolean };
 type Shift = { id: string; name: string; environment: FiscalEnv; opened: string; closed: string | null;
   cash: string; card: string; counted: string | null; difference: string | null; pending: number; receipts: number };
 type Overview = { reservations:Booking[]; open:{id:string;revision:number;from:string;table:number;total:string}[]; terminal: boolean; manager: boolean; staff: Staff[]; tables: number; shifts: Shift[] };
@@ -45,6 +45,7 @@ export function DiningPanel() {
   const [session, setSession] = useState<Session>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [added,setAdded]=useState('');
   const [waiter, choose] = useState('');
   const reload = useCallback(async () => {
     setInfo(await api<Overview>(root, { cache: 'no-store' }));
@@ -61,6 +62,7 @@ export function DiningPanel() {
   async function submit(path: string, json: object) {
     setBusy(true);
     setError('');
+    setAdded('');
     try {
       const result = await api<{token?:string}>(root+'/'+path,{method:'POST',json});
       if (result.token) setSession({token:result.token,name:info!.staff.find(s=>s.id===waiter)!.name});
@@ -80,7 +82,7 @@ export function DiningPanel() {
     {!info && !error && <p>Duke ngarkuar…</p>}
     {info?.terminal && <div className="card mx-auto max-w-xl space-y-5">
       <h2 className="text-xl font-semibold">Kush po shërben?</h2>
-      {!info.tables || !info.staff.length ? <p>Administratori duhet të caktojë tavolinat dhe kodet e kamarierëve.</p> : <>
+      {!info.tables || !info.staff.length ? <p>Te “Pajisjet dhe cilësimet → Salla dhe qasja”, administratori duhet të { !info.tables && !info.staff.length ? 'ruajë tavolinat dhe të shtojë një kamarier me PIN' : !info.tables ? 'ruajë numrin e tavolinave' : 'shtojë një kamarier me PIN' }. Pastaj shtyp “Rifresko”.</p> : <>
         <div className="grid grid-cols-2 gap-3">{info.staff.map(person=>
           <button key={person.id} aria-pressed={person.id===waiter} disabled={busy} onClick={()=>choose(person.id)}
             className={`rounded-xl border p-5 text-left font-medium ${person.id===waiter?'border-blue-600 bg-blue-50 text-blue-900':'hover:border-blue-400'}`}>
@@ -147,7 +149,7 @@ export function DiningPanel() {
           <h2 className="text-lg font-semibold">Salla dhe qasja</h2>
           <Link href={`/b/${businessId}/users`} className="text-sm text-blue-700 underline">Përdoruesit</Link>
         </div>
-        <p className="text-sm text-slate-600">Arkëtari me llogari personale i hap tavolinat drejtpërdrejt. Vetëm për kompjuterin e përbashkët krijo llogari me rolin “Terminal gastronomia” dhe cakto kodet më poshtë.</p>
+        <p className="text-sm text-slate-600">Në kompjuterin e përbashkët përdor llogarinë “Terminal gastronomia”. Kamarierët zgjedhin emrin e tyre dhe hyjnë me PIN. Arkëtarët me llogari personale mund të hyjnë edhe drejtpërdrejt.</p>
         <form key={info.tables} className="flex flex-wrap items-end gap-3" onSubmit={e=>{
           e.preventDefault(); void submit('tables',{tables:Number(new FormData(e.currentTarget).get('tables'))});
         }}>
@@ -155,15 +157,39 @@ export function DiningPanel() {
           <button disabled={busy} className="btn">Ruaj tavolinat</button>
           <span className="py-2 text-sm">{info.tables} tavolina aktive</span>
         </form>
+        <div className="rounded-xl border p-4 space-y-3">
+          <h3 className="font-semibold">Kamarier i ri</h3>
+          <p className="text-sm">Vetëm për terminalin e këtij biznesi. Nuk nevojitet email ose ftesë.</p>
+          <form className="flex flex-wrap items-end gap-3" onSubmit={async e=>{
+            e.preventDefault();
+            if(busy) return;
+            const form=e.currentTarget;
+            const data=new FormData(form);
+            const name=String(data.get('name')).trim();
+            if(await submit('waiters',{name,pin:data.get('pin')})){
+              form.reset();
+              setAdded(name);
+            }
+          }}>
+            <label className="text-sm min-w-0 flex-1 basis-48">Emri i kamarierit
+              <input className="input mt-1" name="name" required maxLength={80} autoComplete="off" disabled={busy}/>
+            </label>
+            <label className="text-sm">PIN me 6 shifra
+              <input className="input mt-1 w-36" name="pin" type="password" inputMode="numeric" pattern="[0-9]{6}" required maxLength={6} autoComplete="new-password" disabled={busy}/>
+            </label>
+            <button className="btn" disabled={busy}>Shto kamarierin</button>
+          </form>
+          {added && <p role="status" className="text-sm font-medium">U shtua {added}. {info.tables?'Shtyp “Rifresko” në terminal për të parë emrin.':'Ruaj numrin e tavolinave për të hapur shërbimin.'}</p>}
+        </div>
         <p className="text-sm text-slate-600">Vendos PIN personal për secilin. Për NFC përdor lexues USB që shkruan kodin e kartelës (16–96 shkronja, shifra, - ose _). Ruajtja pa kartelë heq kodin e vjetër NFC.</p>
-        {!info.staff.length && <p>Nuk ka arkëtarë të regjistruar.</p>}
+        {!info.staff.length && <p>Nuk ka ende kamarierë të regjistruar.</p>}
         {info.staff.map(person=><form key={person.id} className="flex flex-wrap items-end gap-3 border-t pt-3" onSubmit={async e=>{
           e.preventDefault();
           const form=e.currentTarget;
           const data = new FormData(form);
           if (await submit('staff',{waiter:person.id,pin:data.get('pin'),badge:data.get('badge')||undefined})) form.reset();
         }}>
-          <div className="mr-auto py-1"><strong>{person.name}</strong><p className="text-xs">{person.enabled?person.badge?'PIN dhe NFC':'PIN aktiv':'Pa qasje'}</p></div>
+          <div className="mr-auto py-1"><strong>{person.name}</strong><p className="text-xs">{person.terminalOnly?'Vetëm terminal':'Llogari personale'} · {person.enabled?person.badge?'PIN dhe NFC':'PIN aktiv':'Pa qasje'}</p></div>
           <label className="text-sm">PIN i ri<input className="input mt-1 w-32" type="password" autoComplete="new-password" inputMode="numeric" required pattern="[0-9]{6}" maxLength={6} name="pin"/></label>
           <label className="text-sm">NFC (opsionale)<input className="input mt-1 w-44" type="password" autoComplete="off" name="badge" minLength={16} maxLength={96}/></label>
           <button className="btn" disabled={busy}>Ruaj qasjen</button>

@@ -37,6 +37,7 @@ async function run() {
       paid:[],environment:'simulation',shift:null,orders:[{table:2,guests:2,name:'Beni',opened:shift.opened,mine:null}]};
     const ticket={environment:'simulation',orderRevision:1,printId:null,printSent:false,id:'t1',table:3,station:'bar',qty:2,name:'Espresso',note:'Pa sheqer',waiter:'Ana',
       created:new Date().toISOString(),status:'new',version:1};
+    const staff=[{id:'a',name:'Ana',enabled:true}];
     let saved,locked=false,floorReads=0,orderRequests=0;
     await page.route('**/api/**',route=>{
       const req=route.request(), path=new URL(req.url()).pathname.split('/').pop();
@@ -61,7 +62,15 @@ async function run() {
           json={ok:true};
         } else json=ticket.status==='served'?[]:[ticket];
       }
-      if(path==='dining') json={terminal:true,staff:[{id:'a',name:'Ana',enabled:true}],tables:8};
+      if(path==='dining') json={terminal:business.access.role==='dining_terminal',manager:business.access.role==='firm_owner',
+        staff,tables:8,open:[],reservations:[],shifts:[]};
+      if(path==='waiters'){
+        const body=req.postDataJSON();
+        assert.deepEqual(body,{name:'Era Gashi',pin:'012345'});
+        staff.push({id:'era',name:body.name,enabled:true,terminalOnly:true});
+        json={id:'era'};
+      }
+      if(['health','coupons','accounts','registers'].includes(path)) json=[];
       if(path==='mobile'){
         states.mobile=req.postDataJSON().dismiss?[]:[{table:1,id:'mobile',lines:null}];
         json=link;
@@ -104,7 +113,21 @@ async function run() {
     await phone.getByText(/Kërkesa u dërgua/).waitFor();
     assert.deepEqual(requested,[{id:'i1',qty:1}]);
     await phone.close();
+    const terminalAccess=business.access;
+    business.access={role:'firm_owner',permissions:['business.read','members.manage','fiscal.read']};
+    await page.goto(url+'?tab=setup');
+    await page.waitForLoadState('networkidle');
+    if(errors.length) throw new Error(errors.join(' / '));
+    await page.getByLabel('Emri i kamarierit').fill('Era Gashi');
+    await page.getByLabel('PIN me 6 shifra').fill('012345');
+    await btn('Shto kamarierin').click();
+    await page.getByText(/U shtua Era Gashi/).waitFor();
+    assert.equal(await page.getByLabel('PIN me 6 shifra').inputValue(),'');
+    await page.getByText('Vetëm terminal · PIN aktiv').waitFor();
+    business.access=terminalAccess;
     await page.goto(url);
+    await btn('Era Gashi').waitFor();
+    assert.equal(await btn('Shto kamarierin').count(),0);
     await btn('Ana').click();
     await page.getByLabel(/PIN me/).fill('135790');
     await btn('Hyr në shërbim').click();

@@ -52,7 +52,7 @@ export class RecoveryController {
     if (!this.allow('ip:' + req.ip, 15, 900000) || !this.allow('email:' + body.email, 1, 60000)) return accepted;
     const [user] = await this.dbs.db.select({ id: users.id, version: users.sessionVersion, email: users.email })
       .from(users).where(eq(sql`lower(${users.email})`, body.email));
-    if (user) void this.deliver(user, origin.origin).catch(() => this.log.warn('Dërgimi i lidhjes dështoi.'));
+    if (user?.email) void this.deliver({ ...user, email: user.email }, origin.origin).catch(() => this.log.warn('Dërgimi i lidhjes dështoi.'));
     return accepted;
   }
 
@@ -75,7 +75,7 @@ export class RecoveryController {
     const claims = Claims.safeParse(await this.jwt.verifyAsync(body.token).catch(() => null));
     if (!claims.success) throw invalid;
     const { sub, version } = claims.data;
-    const match = and(eq(users.id, sub), eq(users.sessionVersion, version));
+    const match = and(sql`${users.email} is not null`, eq(users.id, sub), eq(users.sessionVersion, version));
     const [user] = await this.dbs.db.select({ id: users.id }).from(users).where(match);
     if (!user) throw invalid;
     // Dy kërkesa të njëkohshme nuk mund ta përdorin të njëjtin version.

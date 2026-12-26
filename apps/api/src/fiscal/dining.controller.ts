@@ -43,6 +43,10 @@ const booking=z.union([
 const localTime=sql`(now() at time zone 'Europe/Belgrade')`;
 const bookings=sql`select id,table_no as "table",guest,party,to_char(starts,'DD.MM.YYYY HH24:MI') as starts,
   to_char(ends,'HH24:MI') as ends from dining_bookings where outcome is null and ends>${localTime}`;
+const newWaiter = z.object({
+  name: z.string().normalize('NFC').trim().min(1).max(80).transform(name=>name.replace(/\s+/g,' ')),
+  pin: z.string().regex(/^\d{6}$/, 'Shëno PIN me 6 shifra'),
+}).strict();
 const staff = z.object({ waiter: z.uuid(), pin: z.string().regex(/^\d{6}$/).optional(),
   badge: z.string().regex(/^[A-Za-z0-9_-]{16,96}$/).optional(), disable: z.boolean().optional() }).strict()
   .refine(v => v.disable ? !v.pin && !v.badge : !!v.pin, 'Shëno PIN me 6 shifra');
@@ -85,7 +89,7 @@ export class DiningController {
     const manager = ctx.permissions.includes('members.manage');
     const terminal = ctx.role === 'dining_terminal';
     return this.db.inBusiness(ctx.userId, ctx.businessId, async tx => {
-      const staff = (await tx.execute(sql`select u.id,u.full_name as name,d.pin_hash is not null as enabled,
+      const staff = (await tx.execute(sql`select u.id,u.full_name as name,u.email is null as "terminalOnly",d.pin_hash is not null as enabled,
         d.badge_hash is not null as badge from business_members m join users u on u.id=m.user_id
         left join dining_staff d on d.waiter=m.user_id and d.business_id=m.business_id
         where m.business_id=${ctx.businessId} and m.role_key='cashier'
@@ -191,6 +195,27 @@ export class DiningController {
         throw new ConflictException('Tavolina ka kod QR aktiv.');
       await this.ledger.audit(tx, ctx, 'dining_tables', 'business', ctx.businessId, input);
       return { ok: true };
+    });
+  }
+
+  @Post('waiters')
+  @RequirePermission('members.manage')
+  async createWaiter(@Ctx() ctx:BusinessContext,@Body(new ZodPipe(newWaiter)) input:z.infer<typeof newWaiter>){
+    const pinHash=await hash(input.pin);
+    return this.db.inBusiness(ctx.userId,ctx.businessId,async tx=>{
+      // Serialize duplicate-name checks even before the floor has been configured.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${'waiter:'+ctx.businessId},0))`);
+      const existing=await tx.execute(sql`select 1 from business_members m join users u on u.id=m.user_id
+        where m.business_id=${ctx.businessId} and m.role_key='cashier' and lower(trim(u.full_name))=lower(${input.name})`);
+      if(existing.rowCount) throw new ConflictException('Ky emër ekziston. Përdor edhe mbiemrin ose ndrysho PIN-in te kamarieri ekzistues.');
+      const [user]=(await tx.execute<{id:string}>(sql`insert into users(full_name,email,password_hash)
+        values(${input.name},null,null) returning id`)).rows;
+      await tx.execute(sql`insert into business_members(business_id,user_id,role_key)
+        values(${ctx.businessId},${user.id},'cashier')`);
+      await tx.execute(sql`insert into dining_staff(business_id,waiter,pin_hash)
+        values(${ctx.businessId},${user.id},${pinHash})`);
+      await this.ledger.audit(tx,ctx,'dining_create','user',user.id,{terminalOnly:true});
+      return {id:user.id};
     });
   }
 

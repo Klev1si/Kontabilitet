@@ -84,7 +84,7 @@ export class MembersService {
       const members = await tx
         .select({ ...profile, roleKey: roles.key, roleName: roles.name, since: businessMembers.createdAt })
         .from(businessMembers).innerJoin(users, eq(users.id, businessMembers.userId)).innerJoin(roles, eq(roles.key, businessMembers.roleKey))
-        .where(eq(businessMembers.businessId, ctx.businessId))
+        .where(and(eq(businessMembers.businessId, ctx.businessId), sql`${users.email} is not null`))
         .orderBy(asc(users.fullName));
       const pending = await tx
         .select({ id: invitations.id, email: invitations.email, roleKey: roles.key, roleName: roles.name, createdAt: invitations.createdAt, expiresAt: invitations.expiresAt, invitedBy: users.fullName })
@@ -178,7 +178,8 @@ export class MembersService {
     this.assertNotSelf(ctx, userId);
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const role = await this.assertRole(ctx, tx, roleKey);
-      const target = and(eq(businessMembers.businessId, ctx.businessId), eq(businessMembers.userId, userId));
+      const target = and(eq(businessMembers.businessId, ctx.businessId), eq(businessMembers.userId, userId),
+          sql`exists(select 1 from users u where u.id=${businessMembers.userId} and u.email is not null)`);
       const [current] = await tx.select({ roleKey: businessMembers.roleKey }).from(businessMembers)
         .where(target).for('update');
       if (!current) throw new NotFoundException('Përdoruesi nuk është anëtar i këtij biznesi');
@@ -196,7 +197,8 @@ export class MembersService {
     this.assertNotSelf(ctx, userId);
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const r = await tx.delete(businessMembers)
-        .where(and(eq(businessMembers.businessId, ctx.businessId), eq(businessMembers.userId, userId)))
+        .where(and(eq(businessMembers.businessId, ctx.businessId), eq(businessMembers.userId, userId),
+          sql`exists(select 1 from users u where u.id=${businessMembers.userId} and u.email is not null)`))
         .returning({ userId: businessMembers.userId });
       if (!r.length) throw new NotFoundException('Përdoruesi nuk është anëtar i këtij biznesi');
       await tx.insert(auditLog).values({ businessId: ctx.businessId, userId: ctx.userId, action: 'remove_member', entity: 'business_member', data: { userId } });
@@ -235,7 +237,7 @@ export class MembersService {
     const i = this.assertOpen(await this.lookup(token, userId));
     return this.dbs.asUser(userId, async (tx) => {
       const [me] = await tx.select({ email: users.email }).from(users).where(eq(users.id, userId));
-      if (me?.email.toLowerCase() !== i.email.toLowerCase()) {
+      if (me?.email?.toLowerCase() !== i.email.toLowerCase()) {
         throw new ForbiddenException(`Kjo ftesë është për ${i.email}. Dilni dhe kyçuni me atë llogari.`);
       }
       const r = await tx.execute(sql`select app_accept_invitation(${hashToken(token)}) as business_id`);

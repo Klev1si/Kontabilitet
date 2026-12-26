@@ -2,7 +2,7 @@ import { CanActivate, ExecutionContext, ForbiddenException, Injectable, SetMetad
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import { DbService } from '../db/db.service';
 import { users } from '../db/schema';
 
@@ -40,7 +40,7 @@ export class AuthGuard implements CanActivate {
     }
     // Tokenët me qëllim tjetër (p.sh. hapi i dytë i kyçjes) nuk janë sesion.
     if (payload.purpose || !payload.sub) throw new UnauthorizedException('Duhet të kyçeni');
-    const [account] = await this.dbs.db.select({ version: users.sessionVersion }).from(users).where(eq(users.id, payload.sub));
+    const [account] = await this.dbs.db.select({ version: users.sessionVersion }).from(users).where(and(eq(users.id, payload.sub), isNotNull(users.email)));
     if (!account || account.version !== (payload.version ?? 0)) throw new UnauthorizedException('Sesioni ka skaduar');
     req.sessionVersion = account.version;
     req.userId = payload.sub;

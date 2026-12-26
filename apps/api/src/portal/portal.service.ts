@@ -150,6 +150,7 @@ export class PortalService {
     const web = (process.env.WEB_ORIGIN ?? 'http://localhost:3000').split(',')[0].replace(/\/$/, '');
     const out: { id: string; mail: Mail }[] = [];
     for (const u of recipients) {
+      if (!u.email) continue;
       const m = documentRequestEmail({ recipientName: u.name, businessName: b.name, firmName: b.firm, link: `${web}/b/${ctx.businessId}/documents`, requests: rows });
       const mail: Mail = { to: u.email, subject: m.subject, text: m.text, html: m.html, fromName: b.firm };
       const [e] = await tx.insert(emailOutbox).values({

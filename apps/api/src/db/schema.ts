@@ -36,8 +36,9 @@ const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull(
 
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
-  email: text('email').notNull(),
-  passwordHash: text('password_hash').notNull(),
+  // Terminal-only waiters use dining_staff credentials instead.
+  email: text('email'),
+  passwordHash: text('password_hash'),
   sessionVersion: integer('session_version').notNull().default(0),
   fullName: text('full_name').notNull(),
   /** Verifikimi me dy hapa (TOTP): sekreti i enkriptuar, aktiv kur `twoFactorEnabledAt` ka vlerë */
@@ -51,6 +52,8 @@ export const users = pgTable('users', {
   twoFactorLockedUntil: timestamp('two_factor_locked_until', { withTimezone: true }),
   createdAt: createdAt(),
 }, (t) => [
+  check('users_credentials_ck', sql`(${t.email} is not null and ${t.passwordHash} is not null) or
+    (${t.email} is null and ${t.passwordHash} is null and ${t.twoFactorSecret} is null and ${t.twoFactorPending} is null)`),
   uniqueIndex('users_email_uq').on(sql`lower(${t.email})`),
   check('users_two_factor_ck', sql`${t.twoFactorEnabledAt} is null or ${t.twoFactorSecret} is not null`),
 ]);

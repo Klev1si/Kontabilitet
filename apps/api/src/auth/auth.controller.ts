@@ -162,7 +162,7 @@ export class AuthController {
     @Body(new ZodPipe(ChangePassword)) input: z.infer<typeof ChangePassword>,
   ) {
     const [account] = await this.dbs.db.select({ hash: users.passwordHash }).from(users).where(eq(users.id, req.userId));
-    if (!account || !(await verify(account.hash, input.currentPassword))) {
+    if (!account?.hash || !(await verify(account.hash, input.currentPassword))) {
       throw new UnauthorizedException('Fjalëkalimi aktual është i gabuar.');
     }
     const [updated] = await this.dbs.db.update(users)

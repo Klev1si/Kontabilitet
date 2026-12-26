@@ -189,8 +189,8 @@ export class TwoFactorService {
   private async user(userId: string, tx: Tx | DbService['db'] = this.dbs.db, lock = false) {
     const q = tx.select().from(users).where(eq(users.id, userId));
     const [u] = lock ? await q.for('update') : await q;
-    if (!u) throw new UnauthorizedException();
-    return u;
+    if (!u?.email || !u.passwordHash) throw new UnauthorizedException();
+    return { ...u, email: u.email, passwordHash: u.passwordHash };
   }
 
   private async checkPassword(hash: string, password: string) {
