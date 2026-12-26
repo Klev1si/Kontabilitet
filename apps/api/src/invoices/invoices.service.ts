@@ -1,3 +1,4 @@
+import { checkSupplyInvoice } from './procurement-match';
 import { loadVatStatus, vatActiveOn } from '../common/vat-status';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, desc, eq, gte, ilike, inArray, lte, ne, or, sql } from 'drizzle-orm';
@@ -248,6 +249,10 @@ export class InvoicesService {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const inv = await this.lockDraft(tx, id);
       const full = await this.load(tx, id);
+      if(inv.kind==='purchase'){
+        const errors=await checkSupplyInvoice(tx,id,full);
+        if(errors.length)throw new ConflictException('Fatura nuk përputhet me furnizimin. '+errors.join(' '));
+      }
       if (inv.kind==='sales') {
         const [terms]=(await tx.execute<{cap:string}>(sql`select credit_limit as cap from sales_terms
           where partner_id=${inv.partnerId} and credit_limit is not null for update`)).rows;

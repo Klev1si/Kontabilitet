@@ -617,6 +617,13 @@
       "when": 1798000000087,
       "tag": "0087_commercial",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1798000000088,
+      "tag": "0088_procurement",
+      "breakpoints": true
     }
   ]
 }

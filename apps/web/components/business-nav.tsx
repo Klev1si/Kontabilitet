@@ -27,6 +27,7 @@ const NAV: Entry[] = [
   {
     label: 'Blerjet',
     items: [
+      { href: 'procurement', label: 'Furnizimi dhe porositë', perm: ['inventory.manage','supply.request'] },
       { href: 'purchases', label: 'Faturat e blerjes', perm: 'invoices.read' },
       { href: 'farmers', label: 'Blerjet nga fermerët', perm: 'invoices.read' },
       { href: 'purchase-credit-notes', label: 'Kthimet te furnitorët', perm: 'invoices.read' },
