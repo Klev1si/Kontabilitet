@@ -105,7 +105,7 @@ function lineAccountAllowed(kind: InvoiceKind, a: Account) {
   return a.type === 'asset' && /^1[356]/.test(a.code) && a.code !== '1690';
 }
 
-export function InvoiceForm({ businessId, kind, invoice, documentId, supplier }: { businessId: string; kind: InvoiceKind; invoice?: Invoice; documentId?: string; supplier?: string }) {
+export function InvoiceForm({ commercial, businessId, kind, invoice, documentId, supplier }: { businessId: string; kind: InvoiceKind; invoice?: Invoice; documentId?: string; supplier?: string; commercial?:{title:string;kind:string;save:(payload:unknown)=>Promise<void>} }) {
   const router = useRouter();
   const business = useBusiness();
   const L = LABELS[kind];
@@ -163,6 +163,25 @@ export function InvoiceForm({ businessId, kind, invoice, documentId, supplier }:
     })) ?? [],
   );
 
+  const [terms,setTerms]=useState<{client:string;prices:Record<string,string>;limit:string|null;debt:string}>();
+  const prices=terms?.client===partnerId ? terms.prices : {};
+  const [repricing,setRepricing]=useState(false);
+  const [termsPending,setTermsPending]=useState(false);
+  useEffect(()=>{
+    if(kind!=='sales'||!partnerId){setTermsPending(false);return;}
+    setTermsPending(true);
+    let active=true;
+    api<{prices:Record<string,string>;limit:string|null;debt:string}>('/businesses/'+businessId+'/commercial/terms/'+partnerId)
+      .then(data=>{if(active){setTerms({...data,client:partnerId});setTermsPending(false)}},()=>{if(active){setTermsPending(false);setError('Çmimet e klientit nuk u ngarkuan. Kontrollo çmimet para ruajtjes.')}});
+    return ()=>{active=false};
+  },[businessId,kind,partnerId]);
+
+  useEffect(()=>{
+    if(!repricing||termsPending||!partnerId||terms?.client!==partnerId)return;
+    setLines(rows=>rows.map(l=>l.itemId&&terms.prices[l.itemId]!==undefined?{...l,unitPrice:terms.prices[l.itemId]}:l));
+    setRepricing(false);
+  },[terms,repricing,termsPending,partnerId]);
+
   const lineAccounts = useMemo(
     () => accounts.filter((a) => lineAccountAllowed(kind, a)),
     [accounts, kind],
@@ -218,6 +237,16 @@ export function InvoiceForm({ businessId, kind, invoice, documentId, supplier }:
   const relevantPartners = partners.filter((p) => (kind === 'sales' ? p.isCustomer : p.isSupplier) || p.id === invoice?.partnerId);
 
   function choosePartner(id: string, partner?: Partner) {
+    if(kind==='sales' && id!==partnerId && !source){
+      setTerms(undefined);
+      setRepricing(!!id);
+      setTermsPending(!!id);
+      setLines(rows=>rows.map(l=>{
+        const it=items.find(x=>x.id===l.itemId);
+        if(!it || !partnerId || prices[l.itemId]===undefined)return l;
+        return {...l,unitPrice:String(Math.round(Number(it.salePrice)/(1+Number(it.vatRate)/100)*10000)/10000)};
+      }));
+    }
     setPartnerId(id);
     if (kind !== 'purchase' || id === partnerId) return;
     setWhtCategory('');
@@ -329,7 +358,7 @@ export function InvoiceForm({ businessId, kind, invoice, documentId, supplier }:
     if (kind === 'sales') {
       // Çmimi i artikullit përfshin TVSH-në; në faturë shkruhet pa TVSH (4 decimale).
       const net = Number(it.salePrice) / (1 + Number(it.vatRate) / 100);
-      Object.assign(patch, { accountId: it.revenueAccountId, vatRate: rate, vatExempt: false, vatDeductible: true, unitPrice: Number(it.salePrice) ? String(Math.round(net * 10000) / 10000) : '' });
+      Object.assign(patch, { accountId: it.revenueAccountId, vatRate: rate, vatExempt: false, vatDeductible: true, unitPrice: prices[itemId] ?? (Number(it.salePrice) ? String(Math.round(net * 10000) / 10000) : '') });
     } else {
       Object.assign(patch, { accountId: it.stockAccountId });
     }
@@ -361,6 +390,7 @@ export function InvoiceForm({ businessId, kind, invoice, documentId, supplier }:
         lines: lines.map((l) => ({ ...l, itemId: l.itemId || null, projectId: l.projectId || null, unit: l.unit || null })),
         withholding: kind === 'purchase' && whtCategory ? { category: whtCategory, rate: whtRate || undefined } : null,
       };
+      if(commercial){await commercial.save(body);return;}
       const saved = invoice
         ? await api<Invoice>(`/businesses/${businessId}/invoices/${invoice.id}`, { method: 'PUT', json: body })
         : await api<Invoice>(`/businesses/${businessId}/invoices`, { method: 'POST', json: body });
@@ -404,15 +434,15 @@ export function InvoiceForm({ businessId, kind, invoice, documentId, supplier }:
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-semibold">{invoice ? `Ndrysho draftin · ${L.title.toLowerCase()}` : L.title}</h1>
-        <Link className="text-sm text-slate-600 hover:underline" href={`/b/${businessId}/${kind === 'sales' ? 'sales' : 'purchases'}`}>← Lista</Link>
+        <h1 className="text-2xl font-semibold">{commercial?.title ?? (invoice ? `Ndrysho draftin · ${L.title.toLowerCase()}` : L.title)}</h1>
+        {!commercial && <Link className="text-sm text-slate-600 hover:underline" href={`/b/${businessId}/${kind === 'sales' ? 'sales' : 'purchases'}`}>← Lista</Link>}
       </div>
 
       {error && <p className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
 
       {documentId && !invoice && <ClientDocumentPreview businessId={businessId} id={documentId} />}
 
-      {kind === 'sales' && !invoice && !documentId && (
+      {kind === 'sales' && !commercial && !invoice && !documentId && (
         <section className="card space-y-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-base font-medium">Importo një faturë shitjeje</h2>
@@ -491,11 +521,11 @@ export function InvoiceForm({ businessId, kind, invoice, documentId, supplier }:
           </div>
         </div>
         <div>
-          <label className="label" htmlFor="issueDate">Data e faturës</label>
+          <label className="label" htmlFor="issueDate">{commercial ? 'Data e dokumentit' : 'Data e faturës'}</label>
           <input id="issueDate" className="input" type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />
         </div>
         <div>
-          <label className="label" htmlFor="dueDate">Afati i pagesës</label>
+          <label className="label" htmlFor="dueDate">{commercial?.kind==='quote'?'Vlen deri më':'Afati i pagesës'}</label>
           <input id="dueDate" className="input" type="date" value={dueDate} min={issueDate} onChange={(e) => setDueDate(e.target.value)} />
         </div>
         {kind === 'purchase' ? (
@@ -503,7 +533,7 @@ export function InvoiceForm({ businessId, kind, invoice, documentId, supplier }:
             <label className="label" htmlFor="number">Nr. i faturës së furnitorit</label>
             <input id="number" className="input" value={number} onChange={(e) => setNumber(e.target.value)} />
           </div>
-        ) : (
+        ) : commercial ? null : (
           <div className="md:col-span-2">
             <label className="label" htmlFor="number">Numri origjinal i faturës{source ? ' *' : ''}</label>
             <input id="number" className="input" value={number} maxLength={50} required={!!source}
@@ -568,7 +598,7 @@ export function InvoiceForm({ businessId, kind, invoice, documentId, supplier }:
               <tr key={i}>
                 {activeItems.length > 0 && (
                   <td data-field="Artikulli" data-wide="">
-                    <select className="input" value={l.itemId} onChange={(e) => pickItem(i, e.target.value)} aria-label={`Artikulli i rreshtit ${i + 1}`}>
+                    <select className="input" value={l.itemId} disabled={termsPending} onChange={(e) => pickItem(i, e.target.value)} aria-label={`Artikulli i rreshtit ${i + 1}`}>
                       <option value="">—</option>
                       {activeItems.map((it) => <option key={it.id} value={it.id}>{it.code} · {it.name}</option>)}
                     </select>
@@ -586,7 +616,8 @@ export function InvoiceForm({ businessId, kind, invoice, documentId, supplier }:
                 )}
                 <td data-field="Sasia"><input className="input num" inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} aria-label={`Sasia e rreshtit ${i + 1}`} /></td>
                 <td data-field="Njësia"><input className="input" value={l.unit} onChange={(e) => setLine(i, { unit: e.target.value })} aria-label={`Njësia e rreshtit ${i + 1}`} /></td>
-                <td data-field="Çmimi"><input className="input num" inputMode="decimal" value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} aria-label={`Çmimi i rreshtit ${i + 1}`} /></td>
+                <td data-field="Çmimi"><input className="input num" inputMode="decimal" value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} aria-label={`Çmimi i rreshtit ${i + 1}`} />
+                  {prices[l.itemId]!==undefined && <button type="button" className="text-xs underline" onClick={()=>setLine(i,{unitPrice:prices[l.itemId]})}>Çmimi i klientit · {prices[l.itemId]} €</button>}</td>
                 <td data-field="Zbritja %"><input className="input num" inputMode="decimal" value={l.discountPercent} onChange={(e) => setLine(i, { discountPercent: e.target.value })} aria-label={`Zbritja e rreshtit ${i + 1}`} /></td>
                 <td data-field="TVSH" data-wide="">
                   <select className="input" value={vatCode(l)} onChange={(e) => setLine(i, fromVatCode(e.target.value))} aria-label={`TVSH e rreshtit ${i + 1}`}
@@ -664,18 +695,22 @@ export function InvoiceForm({ businessId, kind, invoice, documentId, supplier }:
       )}
 
       <div className="card">
-        <label className="label" htmlFor="notes">Shënime (shfaqen në faturë)</label>
+        <label className="label" htmlFor="notes">Shënime në dokument</label>
         <textarea id="notes" className="input min-h-20" value={notes} onChange={(e) => setNotes(e.target.value)} />
         {!vatAllowed && <p className="mt-2 text-sm text-slate-500">Biznesi nuk është i regjistruar për TVSH, kështu faturat e shitjes kanë TVSH 0%.</p>}
       </div>
 
+      {terms?.client===partnerId && terms.limit!==null && <p className="card text-sm">
+        Borxhi aktual {eur(terms.debt)} € · Limiti {eur(terms.limit)} €
+        {round2(Number(terms.debt)+totals.total)>Number(terms.limit) && <strong className="block text-amber-800">Kjo shitje do ta tejkalonte limitin e kreditit.</strong>}
+      </p>}
       <div className="flex flex-col gap-3 sm:flex-row">
-        {can('invoices.issue') && (
-          <button className="btn" disabled={busy || !valid} onClick={() => save(true)}>
+        {!commercial && can('invoices.issue') && (
+          <button className="btn" disabled={busy || termsPending || !valid} onClick={() => save(true)}>
             {kind === 'sales' ? 'Ruaj dhe lësho' : 'Ruaj dhe regjistro'}
           </button>
         )}
-        <button className="btn-secondary" disabled={busy || !valid} onClick={() => save(false)}>Ruaj si draft</button>
+        <button className="btn-secondary" disabled={busy || termsPending || !valid} onClick={() => save(false)}>{commercial?'Ruaj dokumentin':'Ruaj si draft'}</button>
       </div>
     </div>
   );

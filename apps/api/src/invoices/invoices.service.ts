@@ -244,10 +244,25 @@ export class InvoicesService {
   }
 
   /** Lëshimi: numri (shitje), regjistrimi kontabël i postuar dhe fatura bëhet e pandryshueshme. */
-  issue(ctx: BusinessContext, id: string, confirmation?: string) {
+  issue(ctx: BusinessContext, id: string, confirmation?: string, creditConfirmation?: string) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const inv = await this.lockDraft(tx, id);
       const full = await this.load(tx, id);
+      if (inv.kind==='sales') {
+        const [terms]=(await tx.execute<{cap:string}>(sql`select credit_limit as cap from sales_terms
+          where partner_id=${inv.partnerId} and credit_limit is not null for update`)).rows;
+        if(terms){
+          const [balance]=(await tx.execute<{debt:string}>(sql`select coalesce(sum(i.total-coalesce(
+            (select sum(p.amount) from invoice_payments p where p.invoice_id=i.id),0)),0)::text as debt
+            from invoices i where i.partner_id=${inv.partnerId} and i.kind='sales' and i.status='issued'`)).rows;
+          const projected=new Decimal(balance.debt).plus(inv.total);
+          const key=[inv.id,inv.partnerId,terms.cap,balance.debt,inv.total].join('/');
+          if(projected.gt(terms.cap) && creditConfirmation!==key) throw new ConflictException({
+            message:'Borxhi me këtë faturë arrin '+projected.toFixed(2)+' €, mbi limitin '+terms.cap+' €. Të lëshohet fatura?',
+            creditConfirmation:key,
+          });
+        }
+      }
       if (inv.whtCategory === 'farmers' && full.partner.farmerType === 'individual' &&
           full.partner.country === 'XK' && !full.partner.nui && !full.partner.vatNumber && Number(inv.vatTotal) === 0) {
         const [biz] = await tx.select({ form: businesses.legalForm }).from(businesses).where(eq(businesses.id, ctx.businessId));
@@ -327,7 +342,7 @@ export class InvoicesService {
 
   // ---------- Ndihmëse ----------
 
-  private async prepare(tx: Tx, ctx: BusinessContext, input: InvoiceInput) {
+  async prepare(tx: Tx, ctx: BusinessContext, input: InvoiceInput) {
     const [partner] = await tx.select({ id: partners.id }).from(partners).where(eq(partners.id, input.partnerId));
     if (!partner) throw new BadRequestException('Partneri nuk u gjet');
 

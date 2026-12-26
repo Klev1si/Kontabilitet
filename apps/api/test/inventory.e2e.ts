@@ -155,7 +155,7 @@ describe('Inventari: artikujt, magazinat, kosto mesatare, faturat dhe kuponët',
     expect(docs[0]).toMatchObject({ kind: 'pos', date: today, description: 'Kupon fiskal nr. 1', value: '2.10' });
     expect((await itemsBy(main)).S001.quantity).toBe('99.000');
     expect((await http.post(`/businesses/${b}/inventory/documents/${docs[0].id}/cancel`).send({})).body.message).toContain('kuponin');
-    await http.post(`/businesses/${b}/fiscal/coupons/${c.body.id}/cancel`);
+    await http.post(`/businesses/${b}/fiscal/coupons/${c.body.id}/cancel`).send({reason:'Gabim në shitje'}).expect(201);
     expect((await itemsBy(main)).S001.quantity).toBe('102.000');
     expect((await http.get(`/businesses/${b}/inventory/documents/${docs[0].id}`)).body).toMatchObject({ status: 'cancelled', cancelDate: today });
   });

@@ -4,6 +4,7 @@ export class ApiError extends Error {
     message: string,
     public issues?: { path: string; message: string }[],
     public stockConfirmation?: string,
+    public creditConfirmation?: string,
   ) {
     super(message);
   }
@@ -31,19 +32,28 @@ export async function api<T = unknown>(path: string, init?: RequestInit & { json
     }
     const issues = body.issues as { path: string; message: string }[] | undefined;
     const msg = issues?.length ? issues.map((i) => `${i.path}: ${i.message}`).join('; ') : body.message;
-    throw new ApiError(res.status, msg ?? 'Diçka shkoi keq', issues, body.stockConfirmation);
+    throw new ApiError(res.status, msg ?? 'Diçka shkoi keq', issues, body.stockConfirmation, body.creditConfirmation);
   }
   return body as T;
 }
 
 export async function issueInvoice(businessId: string, id: string) {
   const path = `/businesses/${businessId}/invoices/${id}/issue`;
-  try {
-    await api(path, { method: 'POST' });
-  } catch (e) {
-    if (!(e instanceof ApiError) || !e.stockConfirmation) throw e;
-    if (!window.confirm(`${e.message}\n\nNga magazina zbritet vetëm sasia e disponueshme. Kostoja e pjesës që mungon duhet regjistruar veçmas.\n\nLësho faturën e plotë? Nëse anulon, fatura mbetet draft.`)) return;
-    await api(path, { method: 'POST', json: { stockConfirmation: e.stockConfirmation } });
+  const json: {stockConfirmation?:string;creditConfirmation?:string}={};
+  for (;;) {
+    try {
+      await api(path,{method:'POST',json});
+      return;
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      if (e.creditConfirmation) {
+        if (!window.confirm(e.message)) return;
+        json.creditConfirmation=e.creditConfirmation;
+      } else if (e.stockConfirmation) {
+        if (!window.confirm(e.message+'\n\nNga magazina zbritet vetëm sasia e disponueshme. Kostoja e pjesës që mungon duhet regjistruar veçmas.\n\nLësho faturën e plotë? Nëse anulon, fatura mbetet draft.')) return;
+        json.stockConfirmation=e.stockConfirmation;
+      } else throw e;
+    }
   }
 }
 

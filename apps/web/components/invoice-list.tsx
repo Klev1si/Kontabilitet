@@ -43,6 +43,7 @@ export function InvoiceList({ kind }: { kind: InvoiceKind }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">{TITLE[kind]}</h1>
         <div className="flex flex-wrap gap-2">
+          {kind === 'sales' && <Link className="btn-secondary" href={'/b/'+businessId+'/commercial'}>Dokumentet komerciale</Link>}
           {kind === 'sales' && <Link className="btn-secondary" href={`/b/${businessId}/reminders`}>Kujtesat për pagesë</Link>}
           {can('invoices.create') && (
             <Link className="btn" href={`/b/${businessId}/invoices/new?kind=${kind}`}>{NEW_LABEL[kind]}</Link>
