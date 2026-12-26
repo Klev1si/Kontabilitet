@@ -306,6 +306,7 @@ export const CASH_KIND: Record<CashKind, string> = { receipt: 'Mandat arkëtimi'
 type ReportTotals = { count: number; total: number; tax: number; noTax: number };
 /** Raporti i kontrollit të SEF-it (shumat në euro) */
 export type ControlReport = {
+  transactions?: import('./sef-compare').DailyCoupon[];
   from: string;
   to: string;
   timeZone: string;

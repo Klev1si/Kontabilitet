@@ -1,5 +1,6 @@
 'use client';
 
+import { compareDay, type DailyCoupon } from '@/lib/sef-compare';
 import { usePosLanguage } from '../language';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -79,6 +80,8 @@ export default function ControlReportPage() {
 
       {rep && (
         <>
+          {env!=='simulation' && from===to && rep.from===from && rep.to===to && rep.transactions &&
+            <Compare key={env+rep.generatedAt} rows={rep.transactions} sr={sr} net={rep.net.total.toFixed(2)}/>}
           <div className="hidden print:block">
             <h1 className="text-xl font-semibold">{t('Raporti i kontrollit', 'Kontrolni izveštaj')} SEF · {business?.name}</h1>
             <p>{t('Periudha:', 'Period:')} {rep.from} – {rep.to}</p>
@@ -165,4 +168,23 @@ export default function ControlReportPage() {
       )}
     </div>
   );
+}
+
+function Compare({rows,sr,net}:{rows:DailyCoupon[];sr:boolean;net:string}){
+  const [input,setInput]=useState('');
+  const result=input.trim()?compareDay(rows,input):null;
+  return <details className="card space-y-3 print:hidden">
+    <summary className="cursor-pointer font-semibold">{sr?'Poređenje sa portalom ATK':'Krahaso me portalin e ATK-së'}</summary>
+    <p>{sr?'Po jedan red za svaki račun istog dana i okruženja. Povraćaji i poništenja su negativni. Podaci ostaju u pregledaču.':
+      'Vendos nga një rresht për çdo kupon të së njëjtës ditë dhe mjedis. Kthimet dhe anulimet shënohen me minus. Të dhënat mbeten në shfletues.'}</p>
+    <label className="block">{sr?'Broj računa; transakcija; iznos':'Nr. kuponit; transaksioni; shuma'}
+      <textarea className="input mt-2 font-mono" rows={5} placeholder="123;456789;7.50" value={input} onChange={e=>setInput(e.target.value)}/>
+    </label>
+    {result && <div role="status">
+      <p>Klemora {net} € · ATK {result.net} €</p>
+      {result.issues.length || result.net!==net ? <p className="text-red-700">
+        {sr?'Proverite redove (L) i račune (#)':'Kontrollo rreshtat (L) dhe kuponët (#)'} · {result.issues.length} · {result.issues.slice(0,50).join(', ')}
+      </p>:<p>{sr?'Uneti podaci se slažu.':'Të dhënat e vendosura përputhen.'}</p>}
+    </div>}
+  </details>;
 }

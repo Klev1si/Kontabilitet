@@ -136,6 +136,7 @@ describe('Fiskalizimi: pajisjet, kuponët, ATK, libri dhe TVSH', () => {
       items: [expect.objectContaining({ name: 'Ujë Rugova 0.5l', quantity: '2.000', unitPrice: '1.5000', total: '3.00', tax: '8' }), expect.anything()],
     });
     const control = await http.get(`/businesses/${b}/fiscal/reports/control?from=${today}&to=${today}`).expect(200);
+    expect(control.body.transactions).toEqual([{number:String(r.body.couponNo),transaction:'SIM-'+r.body.couponNo,cents:'750',status:'sent'}]);
     expect(control.body).toMatchObject({ net: { total: 7.5, tax: 0.91 }, integrity: { checked: 1, ok: true } });
     const audit = await http.get(`/businesses/${b}/audit-log/verify`).expect(200);
     expect(audit.body.ok).toBe(true);

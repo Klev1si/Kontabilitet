@@ -112,7 +112,7 @@ export class FiscalService {
       const c = fiscalCoupons;
       const scope = and(eq(c.businessId, ctx.businessId), eq(c.environment, env));
       const rows = await tx.select({
-        couponNo: c.couponNo, type: c.type, status: c.status, env: c.environment,
+        transactionNo:c.transactionNo, couponNo: c.couponNo, type: c.type, status: c.status, env: c.environment,
         issuedAt: c.issuedAt, details: c.detailsB64, signature: c.signature, publicKey: fiscalDevices.publicKeyPem,
       }).from(c).innerJoin(fiscalDevices, eq(c.deviceId, fiscalDevices.id))
         .where(and(scope, gte(c.date, from), lte(c.date, to))).orderBy(asc(c.couponNo));

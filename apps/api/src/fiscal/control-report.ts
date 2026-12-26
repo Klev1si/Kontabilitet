@@ -11,6 +11,7 @@ import { CouponType, decodePosCoupon, PaymentType } from './atk/protobuf';
 export const REPORT_TIME_ZONE = 'Europe/Belgrade';
 
 export type ReportCouponRow = {
+  transactionNo?: string | null;
   couponNo: number;
   type: 'sale' | 'cancel' | 'return';
   status: 'pending' | 'sent' | 'rejected';
@@ -25,6 +26,7 @@ type Totals = { count: number; total: number; tax: number; noTax: number };
 const zero = (): Totals => ({ count: 0, total: 0, tax: 0, noTax: 0 });
 
 export type ControlReport = {
+  transactions: {number:string;transaction:string|null;cents:string;status:string}[];
   from: string;
   to: string;
   timeZone: string;
@@ -67,6 +69,7 @@ export function buildControlReport(
   rows: ReportCouponRow[],
   opts: { from: string; to: string; allNumbers: number[]; publicKeyPem: string | null },
 ): ControlReport {
+  const transactions:ControlReport["transactions"]=[];
   const byType = { sale: zero(), return: zero(), cancel: zero() };
   const rates = new Map<string, { base: number; tax: number }>();
   const payments = new Map<number, number>();
@@ -81,6 +84,8 @@ export function buildControlReport(
     byStatus[r.status] += 1;
     // Shitja shton; kthimi dhe anulimi zbresin.
     const sign = c.Type === CouponType.Sale ? 1 : -1;
+    if(opts.from===opts.to) transactions.push({number:String(r.couponNo),transaction:r.transactionNo??null,
+      cents:(BigInt(sign)*c.Total).toString(),status:r.status});
     const t = byType[r.type];
     t.count += 1;
     t.total += cents(c.Total);
@@ -119,6 +124,7 @@ export function buildControlReport(
   }
 
   return {
+    transactions,
     from: opts.from,
     to: opts.to,
     timeZone: REPORT_TIME_ZONE,
