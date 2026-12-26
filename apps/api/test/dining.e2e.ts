@@ -281,6 +281,27 @@ describe('Gastronomia', () => {
     const localOrder=(await floor(session)).orders[0].mine;
     const receiptId=(await run(session,{...pay,...localOrder}).expect(201)).body.couponId;
     expect((await terminal.get(path+'/coupons/'+receiptId).set('x-dining',session).expect(200)).body.operator).toBe('Era Gashi');
+    // A single save should fan out by configured station, regardless of category.
+    const mixed={...save,shift:localShift.id,table:7,note:'Së bashku',
+      lines:[{id:kafe,qty:2,note:'Pa sheqer'},{id:water,qty:1,note:'E ftohtë'},{id:dish,qty:1}]};
+    await run(session,mixed).expect(201);
+    const stationRows=async()=>(await queue()).filter((r:{table:number})=>r.table===7);
+    const routed=await stationRows();
+    expect(routed).toHaveLength(2);
+    expect(routed).toEqual(expect.arrayContaining([
+      expect.objectContaining({station:'bar',name:'Kafe 1kg',qty:2,note:'Pa sheqer',orderNote:'Së bashku'}),
+      expect.objectContaining({station:'kitchen',name:'Ujë',qty:1,note:'E ftohtë',orderNote:'Së bashku'}),
+    ]));
+    const mixedFloor=await floor(session);
+    expect(mixedFloor.orders).toHaveLength(1);
+    const mixedOrder=mixedFloor.orders[0].mine;
+    expect(mixedOrder.lines).toHaveLength(3);
+    await run(session,{...mixed,current:mixedOrder,lines:mixed.lines.map(l=>l.id===kafe?{...l,qty:3}:l)}).expect(201);
+    const added=await stationRows();
+    expect(added).toHaveLength(3);
+    expect(added.filter((r:{station:string})=>r.station==='kitchen')).toHaveLength(1);
+    expect(added).toContainEqual(expect.objectContaining({station:'bar',qty:1,status:'new'}));
+    await run(session,{action:'void',...(await floor(session)).orders[0].mine,reason:'Provë e ndarjes'}).expect(201);
     await run(session,{action:'close',shift:localShift.id,counted:'2.00'}).expect(201);
     await http.post(path+'/staff').send({waiter,pin:'987654'}).expect(201);
     await terminal.get(path+'/floor').set('x-dining',session).expect(403);

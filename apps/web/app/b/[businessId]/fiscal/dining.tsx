@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
+import { DemoBoard, destination, prepareDemo, readyItems, type DemoTicket } from './demo-prep';
 import { VirtualPrinter, type VirtualSource } from './virtual-printer';
 import QRCode from 'qrcode';
 import { api, ApiError, eur } from '@/lib/api';
@@ -15,7 +16,7 @@ type Shift = { id: string; name: string; environment: FiscalEnv; opened: string;
   cash: string; card: string; counted: string | null; difference: string | null; pending: number; receipts: number };
 type Overview = { reservations:Booking[]; open:{id:string;revision:number;from:string;table:number;total:string}[]; terminal: boolean; manager: boolean; staff: Staff[]; tables: number; shifts: Shift[] };
 
-type Order = { ready?:string; table: number; guests: number; name: string; opened: string;
+type Order = { tickets?:DemoTicket[]; ready?:string; table: number; guests: number; name: string; opened: string;
   mine: null | { id: string; revision: number; total: string; note: string;
     lines: { itemId: string; quantity: string; name: string; unitPrice: string; note?:string }[] } };
 type Booking={id:string;table:number;guest:string;party:number;starts:string;ends:string};
@@ -31,7 +32,7 @@ const sampleMenu: Item[] = [
   ['Tost me djathë','2.00'], ['Omëletë','3.00'], ['Sallatë greke','3.50'], ['Burger','4.50'],
   ['Pica Margarita','5.00'], ['Patate të skuqura','2.00'], ['Trileçe','2.00'], ['Tiramisu','2.50'],
 ].map(([name,price],i)=>({id:'demo-'+i,code:'D'+(i+1),name,price,
-  category:i<8?'Kafe':i<16?'Pije':i<22?'Ushqime':'Ëmbëlsira',
+  station:i<16?'bar':'kitchen',category:i<8?'Kafe':i<16?'Pije':i<22?'Ushqime':'Ëmbëlsira',
   color:i<8?'#b45309':i<16?'#0284c7':i<22?'#059669':'#db2777',
   favorite:[0,1,9,20].includes(i),sold:i%4===0?String(48-i):undefined}));
 const money = (s: string | number) => eur(s) + ' €';
@@ -354,8 +355,9 @@ export function Service({ root, session, lock }: { root:string; session?:Session
     const previous=orders.find(o=>o.mine?.id===draft.current?.id);
     const next=orders.filter(o=>o!==previous);
     if(!finish) {
-      next.push({table:draft.table,guests:draft.guests,name:demo.operator,opened:previous?.opened??new Date().toISOString(),
-        mine:{id:'table-'+draft.table,revision:(draft.current?.revision??0)+1,total:gross.toFixed(2),note:draft.note,
+      const tickets=prepareDemo(previous?.tickets??[],previous?.mine?.lines??[],draft.quantities,draft.notes??{},menu,(draft.current?.revision??0)+1);
+      next.push({tickets,ready:readyItems(tickets),table:draft.table,guests:draft.guests,name:demo.operator,opened:previous?.opened??new Date().toISOString(),
+        mine:{id:previous?.mine?.id??crypto.randomUUID(),revision:(draft.current?.revision??0)+1,total:gross.toFixed(2),note:draft.note,
           lines:entries.map(([itemId,qty])=>({itemId,note:draft.notes?.[itemId],quantity:String(qty),name:menu.get(itemId)!.name,unitPrice:menu.get(itemId)!.price}))}});
     }
     setDemo({...demo,orders:next});
@@ -366,10 +368,7 @@ export function Service({ root, session, lock }: { root:string; session?:Session
     if(!draft || !demo) return [];
     const sources:VirtualSource[]=[];
     for(const station of ['cash','kitchen','bar'] as const){
-      const items=entries.filter(([id])=>{
-        const category=menu.get(id)?.category;
-        return station==='cash'||station===(category==='Kafe'||category==='Pije'?'bar':'kitchen');
-      });
+      const items=entries.filter(([id])=>station==='cash'||station===menu.get(id)?.station);
       if(!items.length) continue;
       const lines=['Tavolina '+draft.table,...items.flatMap(([id,q])=>[
         q+' × '+menu.get(id)?.name+(station==='cash'?' · '+money(price(id,q)/10000):''),
@@ -410,6 +409,10 @@ export function Service({ root, session, lock }: { root:string; session?:Session
     </header>
     {demo && <div className="card flex flex-wrap items-center justify-between gap-2 text-sm">
       <span><strong>Menu prove</strong> · Pa kuponë dhe pa ndryshime në stok. Porositë fshihen kur del ose rifreskon faqen.</span>
+      {draft && !entries.length && !draft.current && <button className="btn" onClick={()=>{
+        setCategory(''); setSearch('');
+        change({quantities:{'demo-0':2,'demo-20':1},notes:{'demo-0':'Pa sheqer','demo-20':'Pa ullinj'}});
+      }}>Provo porosi të përzier</button>}
       <button className="btn-secondary" onClick={toggleDemo}>Dil nga prova</button>
     </div>}
     {error && <p className="rounded-lg bg-red-50 p-3 text-red-800 print:hidden" role="alert">{error}</p>}
@@ -449,6 +452,13 @@ export function Service({ root, session, lock }: { root:string; session?:Session
       </div>
     </div>
     : !draft ? <>
+      {demo && orders.length>0 && <DemoBoard orders={orders} advance={(table,index)=>{
+        setDemo({...demo,orders:orders.map(o=>{
+          if(o.table!==table || !o.tickets) return o;
+          const tickets=o.tickets.map((t,i)=>i===index&&t.stage<3?{...t,stage:t.stage+1}:t);
+          return {...o,tickets,ready:readyItems(tickets)};
+        })});
+      }}/>}
       <div className="flex flex-wrap items-center gap-2">
         {Object.entries({'Të gjitha':floor.tables,'Të lira':free,'Të miat':mine.length,'Të zëna':orders.length}).map(([key,n])=>
           <button key={key} aria-pressed={filter===key} onClick={()=>setFilter(key)}
@@ -526,6 +536,7 @@ export function Service({ root, session, lock }: { root:string; session?:Session
         <div className="max-h-[35dvh] space-y-2 overflow-y-auto">
         {entries.map(([id,qty])=><div key={id} className="space-y-1 border-t pt-2">
           <div className="flex justify-between gap-2"><span>{menu.get(id)?.name??'Artikull joaktiv'}</span><strong>{money(Math.floor((price(id,qty)+50)/100)/100)}</strong></div>
+          <small className="block font-medium">{destination(menu.get(id)?.station)}</small>
           <div className="flex items-center gap-3">
             <button className="btn-secondary min-h-11 min-w-11 touch-manipulation" aria-label="Zvogëlo sasinë" onClick={()=>change({quantities:{...draft.quantities,[id]:qty-1}})}>−</button>
             <span>{qty}</span>
@@ -543,6 +554,7 @@ export function Service({ root, session, lock }: { root:string; session?:Session
         {dirty || !selected || missing || gross.toFixed(2)!==selected.total ?
           <div className="space-y-2">
             <button className="btn min-h-12 w-full" disabled={busy||stale||!entries.length||missing||!Number.isInteger(draft.guests)||draft.guests<1||draft.guests>99} onClick={save}>Ruaj porosinë</button>
+            {demo && <p className="text-sm">Ruaje një herë për të parë ekranet e banakut dhe kuzhinës.</p>}
             <p className="text-sm text-slate-600">Tavolina mbetet e hapur. {!demo && 'Kuponi lëshohet vetëm kur paguhet porosia.'}</p>
           </div>
           : demo ? <button className="btn min-h-12 w-full" onClick={()=>updateDemo(true)}>Mbyll tavolinën · {money(gross)}</button>
