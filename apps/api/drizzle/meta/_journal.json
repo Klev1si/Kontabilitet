@@ -624,6 +624,13 @@
       "when": 1798000000088,
       "tag": "0088_procurement",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1798000000089,
+      "tag": "0089_stock_tools",
+      "breakpoints": true
     }
   ]
 }

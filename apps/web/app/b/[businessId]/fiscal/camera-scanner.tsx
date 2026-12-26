@@ -3,7 +3,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { createScanner } from './camera-reader';
 
-export default function CameraScanner({ onScan }: { onScan: (code: string) => string | void }) {
+export default function CameraScanner({ onScan, inventory=false }: { inventory?:boolean; onScan: (code: string) => string | void }) {
   const video = useRef<HTMLVideoElement>(null);
   const scanner = useRef<ReturnType<typeof createScanner> | null>(null);
   const [open, setOpen] = useState(false);
@@ -88,10 +88,10 @@ export default function CameraScanner({ onScan }: { onScan: (code: string) => st
       <button type="button" className="btn-secondary" aria-expanded={open} onClick={() => {
         setLast(undefined);
         setError('');
-        if (!window.isSecureContext) return setError('Hape arkën me HTTPS për të përdorur kamerën.');
-        if (!navigator.mediaDevices?.getUserMedia) return setError('Hape arkën në Safari ose Chrome për të përdorur kamerën.');
+        if (!window.isSecureContext) return setError('Hape faqen me HTTPS për të përdorur kamerën.');
+        if (!navigator.mediaDevices?.getUserMedia) return setError('Hape faqen në Safari ose Chrome për të përdorur kamerën.');
         setOpen(!open);
-      }}>{open ? 'Mbyll kamerën' : 'Skano me kamerë · Test'}</button>
+      }}>{open ? 'Mbyll kamerën' : inventory?'Skano me kamerë':'Skano me kamerë · Test'}</button>
       {error && <p role="alert" className="text-red-700">{error}</p>}
       {open && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 p-3">
@@ -110,7 +110,7 @@ export default function CameraScanner({ onScan }: { onScan: (code: string) => st
                 setLast(undefined);
               }}>Skano sërish të njëjtin barkod</button>
             </>}
-            <p className="text-xs text-amber-900">Edhe në simulim, lëshimi i kuponit regjistron shitjen në libra.</p>
+            <p className="text-xs text-amber-900">{inventory?'Çdo skanim shton sasinë në numërim. Kontrolloje para postimit.':'Edhe në simulim, lëshimi i kuponit regjistron shitjen në libra.'}</p>
           </div>
         </div>
       )}

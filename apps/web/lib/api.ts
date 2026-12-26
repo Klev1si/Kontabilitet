@@ -169,6 +169,7 @@ export type InvoiceLine = {
   vatRate: string;
   vatExempt?: boolean;
   vatDeductible?: boolean;
+  landed?: boolean;
   net: string;
   vat: string;
   total: string;

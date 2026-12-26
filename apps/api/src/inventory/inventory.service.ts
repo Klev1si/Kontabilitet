@@ -1,3 +1,4 @@
+import { costState,verifyTracked,allocatedCosts } from './stock-cost';
 import { createHash } from 'node:crypto';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import Decimal from 'decimal.js';
@@ -54,7 +55,7 @@ export const DocumentSchema = z.discriminatedUnion('kind', [
     lines: z.array(z.object({ itemId: z.uuid(), quantity: positive(3, 'Sasia'), unitCost: decimal(4, 'Kosto') })).min(1).max(500),
   }),
   z.object({
-    kind: z.literal('issue'), date: z.iso.date(), warehouseId: z.uuid(), description: z.string().trim().min(2).max(300),
+    kind: z.literal('issue'), damage: z.boolean().optional(), date: z.iso.date(), warehouseId: z.uuid(), description: z.string().trim().min(2).max(300),
     /** Dalja e materialit për një projekt (kantier): kosto i ngarkohet projektit */
     counterpartAccountId: z.uuid(), projectId: z.uuid().nullish().transform((v) => v ?? null),
     lines: z.array(z.object({ itemId: z.uuid(), quantity: positive(3, 'Sasia') })).min(1).max(500),
@@ -65,7 +66,7 @@ export const DocumentSchema = z.discriminatedUnion('kind', [
   }),
   z.object({
     kind: z.literal('count'), date: z.iso.date(), warehouseId: z.uuid(), description: z.string().trim().min(2).max(300),
-    lines: z.array(z.object({ itemId: z.uuid(), counted: decimal(3, 'Sasia e numëruar'), unitCost: decimal(4, 'Kosto').optional() })).min(1).max(2000),
+    lines: z.array(z.object({ itemId: z.uuid(), counted: decimal(3, 'Sasia e numëruar'), expected:decimal(3,'Gjendja e pritur').optional(), unitCost: decimal(4, 'Kosto').optional() })).min(1).max(2000),
   }),
 ]);
 export type DocumentInput = z.infer<typeof DocumentSchema>;
@@ -137,7 +138,9 @@ export class InventoryService {
   listItems(ctx: BusinessContext, warehouseId?: string) {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, async (tx) => {
       const rows = await tx.execute<Record<string, string | boolean | null>>(sql`
-        select i.id, i.code, i.barcode, i.name, i.unit, i.vat_rate::text as "vatRate", i.sale_price::text as "salePrice", i.min_quantity::text as "minQuantity",
+        select i.id, i.code, i.barcode, i.name, i.unit,
+               (select json_agg(json_build_object('id',u.id,'label',u.label,'barcode',u.barcode,'factor',u.factor::text) order by u.label) from stock_units u where u.item_id=i.id) as packs,
+               i.vat_rate::text as "vatRate", i.sale_price::text as "salePrice", i.min_quantity::text as "minQuantity",
                i.stock_account_id as "stockAccountId", sa.code as "stockAccountCode", i.revenue_account_id as "revenueAccountId",
                ra.code as "revenueAccountCode", i.active, i.kind,
                (select count(*)::int from item_components c where c.item_id = i.id) as components,
@@ -334,6 +337,10 @@ export class InventoryService {
         }
         counterpart = a.id;
       }
+      if(input.kind==='issue'&&input.damage){
+        const [expense]=await tx.select().from(accounts).where(eq(accounts.id,input.counterpartAccountId));
+        if(expense.type!=='expense'||!expense.isActive)throw new BadRequestException('Zgjidh llogarinë e shpenzimeve për dëmtimin.');
+      }
       if (input.kind === 'receipt') {
         moves = input.lines.map((l) => ({
           itemId: l.itemId, warehouseId: wh.id, quantity: new Decimal(l.quantity),
@@ -352,6 +359,7 @@ export class InventoryService {
         moves = [];
         for (const l of input.lines) {
           const book = await this.quantityAt(tx, l.itemId, wh.id, input.date);
+          if(l.expected!==undefined&&!book.eq(l.expected))throw new BadRequestException('Gjendja ndryshoi gjatë numërimit. Kontrollo lëvizjet dhe rinumëro artikujt.');
           const diff = new Decimal(l.counted).minus(book);
           if (diff.isZero()) continue;
           moves.push({
@@ -366,6 +374,7 @@ export class InventoryService {
         description: input.description, counterpartAccountId: counterpart, moves,
         projectId: input.kind === 'receipt' || input.kind === 'issue' ? input.projectId : null,
       });
+      if(input.kind==='issue'&&input.damage)await tx.execute(sql`insert into stock_damage(business_id,document_id,reason) values(${ctx.businessId},${id},${input.description})`);
       return this.load(tx, id);
     });
   }
@@ -373,8 +382,9 @@ export class InventoryService {
   /** Shitja dhe blerja me faturë (thirret brenda transaksionit të lëshimit të faturës). */
   async fromInvoice(tx: Tx, ctx: BusinessContext, invoiceId: string, confirmation?: string) {
     const [inv] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId));
-    const lines = await tx.select().from(invoiceLines).where(and(eq(invoiceLines.invoiceId, invoiceId), sql`${invoiceLines.itemId} is not null`))
-      .orderBy(asc(invoiceLines.lineNo));
+    const source=await tx.select().from(invoiceLines).where(eq(invoiceLines.invoiceId,invoiceId)).orderBy(asc(invoiceLines.lineNo));
+    const values=allocatedCosts(source);
+    const lines=source.map((l,i)=>({...l,cost:values[i]})).filter(l=>l.itemId);
     if (!lines.length) return null;
     await this.lock(tx, ctx);
     const wh = inv.warehouseId ? await this.warehouse(tx, inv.warehouseId) : await this.defaultWarehouse(tx, ctx);
@@ -386,7 +396,7 @@ export class InventoryService {
     let moves: MoveIn[] = sale ? await this.expandRecipes(tx, lines.map((l) => ({ itemId: l.itemId!, quantity: new Decimal(l.quantity) })), wh.id) : lines.map((l) => ({
       itemId: l.itemId!, warehouseId: wh.id, quantity: new Decimal(l.quantity),
       // Blerja hyn me koston e faturës: neto, ose me TVSH kur ajo nuk zbritet (biznes pa TVSH ose rresht i pazbritshëm)
-      value: new Decimal(l.vatDeductible ? l.net : l.total),
+      value: l.cost,
     }));
     if (sale && moves.length) {
       const required = new Map<string, Decimal>();
@@ -411,6 +421,9 @@ export class InventoryService {
         requested: required.get(r.id)!.toFixed(3), missing: required.get(r.id)!.minus(r.available).toFixed(3),
       }));
       if (shortages.length) {
+        const [tracked]=(await tx.execute(sql`select 1 from item_tracking where (serial is not null or lot is not null or expiry is not null)
+          and item_id in (${sql.join(shortages.map(s=>sql`${s.id}`),sql`,`)}) limit 1`)).rows;
+        if(tracked)throw new BadRequestException('Stok i pamjaftueshëm për serinë ose LOT-in e zgjedhur.');
         const token = createHash('sha256').update(JSON.stringify([invoiceId, inv.issueDate, wh.id, lines.map(l => l.id), shortages])).digest('hex');
         if (token !== confirmation) throw new BadRequestException({
           stockConfirmation: token,
@@ -449,12 +462,13 @@ export class InventoryService {
       for (const r of rows) state.set(r.itemId, { q: new Decimal(r.q), v: new Decimal(r.v) });
       for (const i of await tx.select({ id: items.id, name: items.name }).from(items).where(inArray(items.id, ids))) names.set(i.id, i.name);
     }
+    const costs=await costState(tx,ids);
     return moves.map((m) => {
       const s = state.get(m.itemId) ?? { q: new Decimal(0), v: new Decimal(0) };
       if (s.q.lt(m.quantity)) {
         throw new BadRequestException(`Stoku i pamjaftueshëm për "${names.get(m.itemId)}": gjithsej ${s.q.toFixed(3)}, kthehen ${m.quantity.toFixed(3)}`);
       }
-      const v = m.quantity.eq(s.q) ? s.v : s.v.mul(m.quantity).div(s.q).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+      const v = costs.take(m.itemId,m.quantity) ?? (m.quantity.eq(s.q) ? s.v : s.v.mul(m.quantity).div(s.q).toDecimalPlaces(2, Decimal.ROUND_HALF_UP));
       state.set(m.itemId, { q: s.q.minus(m.quantity), v: s.v.minus(v) });
       return v;
     });
@@ -548,7 +562,8 @@ export class InventoryService {
     const withItems = lines.filter((l) => l.itemId);
     if (!withItems.length) return null;
     await this.lock(tx, ctx);
-    const wh = await this.defaultWarehouse(tx, ctx);
+    const [route]=(await tx.execute<{id:string}>(sql`select p.warehouse_id as id from fiscal_coupons c join pos_warehouses p on p.device_id=c.device_id where c.id=${couponId}`)).rows;
+    const wh = route?await this.warehouse(tx,route.id):await this.defaultWarehouse(tx, ctx);
     const moves = await this.expandRecipes(tx, withItems.map((l) => ({ itemId: l.itemId!, quantity: new Decimal(l.quantity) })), wh.id);
     if (!moves.length) return null;
     return this.post(tx, ctx, { kind: 'pos', date, warehouseId: wh.id, couponId, description: `Kupon fiskal nr. ${couponNo}`, moves });
@@ -621,17 +636,23 @@ export class InventoryService {
       for (const r of rows) state.set(r.itemId, { q: new Decimal(r.q), v: new Decimal(r.v) });
     }
     const moves: Move[] = [];
+    const costs=await costState(tx,ids);
     let lastOut = new Decimal(0);
     let allOut = new Decimal(0);
     for (const m of d.moves) {
       const s = state.get(m.itemId) ?? { q: new Decimal(0), v: new Decimal(0) };
       let value: Decimal;
+      const meta=costs.metadata.get(m.itemId);
+      if(meta?.serial&&!m.quantity.abs().eq(1))throw new BadRequestException('Numri serik lejon vetëm një njësi.');
+      if(meta?.expiry&&meta.expiry<d.date&&m.quantity.lt(0)&&['sale','pos','production'].includes(d.kind))
+        throw new BadRequestException('Artikulli ka skaduar: '+byId.get(m.itemId)!.name);
       if (m.quantity.lt(0)) {
         const q = m.quantity.neg();
         if (s.q.lt(q)) {
           throw new BadRequestException(`Stoku i pamjaftueshëm për "${byId.get(m.itemId)!.name}": gjithsej ${s.q.toFixed(3)}, kërkohen ${q.toFixed(3)}`);
         }
-        value = m.value !== undefined ? m.value : (q.eq(s.q) ? s.v : s.v.mul(q).div(s.q).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)).neg();
+        const fifo=d.kind==='transfer'?undefined:costs.take(m.itemId,q);
+        value = fifo?fifo.neg():m.value !== undefined ? m.value : (q.eq(s.q) ? s.v : s.v.mul(q).div(s.q).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)).neg();
         lastOut = value;
         allOut = allOut.plus(value);
       } else if (m.value !== undefined) {
@@ -646,6 +667,7 @@ export class InventoryService {
       } else {
         throw new BadRequestException(`"${byId.get(m.itemId)!.name}" nuk ka kosto mesatare (stoku është zero): shëno koston për njësi`);
       }
+      if(m.quantity.gt(0)&&d.kind!=='transfer')costs.add(m.itemId,m.quantity,value);
       state.set(m.itemId, { q: s.q.plus(m.quantity), v: s.v.plus(value) });
       moves.push({ itemId: m.itemId, warehouseId: m.warehouseId, quantity: m.quantity, value, soldItemId: m.soldItemId ?? null });
     }
@@ -689,6 +711,8 @@ export class InventoryService {
       businessId: ctx.businessId, documentId: doc.id, itemId: m.itemId, warehouseId: m.warehouseId, date: d.date,
       quantity: m.quantity.toFixed(3), value: m.value.toFixed(2), soldItemId: m.soldItemId ?? null,
     })));
+    await costs.save(ctx.businessId,doc.id);
+    await verifyTracked(tx,[...costs.metadata.keys()]);
     await this.ledger.audit(tx, ctx, 'create', 'stock_document', doc.id, { number, kind: d.kind });
     return doc.id;
   }
@@ -745,6 +769,7 @@ export class InventoryService {
       businessId: ctx.businessId, documentId: id, itemId: m.itemId, warehouseId: m.warehouseId, date: cancelDate,
       quantity: new Decimal(m.quantity).neg().toFixed(3), value: new Decimal(m.value).neg().toFixed(2), reversal: true,
     })));
+    await verifyTracked(tx,[...added.keys()]);
     await this.ledger.audit(tx, ctx, 'cancel', 'stock_document', id, { date: cancelDate });
   }
 

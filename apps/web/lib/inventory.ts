@@ -1,6 +1,7 @@
 export type Warehouse = { id: string; name: string; isDefault: boolean; active: boolean };
 
 export type Item = {
+  packs?: {id:string;label:string;barcode:string;factor:string}[]|null;
   id: string; code: string; barcode: string | null; name: string; unit: string; vatRate: string; salePrice: string; minQuantity?: string | null;
   stockAccountId: string; stockAccountCode: string; revenueAccountId: string; revenueAccountCode: string; active: boolean;
   totalQuantity: string; totalValue: string; avgCost: string | null;

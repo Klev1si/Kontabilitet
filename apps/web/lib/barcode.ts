@@ -1,6 +1,6 @@
 /** Kërkimi i artikullit në arkë: barkodi nga lexuesi, barkodi i peshores, kodi ose emri. */
 
-export type ScanItem = { id: string; code: string; barcode: string | null; name: string; salePrice: string };
+export type ScanItem = { packs?:{label:string;barcode:string;factor:string}[]|null; id: string; code: string; barcode: string | null; name: string; salePrice: string };
 
 /** Shifra e kontrollit EAN-8/EAN-13/UPC-A (GTIN). */
 export function gtinValid(code: string) {
@@ -51,6 +51,14 @@ export function findItem<T extends ScanItem>(items: T[], raw: string, source: 'i
   const exact = items.find((i) => i.barcode === term)
     ?? (alternate && items.find((i) => i.barcode === alternate))
     ?? items.find((i) => i.code.toLowerCase() === t);
+  if(!exact)for(const item of items){
+    const pack=item.packs?.find(p=>p.barcode===term||p.barcode===alternate);
+    if(pack){
+      const units=Number(pack.factor)*(times??1);
+      if(Math.abs(units*1000-Math.round(units*1000))>0.000001)return {error:'Sasia në njësinë bazë lejon deri në tri shifra pas presjes.'};
+      return {item,quantity:qty(Number(pack.factor)),weighed:false};
+    }
+  }
   if (exact) return { item: exact, quantity: qty(1), weighed: false };
 
   if (/^\d+$/.test(term)) {

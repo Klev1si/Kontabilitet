@@ -308,6 +308,7 @@ export const invoices = pgTable('invoices', {
 ]);
 
 export const invoiceLines = pgTable('invoice_lines', {
+  landed: boolean('landed').notNull().default(false),
   id: uuid('id').primaryKey().defaultRandom(),
   businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
   invoiceId: uuid('invoice_id').notNull().references(() => invoices.id, { onDelete: 'cascade' }),

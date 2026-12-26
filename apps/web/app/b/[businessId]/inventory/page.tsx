@@ -53,8 +53,9 @@ function Inventory() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Inventari</h1>
-          <p className="text-sm text-slate-500">Kosto mesatare e ponderuar për çdo artikull; shitjet me faturë ose kupon fiskal nxjerrin mallin dhe regjistrojnë koston (5100).</p>
+          <p className="text-sm text-slate-500">Kosto mesatare ose FIFO sipas artikullit. shitjet me faturë ose kupon fiskal nxjerrin mallin dhe regjistrojnë koston (5100).</p>
         </div>
+        <Link className="btn-secondary" href={'/b/'+businessId+'/inventory/tools'}>Inventari i avancuar</Link>
         {canManage && q.tab === 'items' && !editing && (
           <div className="flex gap-2">
             <a className="btn-secondary" href={`/api/businesses/${businessId}/inventory/items/export.xlsx`}>Shkarko listën (Excel)</a>

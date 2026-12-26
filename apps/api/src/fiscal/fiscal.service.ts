@@ -792,6 +792,7 @@ export class FiscalService {
     return this.dbs.inBusiness(ctx.userId, ctx.businessId, (tx) => tx.select({
       id: itemsTable.id, code: itemsTable.code, barcode: itemsTable.barcode, name: itemsTable.name, unit: itemsTable.unit,
       vatRate: itemsTable.vatRate, salePrice: itemsTable.salePrice,
+      packs:sql`(select json_agg(json_build_object('label',u.label,'barcode',u.barcode,'factor',u.factor::text) order by u.label) from stock_units u where u.item_id=items.id)`,
     }).from(itemsTable).where(eq(itemsTable.active, true)).orderBy(asc(itemsTable.code)));
   }
 

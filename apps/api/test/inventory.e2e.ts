@@ -248,10 +248,12 @@ describe('Inventari: artikujt, magazinat, kosto mesatare, faturat dhe kuponët',
     const r = await cashier.post('/auth/register').send({ firmName: 'Firma e arkëtarit', fullName: 'Arkëtari Stoku', email: 'arketari-stoku@test.ks', password: 'fjalekalim-i-gjate' });
     await http.post(`/businesses/${b}/members`).send({ userId: r.body.userId, roleKey: 'cashier' });
     expect((await cashier.get(`/businesses/${b}/inventory/items`)).status).toBe(403);
+    await http.post('/businesses/'+b+'/inventory/tools/'+kafe+'/unit').send({label:'Pako',factor:'6',barcode:'PACK06'}).expect(201);
     const pos = await cashier.get(`/businesses/${b}/fiscal/items`);
     expect(pos.status).toBe(200);
     expect(pos.body.length).toBeGreaterThan(0);
-    expect(Object.keys(pos.body[0]).sort()).toEqual(['barcode', 'code', 'id', 'name', 'salePrice', 'unit', 'vatRate']);
+    expect(Object.keys(pos.body[0]).sort()).toEqual(['barcode', 'code', 'id', 'name', 'packs', 'salePrice', 'unit', 'vatRate']);
+    expect(pos.body.find((i:{id:string})=>i.id===kafe).packs).toEqual([{label:'Pako',factor:'6.000',barcode:'PACK06'}]);
     expect((await cashier.post(`/businesses/${b}/inventory/documents`).send({})).status).toBe(403);
   });
 });

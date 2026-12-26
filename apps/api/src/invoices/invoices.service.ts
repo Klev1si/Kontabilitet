@@ -66,6 +66,7 @@ export const InvoiceLineSchema = z.object({
   /** E liruar nga TVSH (jo 0% me të drejtë zbritjeje si eksporti); vetëm me normë 0 */
   vatExempt: z.boolean().default(false),
   /** Vetëm blerje: false = TVSH nuk zbritet, shkon në kosto */
+  landed: z.boolean().default(false),
   vatDeductible: z.boolean().default(true),
   /** Projekti / qendra e kostos (opsional) */
   projectId: z.uuid().nullish().transform((v) => v ?? null),
@@ -388,6 +389,8 @@ export class InvoicesService {
       }
     }
 
+    for(const l of input.lines)if(l.landed&&(input.kind!=='purchase'||l.itemId||!input.lines.some(i=>i.itemId&&i.accountId===l.accountId)))
+      throw new BadRequestException('Transporti ose dogana kërkon një rresht pa artikull në të njëjtën llogari stoku si malli.');
     const lines = input.lines.map((l) => ({ ...l, ...lineAmounts(l) }));
     const totals = invoiceTotals(lines);
     return { lines, totals: { ...totals, ...withholdingFields(input, totals.subtotal) } };
@@ -396,7 +399,7 @@ export class InvoicesService {
   private async insertLines(tx: Tx, ctx: BusinessContext, invoiceId: string, lines: Awaited<ReturnType<InvoicesService['prepare']>>['lines']) {
     await tx.insert(invoiceLines).values(
       lines.map((l, i) => ({
-        businessId: ctx.businessId, invoiceId, lineNo: i + 1, description: l.description, accountId: l.accountId,
+        businessId: ctx.businessId, invoiceId, lineNo: i + 1, landed:l.landed, description: l.description, accountId: l.accountId,
         quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, discountPercent: l.discountPercent, vatRate: l.vatRate,
         net: l.net, vat: l.vat, total: l.total, itemId: l.itemId, vatExempt: l.vatExempt, vatDeductible: l.vatDeductible, projectId: l.projectId,
       })),
@@ -469,7 +472,7 @@ export class InvoicesService {
         quantity: invoiceLines.quantity, unit: invoiceLines.unit, unitPrice: invoiceLines.unitPrice,
         discountPercent: invoiceLines.discountPercent, vatRate: invoiceLines.vatRate,
         net: invoiceLines.net, vat: invoiceLines.vat, total: invoiceLines.total, itemId: invoiceLines.itemId, itemCode: items.code,
-        vatExempt: invoiceLines.vatExempt, vatDeductible: invoiceLines.vatDeductible,
+        landed:invoiceLines.landed, vatExempt: invoiceLines.vatExempt, vatDeductible: invoiceLines.vatDeductible,
         projectId: invoiceLines.projectId, projectCode: projects.code,
       })
       .from(invoiceLines)

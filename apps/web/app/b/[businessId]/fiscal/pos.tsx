@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, eur, fiscalUnitPrice } from '@/lib/api';
 import type { Item } from '@/lib/inventory';
 
-type PosItem = Pick<Item, 'id' | 'code' | 'barcode' | 'name' | 'unit' | 'vatRate' | 'salePrice'>;
+type PosItem = Pick<Item, 'id' | 'code' | 'barcode' | 'name' | 'unit' | 'vatRate' | 'salePrice' | 'packs'>;
 import { TAX_LABEL, type Coupon, type FiscalDevice, type FiscalSettings, type PaymentKind, type TaxCode } from '@/lib/fiscal';
 import { offlineMessage } from './language';
 import { enqueue, endOutage, outageStart, isConnectionError, newClientId, type OfflineSale } from '@/lib/offline-pos';
@@ -245,8 +245,13 @@ export function Pos({ sr, catalog, businessId, devices, vatRegistered, canPrice,
             <datalist id="pos-items">{items.map((i) => <option key={i.id} value={`${i.code} · ${i.name}`}>{fiscalUnitPrice(i.salePrice)} €</option>)}</datalist>
           </div>
         )}
+            {!busy&&items.some(i=>i.packs?.length)&&<select className="input" aria-label="Shit paketim" value="" onChange={e=>{if(e.target.value)addItem(e.target.value)}}>
+              <option value="">Shit paketim</option>
+              {items.flatMap(i=>i.packs?.map(p=><option key={p.barcode} value={p.barcode}>{i.name} · {p.label} ({Number(p.factor)} {i.unit})</option>)??[])}
+            </select>}
         {cameraAllowed && !busy && devices.some((d) => d.id === deviceId && d.active && d.environment === 'simulation') && (
           <div className="px-4">
+
             <CameraScanner key={deviceId} onScan={(code) => addItem(code, 'camera')} />
             {!items.length && <p className="text-sm text-amber-800">Lista e artikujve nuk është ngarkuar ose është bosh. Kontrollo artikujt aktivë te Inventari.</p>}
           </div>

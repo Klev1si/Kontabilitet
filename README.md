@@ -948,7 +948,7 @@ Faqja **Inventari** mban artikujt dhe magazinat, dhe çdo lëvizje malli me sasi
   dhe, nëse ka disa, magazina. Blerja fut mallin me vlerën neto të rreshtit (ose me totalin kur biznesi nuk ka TVSH) dhe
   nuk bën regjistrim të veçantë: fatura e debiton tashmë 1300. Shitja nxjerr mallin me koston: Dr 5100, Cr 1300.
   Anulimi i faturës anulon edhe dokumentin e magazinës.
-- **Kuponët fiskalë**: në POS artikulli gjendet me barkod, kod ose emër; shitja nxjerr mallin nga magazina kryesore (Dr 5100).
+- **Kuponët fiskalë**: në POS artikulli gjendet me barkod, kod ose emër; shitja nxjerr mallin nga magazina e pajisjes ose nga magazina kryesore (Dr 5100).
 - **Dokumentet me dorë** (`MG-VVVV-NNNN`): hyrje kundrejt një llogarie (p.sh. 4900, kapitali), dalje (p.sh. 5900),
   transferim mes magazinave (pa regjistrim kontabël), inventarizim: diferencat dalin si mungesë (Dr 5900) ose tepricë (Cr 4900).
 - **Gjendja** në një datë, me koston mesatare dhe vlerën, krahasohet me saldot e llogarive 13xx në librin kryesor.
@@ -957,10 +957,10 @@ Faqja **Inventari** mban artikujt dhe magazinat, dhe çdo lëvizje malli me sasi
   ose një regjistrim që nuk përputhet me vlerën e lëvizjeve (`drizzle/0019_inventory_rules.sql`). Anulimi kthen saktë
   lëvizjet; një dokument që shtoi mall nuk anulohet nëse artikulli ka dalje pas tij.
 
-Kufizime: dogana dhe transporti që postohen në 1300 pa artikull nuk shpërndahen në koston e artikujve, dhe gjendja fillestare
+Kufizime: dogana dhe transporti të regjistruar jashtë faturës së mallit nuk shpërndahen automatikisht në koston e artikujve, dhe gjendja fillestare
 në 1300 nuk ka lëvizje magazine. Për këto, kontrolli me librin kryesor tregon diferencën. Stokun fillestar fute me
 një hyrje në magazinë sipas artikujve (kundrejt një llogarie kapitali 3xxx), jo si saldo të 1300 te Gjendja fillestare. Kosto mesatare llogaritet sipas radhës së postimit, jo sipas datës.
-POS-i përdor vetëm magazinën kryesore. Ende jo: FIFO, çmime blerjeje sipas furnitorit, njësi të shumëfishta, seritë/skadenca.
+Shih [inventarin e avancuar](docs/inventari-avancuar.md) për magazinën sipas POS-it, FIFO, njësitë, seritë dhe skadencat. [Furnizimi](docs/furnizimi.md) përfshin historikun e çmimeve sipas furnitorit.
 
 ### Asetet fikse
 

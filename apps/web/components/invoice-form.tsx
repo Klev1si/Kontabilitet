@@ -36,6 +36,7 @@ type SaleImport = {
 };
 
 type Line = {
+  landed?:boolean;
   itemId: string;
   /** Projekti / qendra e kostos (bosh = pa projekt) */
   projectId: string;
@@ -159,7 +160,7 @@ export function InvoiceForm({ commercial, businessId, kind, invoice, documentId,
     invoice?.lines.map((l) => ({
       itemId: l.itemId ?? '', projectId: l.projectId ?? '', description: l.description, accountId: l.accountId, quantity: String(Number(l.quantity)), unit: l.unit ?? '',
       unitPrice: String(Number(l.unitPrice)), discountPercent: String(Number(l.discountPercent)), vatRate: String(Number(l.vatRate)),
-      vatExempt: !!l.vatExempt, vatDeductible: l.vatDeductible !== false,
+      landed:l.landed, vatExempt: !!l.vatExempt, vatDeductible: l.vatDeductible !== false,
     })) ?? [],
   );
 
@@ -353,7 +354,7 @@ export function InvoiceForm({ commercial, businessId, kind, invoice, documentId,
     const it = items.find((x) => x.id === itemId);
     if (!it) return setLine(i, { itemId: '' });
     const rate = vatAllowed ? String(Number(it.vatRate)) : '0';
-    const patch: Partial<Line> = { itemId, description: it.name, unit: it.unit };
+    const patch: Partial<Line> = { landed:false,itemId, description: it.name, unit: it.unit };
     if (source && lines[i].unitPrice !== '') return setLine(i, { itemId, accountId: it.revenueAccountId, unit: it.unit });
     if (kind === 'sales') {
       // Çmimi i artikullit përfshin TVSH-në; në faturë shkruhet pa TVSH (4 decimale).
@@ -602,6 +603,13 @@ export function InvoiceForm({ commercial, businessId, kind, invoice, documentId,
                       <option value="">—</option>
                       {activeItems.map((it) => <option key={it.id} value={it.id}>{it.code} · {it.name}</option>)}
                     </select>
+                    {items.find(it=>it.id===l.itemId)?.packs?.map(p=><button key={p.id} className="block text-xs underline" type="button" onClick={()=>{
+                      const n=prompt('Sa njësi të llojit '+p.label+'?','1');
+                      if(!n)return;
+                      const q=Number(n.replace(',','.'))*Number(p.factor);
+                      if(!Number.isFinite(q)||q<=0||Math.abs(q*1000-Math.round(q*1000))>0.000001)return setError('Kontrollo sasinë e paketimit.');
+                      setLine(i,{quantity:String(Number(q.toFixed(3)))});
+                    }}>{p.label} × {Number(p.factor)} {l.unit}</button>)}
                   </td>
                 )}
                 <td data-field="Përshkrimi" data-wide=""><input className="input" value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} aria-label={`Përshkrimi i rreshtit ${i + 1}`} /></td>
@@ -610,6 +618,7 @@ export function InvoiceForm({ commercial, businessId, kind, invoice, documentId,
                     title={kind === 'purchase' && l.itemId ? 'Blerja e artikullit shkon te llogaria e tij e stokut' : undefined} onChange={(e) => setLine(i, { accountId: e.target.value })} aria-label={`Llogaria e rreshtit ${i + 1}`}>
                     {lineAccounts.map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
                   </select>
+                  {kind==='purchase'&&!l.itemId&&<label className="block text-xs"><input type="checkbox" checked={!!l.landed} onChange={e=>setLine(i,{landed:e.target.checked,accountId:e.target.checked?lines.find(x=>x.itemId)?.accountId??l.accountId:l.accountId})}/> Transport / doganë · ndaj sipas vlerës së mallrave të kësaj llogarie</label>}
                 </td>
                 {showProjects && (
                   <td data-field="Projekti" data-wide=""><ProjectSelect projects={projects} value={l.projectId} onChange={(projectId) => setLine(i, { projectId })} label={`Projekti i rreshtit ${i + 1}`} /></td>

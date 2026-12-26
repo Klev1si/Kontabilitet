@@ -53,3 +53,10 @@ test('camera uses exact codes, UPC aliases and scale weights without interpretin
   reader.read(image);
   assert.deepEqual(scan(reader.read(image)), { item, quantity: '1.25', weighed: true });
 });
+
+test('alternative units convert to base quantity on scanner and camera',()=>{
+  const item={id:'x',name:'Ujë',unit:'copë',code:'U1',barcode:'100',salePrice:'1',packs:[{label:'Pako',factor:'6.000',barcode:'999'}]};
+  assert.equal(findItem([item],'999','camera').quantity,'6');
+  assert.equal(findItem([item],'3*999').quantity,'18');
+  assert.equal(findItem([item],'100').quantity,'1');
+});

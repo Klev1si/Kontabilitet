@@ -5,7 +5,7 @@ import type { Tx } from '../db/db.service';
 export type SupplyLine={item:string;qty:string;name:string;code:string;unit:string};
 export type Prices=Record<string,{price:string;vat:string}>;
 export type Quantities=Record<string,string>;
-type InvoiceLine={itemId:string|null;quantity:string;unitPrice:string;discountPercent:string;vatRate:string};
+type InvoiceLine={landed?:boolean;itemId:string|null;quantity:string;unitPrice:string;discountPercent:string;vatRate:string};
 export type Bill={partnerId:string;warehouseId:string|null;lines:InvoiceLine[]};
 
 export function sumReceived(rows:{quantities:Quantities}[]){
@@ -20,7 +20,7 @@ export function differences(lines:SupplyLine[],supplier:string,prices:Prices,war
   const errors:string[]=[];
   if(bill.partnerId!==supplier) errors.push('Furnitori ndryshon nga porosia.');
   if(bill.warehouseId!==warehouse) errors.push('Magazina ndryshon nga pranimi.');
-  if(bill.lines.some(l=>!l.itemId||!received[l.itemId])) errors.push('Fatura përmban rreshta jashtë pranimit.');
+  if(bill.lines.some(l=>!l.landed&&(!l.itemId||!received[l.itemId]))) errors.push('Fatura përmban rreshta jashtë pranimit.');
   for(const l of lines){
     if(!received[l.item])continue;
     const actual=bill.lines.filter(a=>a.itemId===l.item);

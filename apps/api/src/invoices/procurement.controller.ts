@@ -70,7 +70,7 @@ export class ProcurementController {
           const [invoice]=(await tx.execute<{partnerId:string;warehouseId:string}>(sql`select partner_id as "partnerId",warehouse_id as "warehouseId" from invoices where id=${row.invoice_id}`)).rows;
           if(!invoice)continue;
           const lines=(await tx.execute<{itemId:string;quantity:string;vatRate:string;unitPrice:string;discountPercent:string}>(sql`
-            select item_id as "itemId",quantity,vat_rate as "vatRate",unit_price as "unitPrice",discount_percent as "discountPercent"
+            select landed,item_id as "itemId",quantity,vat_rate as "vatRate",unit_price as "unitPrice",discount_percent as "discountPercent"
             from invoice_lines where invoice_id=${row.invoice_id}`)).rows;
           mismatch[row.invoice_id]=await checkSupplyInvoice(tx,row.invoice_id,{...invoice,lines});
         }
