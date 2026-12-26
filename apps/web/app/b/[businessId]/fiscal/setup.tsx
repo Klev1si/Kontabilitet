@@ -3,6 +3,7 @@
 import type { PosLanguage } from './language';
 
 import Link from 'next/link';
+import { VirtualPrinter } from './virtual-printer';
 import { DeviceHealth } from './device-health';
 import { useEffect, useState } from 'react';
 import { api, type Account, type CashRegister } from '@/lib/api';
@@ -99,6 +100,7 @@ export function Setup({ language, businessId, settings, devices, canManage, onCh
       <Link className="btn-secondary" href={`/b/${businessId}/fiscal/printer`}>
         {t('Provo printerin dhe kodin QR', 'Proveri štampač i QR kod')}
       </Link>
+      <VirtualPrinter key={businessId+settings.environment} environment={settings.environment}/>
       <DeviceHealth language={language} businessId={businessId} devices={devices} refresh={onChange} />
 
       <section className="card space-y-4">

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { VirtualPrinter } from './virtual-printer';
 import { printSlip, usePrinters } from './dining-print';
 import { api } from '@/lib/api';
 
@@ -11,8 +12,20 @@ const stages={
   working:['Në përgatitje','Gati','border-amber-500'],
   ready:['Gati','Shërbyer','border-emerald-500'],
 };
-type Ticket={id:string;orderRevision:number;printId:string|null;printSent:boolean;table:number;name:string;qty:number;note:string;orderNote:string;waiter:string;
+type Ticket={environment:string;id:string;orderRevision:number;printId:string|null;printSent:boolean;table:number;name:string;qty:number;note:string;orderNote:string;waiter:string;
   station:keyof typeof stations;status:keyof typeof stages;version:number;created:string;paid:boolean};
+
+function ticketLines(row:Ticket){
+  return [
+        (row.status==='cancelled'?'ANULIM':'POROSI')+' · '+stations[row.station],
+        ...(row.printId?['KOPJE']:[]),
+        'Tavolina '+row.table+' · '+row.waiter,
+        new Date(row.created).toLocaleString('sq-AL',{timeZone:'Europe/Belgrade'}),
+        '------------------',row.qty+' × '+row.name,
+        ...(row.note?[row.note]:[]),...(row.orderNote?['Porosia · '+row.orderNote]:[]),
+        '------------------',row.id.slice(0,8)+' · Pa vlerë fiskale',
+      ];
+}
 
 export function PrepBoard({root}:{root:string}) {
   const {routes,settings}=usePrinters(root,'prep');
@@ -52,15 +65,7 @@ export function PrepBoard({root}:{root:string}) {
       const {printId}=await api<{printId:string}>(path,{method:'POST',json:{
         action:'claim',id:row.id,revision:row.version,orderRevision:row.orderRevision,previous:row.printId,
       }});
-      const sent=await printSlip(routes[row.station],[
-        (row.status==='cancelled'?'ANULIM':'POROSI')+' · '+stations[row.station],
-        ...(row.printId?['KOPJE']:[]),
-        'Tavolina '+row.table+' · '+row.waiter,
-        new Date(row.created).toLocaleString('sq-AL',{timeZone:'Europe/Belgrade'}),
-        '------------------',row.qty+' × '+row.name,
-        ...(row.note?[row.note]:[]),...(row.orderNote?['Porosia · '+row.orderNote]:[]),
-        '------------------',row.id.slice(0,8)+' · Pa vlerë fiskale',
-      ]);
+      const sent=await printSlip(routes[row.station],ticketLines(row));
       if(sent || confirm('A u printua fleta?')){
         await api(path,{method:'POST',json:{action:'sent',id:row.id,printId}});
       }
@@ -107,6 +112,7 @@ export function PrepBoard({root}:{root:string}) {
             {row.note && <p className="break-words font-medium">{row.note}</p>}
             {row.orderNote && <p className="break-words text-sm">Porosia · {row.orderNote}</p>}
             <p className="text-sm">{row.printSent?'Dërguar për printim':row.printId?'Printim i pakonfirmuar · kontrollo printerin':'Pa printuar'}</p>
+            <VirtualPrinter environment={row.environment} sources={[{station:row.station,lines:ticketLines(row),disabled:busy||offline}]}/>
             <button disabled={busy||offline} className="btn-secondary min-h-11" onClick={()=>dispatch(row)}>
               {row.printId?'Riprinto':row.status==='cancelled'?'Printo anulimin':'Printo porosinë'}
             </button>

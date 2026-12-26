@@ -35,7 +35,7 @@ async function run() {
       {id:'i2',code:'U1',name:'Ujë mineral',price:'1.0000'},
       {id:'i3',code:'S1',name:'Sanduiç me djathë dhe domate',price:'3.5000'}],devices:[{id:'d1',name:'POS 1'}],
       paid:[],environment:'simulation',shift:null,orders:[{table:2,guests:2,name:'Beni',opened:shift.opened,mine:null}]};
-    const ticket={orderRevision:1,printId:null,printSent:false,id:'t1',table:3,station:'bar',qty:2,name:'Espresso',note:'Pa sheqer',waiter:'Ana',
+    const ticket={environment:'simulation',orderRevision:1,printId:null,printSent:false,id:'t1',table:3,station:'bar',qty:2,name:'Espresso',note:'Pa sheqer',waiter:'Ana',
       created:new Date().toISOString(),status:'new',version:1};
     let saved,locked=false,floorReads=0,orderRequests=0;
     await page.route('**/api/**',route=>{
@@ -123,6 +123,52 @@ async function run() {
     await btn(/01 E imja/).click();
     assert.equal(await page.getByLabel('Shënim për Espresso').inputValue(),'Pa sheqer');
     await btn(/Tiramisu/).click();
+    const simulator=page.locator('summary').filter({hasText:'Simulatori i printerëve'});
+    await simulator.click();
+    await page.getByLabel('Gjendja · Kuzhina').selectOption('paper');
+    await btn('Simulo · Kuzhina').click();
+    await page.getByText(/Mungon letra/).waitFor();
+    assert.equal(await btn('Shkarko PDF').count(),0);
+    await page.getByLabel('Gjendja · Kuzhina').selectOption('ready');
+    await btn('Riprovo').click();
+    await page.getByAltText('Fleta virtuale · Kuzhina').waitFor();
+    await btn('Riprinto si kopje').click();
+    await btn(/Kuzhina · 80 mm · Kopje/).waitFor();
+    await page.getByLabel('Gjendja · Banaku').selectOption('offline');
+    await btn('Simulo · Banaku').click();
+    await page.getByText(/Printeri është shkëputur/).waitFor();
+    await page.getByLabel('Gjendja · Banaku').selectOption('ready');
+    await btn('Riprovo').click();
+    await page.getByAltText('Fleta virtuale · Banaku').waitFor();
+    for(const width of [58,76,80,100]){
+      await page.getByLabel('Gjerësia · Arka').selectOption(String(width));
+      await btn('Simulo · Arka').click();
+      await btn(new RegExp('Arka · '+width+' mm · Printuar')).waitFor();
+      const pending=page.waitForEvent('download');
+      await btn('Shkarko PDF').click();
+      const pdf=await pending;
+      const file=await pdf.path();
+      const raw=require('node:fs').readFileSync(file).toString('latin1');
+      assert.ok(raw.startsWith('%PDF-1.4'));
+      const points=Number(raw.match(/MediaBox \[0 0 ([\d.]+)/)[1]);
+      assert.ok(Math.abs(points*25.4/72-width)<0.01);
+      const offset=Number(raw.match(/startxref\n(\d+)/)[1]);
+      assert.equal(raw.slice(offset,offset+4),'xref');
+      if(process.env.CHECK_THERMAL_PDF){
+        const pdfjs=await import('../apps/api/node_modules/pdfjs-dist/legacy/build/pdf.mjs');
+        const task=pdfjs.getDocument({data:new Uint8Array(require('node:fs').readFileSync(file))});
+        const doc=await task.promise;
+        const sheet=await doc.getPage(1);
+        assert.equal(doc.numPages,1);
+        assert.ok((await sheet.getOperatorList()).fnArray.includes(pdfjs.OPS.paintImageXObject));
+        await task.destroy();
+      }
+    }
+    await btn('Pastro historikun').click();
+    assert.equal(await btn('Shkarko PDF').count(),0);
+    assert.equal(jobs.length,0);
+    assert.equal(originals,0);
+    await simulator.click();
     await btn('Ruaj porosinë').click();
     await btn(/01 E imja/).click();
     await btn(/Mbyll tavolinën.*3[.,]50/).click();
@@ -203,6 +249,18 @@ async function run() {
     assert.equal(await page.locator('a[href$="/dining"]').count(),0);
     await btn(/Turni im ·/).click();
     await btn(/Nr. 4/).click();
+    await page.locator('.sef-paper').waitFor();
+    assert.equal(await simulator.count(),0);
+    c.environment='simulation';
+    await btn('Tavolinat').first().click();
+    await btn(/Turni im ·/).click();
+    await btn(/Nr. 4/).click();
+    await simulator.click();
+    await btn('Simulo · Arka').click();
+    await page.getByAltText('Fleta virtuale · Arka').waitFor();
+    assert.equal(originals,0);
+    assert.equal(jobs.length,0);
+    await simulator.click();
     await page.locator('summary').filter({hasText:'Printerët'}).click();
     await btn('Kërko printerët').click();
     await page.getByText('3 printerë').waitFor();
@@ -240,6 +298,12 @@ async function run() {
     business.categoryKey='hospitality';
     business.access={role:'dining_prep',permissions:['business.read','dining.prepare']};
     await page.reload();
+    await simulator.click();
+    await btn('Simulo · Banaku').click();
+    await page.getByAltText('Fleta virtuale · Banaku').waitFor();
+    assert.equal(ticket.printId,null);
+    assert.equal(jobs.length,1);
+    await simulator.click();
     await page.locator('summary').filter({hasText:'Printerët'}).click();
     await btn('Kërko printerët').click();
     await page.getByText('3 printerë').waitFor();

@@ -38,7 +38,7 @@ export async function couponCanvas(){
     style:{margin:'0',boxShadow:'none',color:'#000'}});
 }
 
-function slip(lines:string[],width:number){
+export function slip(lines:string[],width:number){
   const canvas=document.createElement('canvas');
   const ctx=canvas.getContext('2d')!;
   canvas.width=Math.round(width*8);

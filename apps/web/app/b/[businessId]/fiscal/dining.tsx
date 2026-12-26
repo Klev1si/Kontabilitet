@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
+import { VirtualPrinter, type VirtualSource } from './virtual-printer';
 import QRCode from 'qrcode';
 import { api, ApiError, eur } from '@/lib/api';
 import { ENV_LABEL, kosovoTime, type FiscalEnv } from '@/lib/fiscal';
@@ -335,6 +336,25 @@ export function Service({ root, session, lock }: { root:string; session?:Session
     setDraft(undefined); setDirty(false); setFilter('Të gjitha');
     setNotice('Tavolina '+draft.table+' · '+money(gross)+(finish?' · Prova përfundoi.':' · Hape përsëri për të shtuar produkte.'));
   }
+  function demoSlips():VirtualSource[]{
+    if(!draft || !demo) return [];
+    const sources:VirtualSource[]=[];
+    for(const station of ['cash','kitchen','bar'] as const){
+      const items=entries.filter(([id])=>{
+        const category=menu.get(id)?.category;
+        return station==='cash'||station===(category==='Kafe'||category==='Pije'?'bar':'kitchen');
+      });
+      if(!items.length) continue;
+      const lines=['Tavolina '+draft.table,...items.flatMap(([id,q])=>[
+        q+' × '+menu.get(id)?.name+(station==='cash'?' · '+money(price(id,q)/10000):''),
+        ...(draft.notes?.[id]?[draft.notes[id]]:[]),
+      ])];
+      if(draft.note) lines.push(draft.note);
+      if(station==='cash') lines.push('Gjithsej '+money(gross));
+      sources.push({station,lines});
+    }
+    return sources;
+  }
   const save=()=>demo ? updateDemo(false) : draft && run('save',{mobile:draft.mobile,shift:draft.shift,table:draft.table,guests:draft.guests,note:draft.note,current:draft.current,
     lines:entries.map(([id,qty])=>({id,qty,note:draft.notes?.[id]||undefined}))});
   function pay(payment:'cash'|'card') {
@@ -367,6 +387,8 @@ export function Service({ root, session, lock }: { root:string; session?:Session
       <button className="btn-secondary" onClick={toggleDemo}>Dil nga prova</button>
     </div>}
     {error && <p className="rounded-lg bg-red-50 p-3 text-red-800 print:hidden" role="alert">{error}</p>}
+    {demo && draft && entries.length>0 && liveFloor?.environment==='simulation' &&
+      <VirtualPrinter key={draft.table} environment={liveFloor.environment} sources={demoSlips()}/>}
     {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-emerald-900 print:hidden">{notice}</p>}
     {receipt ? <Suspense><Receipt key={receipt} dining={{id:receipt,token,back}}/></Suspense>
     : !floor ? <p>Duke ngarkuar sallën…</p>

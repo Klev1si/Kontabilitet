@@ -136,7 +136,7 @@ describe('Gastronomia', () => {
     await run(one,{...save,current:initial,table:4}).expect(409);
     const first=await queue();
     expect(first).toHaveLength(1);
-    expect(first[0]).toMatchObject({table:3,station:'bar',qty:2,status:'new',note:'pa qumësht'});
+    expect(first[0]).toMatchObject({environment:'simulation',table:3,station:'bar',qty:2,status:'new',note:'pa qumësht'});
     const claim={action:'claim',id:first[0].id,revision:1,orderRevision:first[0].orderRevision,previous:null};
     const print=(body:object)=>kitchen.post(path+'/prep/print').send(body);
     await ana.post(path+'/prep/print').send(claim).expect(403);

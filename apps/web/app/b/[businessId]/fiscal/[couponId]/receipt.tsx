@@ -1,6 +1,7 @@
 'use client';
 
 import { usePosLanguage, type PosLanguage } from '../language';
+import { VirtualPrinter } from '../virtual-printer';
 import { couponCanvas, preparePrinter, usePrinters } from '../dining-print';
 import { flushSync } from 'react-dom';
 import Link from 'next/link';
@@ -84,6 +85,9 @@ export function Receipt({ dining }: { dining?: { id: string; token: string; back
   return (
     <div className="space-y-4">
       {dining && printers.settings}
+      <VirtualPrinter key={endpoint} environment={c.environment} sources={[{
+        station:'cash',lines:[],width,capture:couponCanvas,disabled:printing||!qr||!logoReady||c.status==='rejected'
+      }]}/>
       {printError && <p className="text-red-700 print:hidden" role="alert">{printError}</p>}
       <div lang={lang} className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         {selector}

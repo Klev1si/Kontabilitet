@@ -294,7 +294,7 @@ export class DiningController {
   prep(@Ctx() ctx:BusinessContext) {
     return this.db.inBusiness(ctx.userId,ctx.businessId,async tx=>(await tx.execute(sql`
       select p.id,p.print_id as "printId",p.print_sent as "printSent",o.revision as "orderRevision",
-        p.station,p.name,p.qty,p.status,p.version,p.note,p.created,o.table_no as "table",
+        s.environment,p.station,p.name,p.qty,p.status,p.version,p.note,p.created,o.table_no as "table",
         o.note as "orderNote",u.full_name as waiter,o.coupon_id is not null as paid
       from dining_prep p join dining_orders o on o.id=p.order_id
       join dining_shifts s on s.id=o.shift_id join users u on u.id=s.waiter
