@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { api, eur } from '@/lib/api';
 import { useBusiness } from '@/components/business-context';
+import { Details } from '../details';
 import { DeclarationBox } from '@/components/declaration-box';
 import { monthEnd, period, type PayrollRun } from '@/lib/payroll';
 
@@ -45,6 +46,7 @@ export default function PayrollRunPage() {
               <button key={k} onClick={() => setView(k)} className={`rounded px-3 py-1 text-sm ${view === k ? 'bg-slate-900 text-white' : 'text-slate-600'}`}>{label}</button>
             ))}
           </div>
+          {posted && canManage && <a className="btn-secondary" href={`/api/businesses/${businessId}/hr/bank/${runId}`}>Banka CSV</a>}
           {posted && <a className="btn-secondary" href={`/api/businesses/${businessId}/payroll/runs/${runId}/declaration.csv`}>Deklarata CSV</a>}
           <button className="btn-secondary" onClick={() => window.print()}>Printo</button>
           {posted && canManage && <button className="btn-secondary text-red-700!" onClick={cancel}>Anulo</button>}
@@ -69,7 +71,7 @@ export default function PayrollRunPage() {
           {posted && (
             <div className="grid gap-4 sm:grid-cols-4 print:hidden">
               {[
-                ['Neto për punonjësit', run.payable.net, '2300'],
+                ['Për transferim', run.payable.net, '2300'],
                 ['Tatimi në paga te ATK', run.payable.tax, '2310'],
                 ['Kontributet te Trusti', run.payable.pension, '2320'],
                 ['Kosto e punëdhënësit', run.employerCost, '5200 + 5210'],
@@ -86,13 +88,13 @@ export default function PayrollRunPage() {
           <div className="card overflow-x-auto p-0 print:border-0 print:shadow-none">
             <table className="table min-w-[980px] print:min-w-0 print:text-xs">
               <thead>
-                <tr><th className="w-8">Nr.</th><th>Punonjësi</th><th className="w-28">Nr. personal</th><th className="num">Bruto</th><th className="num">Pensioni 5%</th><th className="num">E tatueshme</th><th className="num">Tatimi</th><th className="num">Neto</th><th className="num">Punëdhënësi 5%</th><th>IBAN</th></tr>
+                <tr><th className="w-8">Nr.</th><th>Punonjësi</th><th className="w-28">Nr. personal</th><th className="num">Bruto</th><th className="num">Pensioni</th><th className="num">E tatueshme</th><th className="num">Tatimi</th><th className="num">Neto</th><th className="num">Punëdhënësi</th><th>IBAN</th></tr>
               </thead>
               <tbody>
                 {run.lines.map((l) => (
                   <tr key={l.id}>
                     <td>{l.lineNo}</td>
-                    <td><div className="whitespace-nowrap">{l.employeeName}</div><div className="text-xs text-slate-500">{[l.position, l.primaryEmployer ? null : 'sekondar'].filter(Boolean).join(' · ')}</div></td>
+                    <td><div className="whitespace-nowrap">{l.employeeName}</div><Details line={l}/><div className="text-xs text-slate-500">{[l.position, l.primaryEmployer ? null : 'sekondar'].filter(Boolean).join(' · ')}</div></td>
                     <td className="tabular-nums">{l.personalNo}</td>
                     <td className="num">{eur(l.gross)}</td><td className="num">{eur(l.pensionEmployee)}</td><td className="num">{eur(l.taxable)}</td>
                     <td className="num">{eur(l.tax)}</td><td className="num font-medium">{eur(l.net)}</td><td className="num">{eur(l.pensionEmployer)}</td>
@@ -125,15 +127,15 @@ export default function PayrollRunPage() {
                 </div>
                 <div className="text-right text-xs text-slate-500">Paguar më<br />{run.payDate}</div>
               </div>
-              <div>{l.employeeName} · {l.personalNo}{l.position && ` · ${l.position}`}</div>
+              <div>{l.employeeName} · {l.personalNo}<Details line={l}/>{l.position && ` · ${l.position}`}</div>
               <table className="w-full">
                 <tbody className="[&_td]:py-0.5">
                   <tr><td>Paga bruto</td><td className="text-right tabular-nums">{eur(l.gross)}</td></tr>
-                  <tr><td>− Kontributi pensional 5%</td><td className="text-right tabular-nums">{eur(l.pensionEmployee)}</td></tr>
+                  <tr><td>− Kontributi pensional</td><td className="text-right tabular-nums">{eur(l.pensionEmployee)}</td></tr>
                   <tr className="text-slate-500"><td>= Paga e tatueshme</td><td className="text-right tabular-nums">{eur(l.taxable)}</td></tr>
                   <tr><td>− Tatimi në paga{l.primaryEmployer ? '' : ' (10%, punëdhënës sekondar)'}</td><td className="text-right tabular-nums">{eur(l.tax)}</td></tr>
                   <tr className="border-t border-slate-300 font-semibold"><td>Paga neto</td><td className="text-right tabular-nums">{eur(l.net)} €</td></tr>
-                  <tr className="text-xs text-slate-500"><td>Kontributi i punëdhënësit 5% (nuk zbritet nga paga)</td><td className="text-right tabular-nums">{eur(l.pensionEmployer)}</td></tr>
+                  <tr className="text-xs text-slate-500"><td>Kontributi i punëdhënësit (nuk zbritet nga paga)</td><td className="text-right tabular-nums">{eur(l.pensionEmployer)}</td></tr>
                 </tbody>
               </table>
               {l.iban && <div className="text-xs text-slate-500">Paguhet në {l.iban}</div>}

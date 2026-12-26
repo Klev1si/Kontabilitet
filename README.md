@@ -465,7 +465,7 @@ Biznesi ngarkon faturat, ekstraktet dhe dokumentet e tjera; zyra i regjistron os
 
 ### Përdoruesit e biznesit
 
-Te **Përdoruesit** (menyja e biznesit, për pronarin/administratorin e zyrës dhe kontabilistin kryesor) ftohet dikush me email dhe rol: pronari i biznesit (sheh raportet, faturat dhe borxhet, ngarkon dokumente; nuk sheh regjistrimet kontabël dhe nuk regjistron), arkëtari, mbikëqyrësi i arkave, kontabilisti, kontabilisti kryesor, llogaritësi i pagave ose auditori.
+Te **Përdoruesit** (menyja e biznesit, për pronarin/administratorin e zyrës dhe kontabilistin kryesor) ftohet dikush me email dhe rol: pronari i biznesit (sheh raportet, faturat dhe borxhet, ngarkon dokumente; nuk sheh regjistrimet kontabël dhe nuk regjistron), arkëtari, mbikëqyrësi i arkave, kontabilisti, kontabilisti kryesor, llogaritësi i pagave, punonjësi ose auditori.
 
 - I ftuari merr një lidhje që vlen 7 ditë dhe përdoret një herë. Pa llogari, krijon fjalëkalimin; me llogari, kyçet. Ftesën e pranon vetëm llogaria me email-in e ftesës.
 - Në Railway Hobby përdor Brevo për ftesat përmes HTTPS. Te variablat private të API-së vendos
@@ -916,7 +916,7 @@ Faqja **Pagat** mban punonjësit dhe listëpagesat mujore:
 - **Punonjësit**: emri, numri personal (10 shifra, unik në biznes), pozita, paga bruto, IBAN, fillimi dhe largimi,
   punëdhënës primar ose sekondar. Punonjësi me paga nuk fshihet dhe numri i tij personal nuk ndryshon; largohet me datë.
 - **Llogaritja** (`apps/api/src/payroll/payroll-rules.ts`, rregulla me datë fillimi, zbatohet ai në fuqi në datën e pagesës):
-  kontributi pensional 5% i punëtorit dhe 5% i punëdhënësit nga paga bruto; tatimi mbi pagën bruto pa kontributin e punëtorit,
+  kontributi bazë pensional 5% i punëtorit dhe 5% i punëdhënësit nga paga bruto; tatimi mbi pagën bruto pa kontributin e punëtorit,
   me shkallët mujore 0% deri 250 €, 8% deri 450 €, 10% mbi to (nga 23.08.2024; më parë 0 / 4 / 8 / 10%),
   ose 10% e sheshtë te punëdhënësi sekondar.
 - **Listëpagesa**: zgjidh muajin, punonjësit që kanë qenë në punë atë muaj dalin me pagën e tyre (ndryshohet për muajin),
@@ -926,9 +926,9 @@ Faqja **Pagat** mban punonjësit dhe listëpagesat mujore:
   kontributet, pagën e tatueshme, tatimin dhe neton, për t'u plotësuar në EDI. Listëpagesa dhe **fletëpagesat** printohen.
 - Pagesa e neto-s, tatimit dhe kontributeve bëhet nga Banka ose Arka në 2300 / 2310 / 2320.
 - Baza nuk lejon ndryshimin ose fshirjen e listëpagesës dhe të rreshtave; totalet dhe regjistrimi kontrollohen me rreshtat
-  (`drizzle/0017_payroll_rules.sql`). Roli "Llogaritësi i pagave" sheh dhe bën vetëm pagat.
+  (`drizzle/0017_payroll_rules.sql`). Roli "Llogaritësi i pagave" menaxhon pagat dhe personelin.
 
-Ende jo: orët shtesë, pushimet dhe sëmundjet si zëra të veçantë, kontributet vullnetare mbi 5%, pagesa me skedar bankar.
+[Personeli dhe portali i punonjësit](docs/personeli.md) mbulojnë orarin, pushimet, kontratat, ndryshimet në pagë dhe skedarin bankar.
 
 ### Inventari
 

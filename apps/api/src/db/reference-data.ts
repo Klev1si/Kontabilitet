@@ -12,6 +12,7 @@ export const ROLE_DEFINITIONS: { key: string; name: string; permissions: Permiss
     name: 'Kontabilisti',
     permissions: [...read, 'journal.create', 'journal.post', 'partners.manage', 'invoices.create', 'invoices.issue', 'bank.manage', 'cash.manage', 'cash.shift', 'cash.deposit', 'fiscal.issue', 'fiscal.return', 'fiscal.price', 'fiscal.backup', 'fiscal.manage', 'payroll.manage', 'inventory.manage', 'assets.manage', 'documents.upload', 'documents.manage', 'calendar.manage', 'projects.manage'],
   },
+  { key: 'employee', name: 'Punonjës', permissions: ['business.read','hr.self'] },
   { key: 'supply_requester', name: 'Kërkues furnizimi', permissions: ['business.read','supply.request'] },
   { key: 'payroll', name: 'Llogaritësi i pagave', permissions: ['business.read', 'payroll.read', 'payroll.manage'] },
   // Arka e dyqanit: arkëtari vetëm shet dhe hap/mbyll turnin e vet; mbikëqyrësi bën kthimet, barazimet,

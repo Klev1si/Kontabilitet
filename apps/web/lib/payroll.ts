@@ -4,12 +4,15 @@ export type Employee = {
 };
 
 export type PayrollLine = {
+  hrDetail?: {base:string; transfer:string;employeeExtra:number;employerExtra:number;
+    changes:{id:string;kind:string;label:string;amount:string}[]} | null;
   employeeId: string; employeeName: string; personalNo: string; primaryEmployer: boolean;
   gross: string; pensionEmployee: string; pensionEmployer: string; taxable: string; tax: string; net: string;
 };
 type Totals = { gross: string; pensionEmployee: string; pensionEmployer: string; tax: string; net: string };
 
 export type PayrollPreview = {
+  review:string;
   year: number; month: number; payDate: string; entryDate: string; rulesFrom: string; due: string;
   lines: PayrollLine[]; totals: Totals & { taxable: string };
   payable: { tax: string; pension: string; net: string }; employerCost: string;

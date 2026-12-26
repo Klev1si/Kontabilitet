@@ -820,6 +820,7 @@ export const payrollRuns = pgTable('payroll_runs', {
 ]);
 
 export const payrollLines = pgTable('payroll_lines', {
+  hrDetail: jsonb('hr_detail'),
   id: uuid('id').primaryKey().defaultRandom(),
   businessId: uuid('business_id').notNull().references(() => businesses.id, { onDelete: 'cascade' }),
   runId: uuid('run_id').notNull().references(() => payrollRuns.id),

@@ -12,6 +12,7 @@ export type InvitationPreview = {
 
 /** Radha në të cilën shfaqen rolet dhe çfarë lejon secili, me fjalë të thjeshta. */
 export const ROLE_INFO: { key: string; text: string }[] = [
+  { key: 'employee', text: 'Sheh të dhënat e veta, regjistron hyrjet dhe daljet dhe kërkon pushim.' },
   { key: 'supply_requester', text: 'Kërkon artikuj dhe ndjek kërkesat e veta pa parë kostot, faturat ose ofertat.' },
   { key: 'client_owner', text: 'Pronari i biznesit sheh panelin, raportet, faturat dhe borxhet. Mund të ngarkojë dokumente dhe të menaxhojë kalendarin.' },
   { key: 'dining_kitchen', text: 'Sheh, përgatit dhe printon vetëm porositë e kuzhinës.' },

@@ -18,7 +18,7 @@ export default function BusinessLayout({ children }: { children: React.ReactNode
   const rest = pathname.split('/').slice(3).join('/');
   const posOnly = !!business?.access && isPosOnly(business.access);
   // Arkëtari/mbikëqyrësi i arkave nuk ka panel: hyn direkt te arka fiskale
-  const destination=business?.access?.role==='supply_requester'?'/procurement':'/fiscal';
+  const destination=business?.access?.role==='employee'?'/hr':business?.access?.role==='supply_requester'?'/procurement':'/fiscal';
   const toPos = posOnly && rest === '';
   const denied = business?.access && (toPos || !hasAccess(business.access, routePermission(rest)));
   const router = useRouter();
@@ -48,7 +48,7 @@ export default function BusinessLayout({ children }: { children: React.ReactNode
           <div className="card max-w-xl space-y-2">
             <h1 className="text-lg font-semibold">Nuk keni qasje në këtë faqe</h1>
             <p className="text-sm text-slate-600">Roli juaj në {business.name} nuk e lejon. Nëse ju duhet, kërkojini zyrës së kontabilitetit t’jua ndryshojë rolin.</p>
-            <Link href={`/b/${businessId}${posOnly ? destination : ''}`} className="inline-block text-sm text-blue-700 hover:underline">{destination==='/procurement'?'← Te furnizimi':posOnly ? '← Te arka' : '← Te paneli'}</Link>
+            <Link href={`/b/${businessId}${posOnly ? destination : ''}`} className="inline-block text-sm text-blue-700 hover:underline">{destination==='/hr'?'← Portali im':destination==='/procurement'?'← Te furnizimi':posOnly ? '← Te arka' : '← Te paneli'}</Link>
           </div>
         ) : (
           children

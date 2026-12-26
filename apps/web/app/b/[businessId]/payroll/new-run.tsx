@@ -1,5 +1,6 @@
 'use client';
 
+import { Details } from './details';
 import { useEffect, useMemo, useState } from 'react';
 import { api, eur } from '@/lib/api';
 import { MONTHS, employedIn, monthEnd, type Employee, type PayrollPreview, type PayrollRun } from '@/lib/payroll';
@@ -33,18 +34,20 @@ export function NewRun({ businessId, employees, onCancel, onDone }: {
 
   useEffect(() => {
     if (!body.lines.length) { setPreview(undefined); return; }
+    setPreview(undefined);
+    let live=true;
     const t = setTimeout(() => {
       api<PayrollPreview>(`/businesses/${businessId}/payroll/preview`, { method: 'POST', json: body })
-        .then((p) => { setPreview(p); setError(undefined); }, (e) => { setPreview(undefined); setError(e.message); });
+        .then((p) => { if(!live)return; setPreview(p); setError(undefined); }, (e) => { if(!live)return; setPreview(undefined); setError(e.message); });
     }, 250);
-    return () => clearTimeout(t);
+    return () => {live=false;clearTimeout(t)};
   }, [businessId, body]);
 
   async function post() {
     setBusy(true);
     setError(undefined);
     try {
-      onDone(await api<PayrollRun>(`/businesses/${businessId}/payroll/runs`, { method: 'POST', json: body }));
+      onDone(await api<PayrollRun>(`/businesses/${businessId}/payroll/runs`, { method: 'POST', json: {...body,review:preview?.review} }));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -77,7 +80,7 @@ export function NewRun({ businessId, employees, onCancel, onDone }: {
       <div className="overflow-x-auto">
         <table className="table min-w-[900px]">
           <thead>
-            <tr><th className="w-8" /><th>Punonjësi</th><th className="w-32 num">Paga bruto</th><th className="num">Pensioni 5%</th><th className="num">E tatueshme</th><th className="num">Tatimi</th><th className="num">Neto</th><th className="num">Punëdhënësi 5%</th></tr>
+            <tr><th className="w-8" /><th>Punonjësi</th><th className="w-32 num">Bruto bazë</th><th className="num">Pensioni</th><th className="num">E tatueshme</th><th className="num">Tatimi</th><th className="num">Neto</th><th className="num">Punëdhënësi</th></tr>
           </thead>
           <tbody>
             {eligible.map((e) => {
@@ -86,7 +89,7 @@ export function NewRun({ businessId, employees, onCancel, onDone }: {
               return (
                 <tr key={e.id} className={r?.on ? '' : 'text-slate-400'}>
                   <td><input type="checkbox" aria-label={`Përfshi ${e.firstName} ${e.lastName}`} checked={r?.on ?? false} onChange={(ev) => setRows({ ...rows, [e.id]: { ...r, on: ev.target.checked } })} /></td>
-                  <td>{e.firstName} {e.lastName}<span className="ml-1 text-xs text-slate-500">{e.primaryEmployer ? '' : '· sekondar'}{e.endDate ? ` · deri më ${e.endDate}` : ''}</span></td>
+                  <td>{e.firstName} {e.lastName}<span className="ml-1 text-xs text-slate-500">{e.primaryEmployer ? '' : '· sekondar'}{e.endDate ? ` · deri më ${e.endDate}` : ''}</span><Details line={l}/></td>
                   <td><input aria-label={`Paga bruto ${e.firstName} ${e.lastName}`} className="input py-1 text-right" inputMode="decimal" disabled={!r?.on} value={r?.gross ?? ''}
                     onChange={(ev) => setRows({ ...rows, [e.id]: { ...r, gross: ev.target.value } })} /></td>
                   <td className="num">{l && eur(l.pensionEmployee)}</td>
@@ -110,7 +113,7 @@ export function NewRun({ businessId, employees, onCancel, onDone }: {
 
       {preview && (
         <p className="text-sm text-slate-600">
-          Regjistrimi më <span className="tabular-nums">{preview.entryDate}</span>; kosto e punëdhënësit {eur(preview.employerCost)} €.
+          Për transferim {eur(preview.payable.net)} €. Regjistrimi më <span className="tabular-nums">{preview.entryDate}</span>; kosto e punëdhënësit {eur(preview.employerCost)} €.
           Deri më <span className="font-medium tabular-nums">{preview.due}</span>: tatimi {eur(preview.payable.tax)} € te ATK
           dhe kontributet {eur(preview.payable.pension)} € te Trusti. Rregullat në fuqi nga {preview.rulesFrom}.
         </p>
