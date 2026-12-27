@@ -5,11 +5,13 @@ import { buildCoupons, createCsr, verifyBase64 } from './atk-protocol';
 import { FiscalKeyStore } from './key-store';
 import { checkSample, preflight, sampleCoupon, type DeveloperProfile } from './sef-preflight';
 
+import { advanced, validAdvanced, simulate, totals, type Evidence, type EvidenceInput } from './sef-center';
+
 type Mode = 'mock' | 'test';
-type Step = 'register' | 'cash' | 'return' | 'card' | 'cancel';
+type Step = 'register' | 'cash' | 'return' | 'card' | 'cancel' | 'mixed' | 'partial';
 const steps: Step[] = ['cash', 'return', 'card', 'cancel'];
 type Receipt = { step: Step; coupon: string; reference: string; transaction: string; at: string };
-type Run = { software: string; version: string; started: string; receipts: Receipt[] };
+type Run = { software: string; version: string; started: string; failures?: NonNullable<Device['last']>[]; evidence?: Evidence[]; receipts: Receipt[] };
 type Stage = 'verify' | 'prepareCsr' | 'signCsr' | 'certificate' | 'prepareCoupon' | 'sendCoupon';
 type Device = {
   identity: string;
@@ -36,14 +38,14 @@ const identity = (p: DeveloperProfile, env: Mode) =>
 function next(d?: Device): Step {
   if (!d?.certificate) return 'register';
   const count = d.runs.at(-1)?.receipts.length ?? 0;
-  return steps[count % steps.length];
+  return count===5?'partial':(steps[count]??'cash');
 }
 
 export function retestView(userId: string, p: DeveloperProfile, devices: Retests) {
   const env = mode(userId);
   const device = env && devices.find(d => d.identity === identity(p, env));
   if (!env || !device) return { mode: env, next: 'register', runs: [] };
-  return { mode: env, registered: device.registered, next: next(device), last: device.last, runs: device.runs.slice(-5).reverse() };
+  return { mode: env, registered: device.registered, next: next(device), last: device.last, runs: device.runs.slice().reverse() };
 }
 
 export function checkNotSending(devices: Retests) {
@@ -78,14 +80,16 @@ export async function performStep(
   if (d.last?.status === 'unknown' || d.last?.status === 'pending') {
     throw new ConflictException('Rezultat i paqartë. Verifiko testimet në portalin e ATK para një prove të re me POS tjetër.');
   }
-  if (step !== next(d)) throw new ConflictException('Hapi nuk përputhet me ecurinë e provës. Rifresko faqen.');
+  const current = d.runs.at(-1);
+  const count=current?.receipts.length??0;
+  const extra=step==='mixed'||step==='partial';
+  if (step==='mixed' ? count!==4 : step !== next(d)) throw new ConflictException('Hapi nuk përputhet me ecurinë e provës. Rifresko faqen.');
   const local = await preflight(p);
   if (!local.csr || !local.steps.every(s => s.signatures && s.payload)) {
     throw new BadRequestException('Kontrolli teknik dështoi. Asgjë nuk u dërgua.');
   }
   const at = new Date().toISOString();
-  const current = d.runs.at(-1);
-  if (current && current.receipts.length < steps.length &&
+  if (current && (extra || count < steps.length) &&
       (current.version !== p.version || current.software !== p.software)) {
     throw new ConflictException('Përfundo serinë me versionin dhe emrin fillestar ose përdor një POS tjetër prove.');
   }
@@ -121,18 +125,20 @@ export async function performStep(
     } else {
       certificateMatches(d, d.certificate!);
       let run = current;
-      if (!run || run.receipts.length === steps.length) {
+      if (!run || (!extra && count >= steps.length)) {
         run = { software: p.software, version: p.version, started: at, receipts: [] };
         d.runs.push(run);
       }
       // A sale can predate this migration, a failed attempt or another POS's receipt.
-      const original = step === 'return' ? 'cash' : step === 'cancel' ? 'card' : null;
+      const original = step === 'return' ? 'cash' : step === 'cancel' ? 'card' : step==='partial'?'mixed':null;
       const reference = original ? run.receipts.find(r => r.step === original)?.coupon : '0';
       if (!reference || (original && BigInt(reference) <= 0n)) throw new Error('Missing sale');
-      const input = sampleCoupon(p, run.receipts.length, await reserveCoupon(), BigInt(reference));
+      const number=await reserveCoupon();
+      const input = extra ? advanced(p,step==='partial',number,BigInt(reference))
+        : sampleCoupon(p, run.receipts.length, number, BigInt(reference));
       d.last.coupon = String(input.couponId);
       const built = buildCoupons(input);
-      if (!checkSample(input, built)) throw new Error('Invalid SEF sample');
+      if (!(extra ? validAdvanced(input,built,step==='partial') : checkSample(input, built))) throw new Error('Invalid SEF sample');
       const signature = await store.signBase64(d.keys!.ref, built.posBase64);
       if (!verifyBase64(built.posBase64, signature, d.keys!.publicKeyPem)) throw new Error('Invalid signature');
       stage = 'sendCoupon';
@@ -154,6 +160,35 @@ export async function performStep(
     d.last = { step, at, status, message, stage, coupon: d.last?.coupon,
       http: err instanceof AtkError ? err.status : undefined,
       reason: err instanceof AtkError ? err.safeReason : undefined };
+    const run=d.runs.at(-1);
+    if(step!=='register' && run && (extra||run.receipts.length<steps.length)){
+      (run.failures??=[]).push({...d.last});
+    }
   }
   await checkpoint();
+}
+
+export function recordEvidence(userId:string,p:DeveloperProfile,devices:Retests,started:string,input:EvidenceInput){
+  checkNotSending(devices);
+  const env=mode(userId);
+  if(!env)throw new ForbiddenException();
+  const device=devices.find(d=>d.identity===identity(p,env));
+  const run=device?.runs.find(r=>r.started===started);
+  if(!run)throw new ConflictException('Seria nuk u gjet');
+  const at=new Date().toISOString();
+  let event:Evidence;
+  if(input.kind==='portal'){
+    const r=run.receipts.find(r=>r.coupon===input.coupon);
+    if(!r||r.step==='register')throw new ConflictException('Kuponi nuk i përket kësaj serie');
+    const [total,vat,discount]=totals[r.step];
+    const type=r.step==='partial'||r.step==='return'?'return':r.step==='cancel'?'cancel':'sale';
+    const differences=[input.transaction!==r.transaction&&'transaksioni',input.type!==type&&'lloji',
+      input.total!==total&&'totali',input.vat!==vat&&'TVSH',input.discount!==discount&&'zbritja'].filter(Boolean);
+    event={...input,at,ok:!differences.length,details:differences.join(', ')||'Përputhet'};
+  }else if(input.kind==='offline'){
+    if(run.software!==p.software||run.version!==p.version)throw new ConflictException('Versioni ndryshon nga seria');
+    const result=simulate(p);
+    event={...input,at,ok:result.ok,details:`Në pritje ${result.waiting} · Përpunuar ${result.processed} · Përsëritje të ndaluara ${result.duplicate} · Mbetur ${result.remaining}`};
+  }else event={...input,at,ok:input.passed,details:input.note};
+  (run.evidence??=[]).push(event);
 }

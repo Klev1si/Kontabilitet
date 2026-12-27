@@ -1,5 +1,6 @@
 'use client';
 
+import { TestCenter } from './test-center';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { TopBar } from '@/components/top-bar';
@@ -61,6 +62,7 @@ export default function DeveloperPage() {
     <main className="mx-auto max-w-4xl space-y-5 p-4 md:p-6">
       <Link href="/" className="text-sm underline">← Bizneset</Link>
       <header className="space-y-2">
+        {profile&&<a className="btn-secondary" href="#qendra">Qendra e testimit ATK ↓</a>}
         <h1 className="text-2xl font-semibold">SEF · Profili i zhvilluesit</h1>
         <p className="text-sm">Person fizik · Provat janë të ndara nga librat, stoku dhe pajisjet e klientëve. Vetëm hapat e konfirmuar të ritestimit dërgohen te ATK Test.</p>
       </header>
@@ -115,6 +117,11 @@ export default function DeveloperPage() {
           </div>)}
         </div>}
       </section>}
+      {profile && <TestCenter state={profile.retest} pos={profile.posId} branch={profile.branchId}
+        dirty={dirty} busy={busy} save={(body)=>void run(async()=>{
+          const path='step' in body?'/retest':'/evidence';
+          setProfile(await api<Profile>(endpoint+path,{method:'POST',json:{revision:profile.revision,...body}}));
+        })}/>}
       {profile && me && <RetestPanel state={profile.retest} accountId={me.id} busy={busy} dirty={dirty}
         branch={profile.branchId} pos={profile.posId} hint={profile.personalHint}
         send={step => void run(async () => {

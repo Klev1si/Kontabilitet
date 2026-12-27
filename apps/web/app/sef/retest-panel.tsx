@@ -1,11 +1,13 @@
 'use client';
 
-const titles = {
+export const titles = {
   register: 'Regjistro POS-in e provës',
   cash: 'Shitje me para në dorë · 1,90 €',
   return: 'Kthim i plotë · 1,90 €',
   card: 'Shitje me kartelë · 0,20 €',
   cancel: 'Anulim i shitjes me kartelë · 0,20 €',
+  mixed: 'Shitje me TVSH 0%, 8%, 18% · 2,90 €',
+  partial: 'Kthim i pjesshëm · 1,00 €',
 };
 type Step = keyof typeof titles;
 const stages = {
@@ -16,12 +18,14 @@ const stages = {
   prepareCoupon: 'Përgatitja dhe nënshkrimi i kuponit',
   sendCoupon: 'Dërgimi i kuponit · /pos/coupon',
 };
+export type Evidence={kind:'portal'|'offline'|'qr'|'xz'|'network'|'daily';at:string;ok:boolean;details:string;
+  coupon?:string;transaction?:string;type?:string;total?:number;vat?:number;discount?:number};
 type Receipt = { step: Step; coupon: string; reference: string; transaction: string; at: string };
 export type RetestState = {
   mode: 'test' | 'mock' | null; registered?: string; next: Step;
   last?: { step: Step; at: string; status: 'pending' | 'unknown' | 'failed' | 'rejected'; message?: string;
     stage?: keyof typeof stages; coupon?: string; http?: number; reason?: string };
-  runs: { software: string; version: string; started: string; receipts: Receipt[] }[];
+  runs: { software: string; version: string; started: string; failures?: {step: Step;at:string;coupon?:string;status:string;http?:number}[]; evidence?:Evidence[]; receipts: Receipt[] }[];
 };
 const stamp = (date: string) => new Date(date).toLocaleString('sq-AL');
 
@@ -31,7 +35,7 @@ export function RetestPanel({ state, accountId, busy, dirty, branch, pos, hint, 
 }) {
   const { mode, registered, next, last, runs } = state;
   const current = runs[0];
-  const complete = current?.receipts.length === 4;
+  const complete = (current?.receipts.length??0) >= 4;
   const locked = last?.status === 'pending' || last?.status === 'unknown';
   const target = mode === 'mock' ? 'Simulim' : 'ATK Test';
 
@@ -61,7 +65,7 @@ export function RetestPanel({ state, accountId, busy, dirty, branch, pos, hint, 
       {registered ? <p className="text-green-700">Certifikata e provës u mor më {stamp(registered)}.</p> :
         <p className="rounded-md bg-amber-50 p-3 text-amber-900">Përdor një ID të re të POS-it për këtë provë. Nëse ke përdorur këtë POS jashtë këtij profili, ndrysho ID-në para regjistrimit.</p>}
       <ol className="divide-y divide-slate-200">
-        {Object.entries(titles).map(([key, label]) => {
+        {Object.entries(titles).slice(0,5).map(([key, label]) => {
           const receipt = current?.receipts.find(r => r.step === key);
           const ok = key === 'register' ? !!registered : !!receipt;
           return <li key={key} className="flex flex-wrap justify-between gap-2 py-2">
@@ -73,7 +77,7 @@ export function RetestPanel({ state, accountId, busy, dirty, branch, pos, hint, 
           </li>;
         })}
       </ol>
-      {complete && <p role="status">Të katër kuponët morën numër transaksioni. Verifiko rezultatin në portalin e ATK-së. Kjo nuk përbën certifikim.</p>}
+      {complete && <p role="status">Katër kuponët morën numër transaksioni. Verifiko rezultatin në portalin e ATK-së. Kjo nuk përbën certifikim.</p>}
       {last && <div role="alert" className="rounded-md bg-amber-50 p-3 text-amber-900">
         <strong>{titles[last.step]} · {stamp(last.at)}</strong>
         {last.stage && <p className="mt-1 font-medium">{stages[last.stage]}{last.http && ' · HTTP ' + last.http}{last.coupon && ' · Kuponi ' + last.coupon}</p>}
@@ -82,12 +86,12 @@ export function RetestPanel({ state, accountId, busy, dirty, branch, pos, hint, 
         {last.http === 403 && <p className="mt-2">Verifiko provën në portal. Nëse refuzimi vazhdon, jepi mbështetjes së ATK-së hapin, orën, degën {branch} dhe POS-in {pos}.</p>}
         {!last.stage && last.status === 'rejected' && <p>Për këtë tentativë të mëparshme nuk u ruajt hollësia e refuzimit.</p>}
       </div>}
-      <button type="button" className="btn" disabled={busy || dirty || locked} onClick={confirmStep}>
+      <button type="button" className="btn" hidden={next==='partial'} disabled={busy || dirty || locked} onClick={confirmStep}>
         {busy ? 'Duke përpunuar…' : dirty ? 'Ruaj profilin para ritestimit' : complete ? 'Fillo seri të re me shitje 1,90 €' : titles[next]}
       </button>
       <p className="text-slate-600">Çdo hap kërkon konfirmim. Rifreskimi i faqes nuk ridërgon kuponë.</p>
       {runs.length > 0 && <details>
-        <summary className="cursor-pointer font-medium">Historiku i këtij POS-i · deri në 5 seri</summary>
+        <summary className="cursor-pointer font-medium">Historiku i këtij POS-i · të gjitha seritë</summary>
         {runs.map(run => <div key={run.started} className="mt-3 space-y-1">
           <h3 className="font-medium">{run.software} {run.version} · {stamp(run.started)}</h3>
           {run.receipts.map(r => <p key={r.coupon}>Nr. {r.coupon} · {titles[r.step]}

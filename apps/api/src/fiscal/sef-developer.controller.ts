@@ -10,13 +10,15 @@ import { decryptKey, encryptKey } from './atk-protocol';
 import { preflight, profileSchema, type DeveloperProfile } from './sef-preflight';
 import { AtkClient } from './atk-client';
 import { FiscalKeyStore } from './key-store';
-import { checkNotSending, performStep, retestView, type Retests } from './sef-retest';
+import { evidenceSchema } from './sef-center';
+import { recordEvidence, checkNotSending, performStep, retestView, type Retests } from './sef-retest';
 
 const version = z.strictObject({ revision: z.uuid() });
 const send = version.extend({
-  step: z.enum(['register', 'cash', 'return', 'card', 'cancel']),
+  step: z.enum(['register', 'cash', 'return', 'card', 'cancel', 'mixed', 'partial']),
   confirmTest: z.literal(true),
 });
+const evidence=version.extend({started:z.iso.datetime(),input:evidenceSchema});
 const update = profileSchema.extend({
   revision: z.uuid().nullable(),
   personalNumber: profileSchema.shape.personalNumber.optional(),
@@ -106,6 +108,24 @@ export class SefDeveloperController {
     };
     await performStep(userId, profile, devices, body.step, checkpoint, reserveCoupon, this.atk.forPersonalTest(), this.store);
     return { ...summary(profile, revision), retest: retestView(userId, profile, devices) };
+  }
+
+  @Post('evidence')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  evidence(@Req() {userId}:AuthedRequest,@Body(new ZodPipe(evidence)) body:z.infer<typeof evidence>){
+    return this.dbs.asUser(userId,async tx=>{
+      const row=await read(tx,userId);
+      if(!row||row.revision!==body.revision)throw changed();
+      const {profile,devices}=row;
+      recordEvidence(userId,profile,devices,body.started,body.input);
+      const revision=randomUUID();
+      const profileEnc=encryptKey(JSON.stringify({userId,profile,devices}));
+      const saved=await tx.update(profiles).set({revision,profileEnc})
+        .where(and(eq(profiles.userId,userId),eq(profiles.revision,body.revision))).returning({id:profiles.userId});
+      if(!saved.length)throw changed();
+      return {...summary(profile,revision),retest:retestView(userId,profile,devices)};
+    });
   }
 
   @Delete()

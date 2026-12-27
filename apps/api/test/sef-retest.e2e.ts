@@ -186,6 +186,7 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
     await advance('card');
     const done = await advance('cancel');
     expect(done.runs[0].receipts.map((r: { transaction: string }) => r.transaction)).toEqual(['501','502','503','504']);
+    expect(done.runs[0].failures[0].coupon).toBe(failure.coupon);
     expect(received[1].CouponId).not.toBe(failure.coupon);
     expect(received.map(c => [c.Type, c.ReferenceNo])).toEqual([
       [1, '0'], [3, received[0].CouponId], [1, '0'], [2, received[2].CouponId],
@@ -233,5 +234,40 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
     await advance('register');
     await advance('cash');
     expect(new Set(received.map(c => c.CouponId)).size).toBe(10);
+  });
+
+  it('zgjat serinë pa përsëritje, krahason ID të gjata dhe ruan provat pa dërgim',async()=>{
+    await send('mixed').expect(409);
+    await advance('return');
+    await advance('card');
+    const initial=await advance('cancel');
+    const started=initial.runs[0].started;
+    const record=(input:object)=>http.post(path+'/evidence').send({revision,started,input});
+    await record({kind:'offline',step:'cash'}).expect(400);
+    const local=(await record({kind:'offline'}).expect(200)).body;
+    await record({kind:'offline'}).expect(409);
+    revision=local.revision;
+    expect(local.retest.runs[0].evidence[0]).toMatchObject({ok:true,details:expect.stringContaining('Përsëritje të ndaluara 1')});
+    expect(received).toHaveLength(13);
+    await send('partial').expect(409);
+    expect((await advance('mixed')).next).toBe('partial');
+    await send('mixed').expect(409);
+    await send('cash').expect(409);
+    const done=await advance('partial');
+    expect(done.next).toBe('cash');
+    await send('partial').expect(409);
+    expect(received[13]).toMatchObject({Total:'290',TotalTax:'22',TotalDiscount:'10',Type:1});
+    expect(received[14]).toMatchObject({Total:'100',TotalTax:'15',ReferenceNo:received[13].CouponId,Type:3});
+    const receipt=done.runs[0].receipts[5];
+    const values={kind:'portal',coupon:receipt.coupon,transaction:receipt.transaction,total:100,vat:15,discount:0,type:'return'};
+    await record({...values,coupon:'1'}).expect(409);
+    const wrong=(await record({...values,transaction:'18446744073709551615',vat:14}).expect(200)).body;
+    revision=wrong.revision;
+    expect(wrong.retest.runs[0].evidence[1]).toMatchObject({ok:false,details:'transaksioni, TVSH'});
+    revision=(await record(values).expect(200)).body.revision;
+    revision=(await record({kind:'qr',passed:false,note:'Pa printer'}).expect(200)).body.revision;
+    const saved=(await http.get(path)).body.profile.retest.runs[0];
+    expect(saved.evidence.map((e:{ok:boolean})=>e.ok)).toEqual([true,false,true,false]);
+    expect(received).toHaveLength(15);
   });
 });
