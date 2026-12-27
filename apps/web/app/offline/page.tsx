@@ -13,6 +13,7 @@ export default function OfflinePage() {
         Klemora ka nevojë për lidhje që të shfaqë të dhënat e fundit. Arka (Fiskalizimi) punon edhe pa lidhje nëse është hapur më parë në këtë pajisje:
         shitjet ruhen dhe dërgohen vetë kur kthehet interneti.
       </p>
+      <a className="underline" href="/sef/offline">Rihap provën SEF të përgatitur</a>
       <div className="flex justify-center gap-3">
         <a className="btn" href="">Provo sërish</a>
         <Link className="btn-secondary" href="/">Fillimi</Link>

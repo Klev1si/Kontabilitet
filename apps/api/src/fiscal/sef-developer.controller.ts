@@ -11,13 +11,18 @@ import { preflight, profileSchema, type DeveloperProfile } from './sef-preflight
 import { AtkClient } from './atk-client';
 import { FiscalKeyStore } from './key-store';
 import { evidenceSchema } from './sef-center';
-import { closeTestDay, recordEvidence, checkNotSending, performStep, retestView, type Retests } from './sef-retest';
+import { offlineDevice, type Outage, closeTestDay, recordEvidence, checkNotSending, performStep, retestView, type Retests } from './sef-retest';
 
 const version = z.strictObject({ revision: z.uuid() });
 const send = version.extend({
   step: z.enum(['register', 'cash', 'return', 'card', 'cancel', 'mixed', 'partial']),
   confirmTest: z.literal(true),
 });
+const offline=version.extend({clientId:z.uuid(),soldAt:z.iso.datetime()});
+const reconnect=z.union([
+  offline.extend({target:z.literal('practice')}),
+  offline.extend({target:z.literal('test'),confirmTest:z.literal(true)}),
+]);
 const evidence=z.union([
   version.extend({started:z.iso.datetime(),input:evidenceSchema}),
   version.extend({closeDay:z.iso.date(),confirmClose:z.literal(true)}),
@@ -86,13 +91,45 @@ export class SefDeveloperController {
     return preflight(row.profile);
   }
 
+  @Get('offline')
+  @Header('Cache-Control','private, no-store')
+  async readiness(@Req() {userId}:AuthedRequest){
+    const row=await this.dbs.asUser(userId,tx=>read(tx,userId));
+    if(!row)throw changed();
+    const {device,env,closed,canSend}=offlineDevice(userId,row.profile,row.devices);
+    return {revision:row.revision,branch:row.profile.branchId,pos:row.profile.posId,env,closed,canSend,
+      history:device.reconnects?.slice(-10).reverse()??[]};
+  }
+
+  @Post('offline')
+  @HttpCode(200)
+  @Header('Cache-Control','private, no-store')
+  async reconnect(@Req() {userId}:AuthedRequest,@Body(new ZodPipe(reconnect)) body:z.infer<typeof reconnect>){
+    return this.submit(userId,body.revision,'cash',{clientId:body.clientId,target:body.target,soldAt:body.soldAt});
+  }
+
   @Post('retest')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
   async retest(@Req() { userId }: AuthedRequest, @Body(new ZodPipe(send)) body: z.infer<typeof send>) {
+    return this.submit(userId,body.revision,body.step);
+  }
+
+  private async submit(userId:string,expected:string,step:z.infer<typeof send>['step'],outage?:Outage){
     const row = await this.dbs.asUser(userId, tx => read(tx, userId));
-    if (!row || row.revision !== body.revision) throw changed();
+    if (!row) throw changed();
     const { profile, devices } = row;
+    const scoped=outage?offlineDevice(userId,profile,devices):undefined;
+    if(outage&&scoped){
+      const prior=scoped.device.reconnects?.find(r=>r.clientId===outage.clientId);
+      if(prior){
+        if(prior.soldAt!==outage.soldAt||prior.target!==outage.target)throw changed();
+        return prior;
+      }
+      const age=Date.now()-Date.parse(outage.soldAt);
+      if(age< -60000||age>86400000)throw new ConflictException('Kontrollo orën. Prova pranohet brenda 24 orëve.');
+    }
+    if(row.revision!==expected)throw changed();
     let revision = row.revision;
     const checkpoint = async () => {
       const updated = randomUUID();
@@ -109,7 +146,19 @@ export class SefDeveloperController {
         sql`select nextval('public.sef_test_coupon_id')::text as id`));
       return BigInt(result.rows[0].id);
     };
-    await performStep(userId, profile, devices, body.step, checkpoint, reserveCoupon, this.atk.forPersonalTest(), this.store);
+    if(outage?.target==='practice'&&scoped){
+      checkNotSending(devices);
+      const result={...outage,synced:new Date().toISOString()};
+      (scoped.device.reconnects??=[]).push(result);
+      await checkpoint();
+      return result;
+    }
+    await performStep(userId, profile, devices, step, checkpoint, reserveCoupon, this.atk.forPersonalTest(), this.store,outage);
+    if(outage&&scoped){
+      const result=scoped.device.reconnects?.find(r=>r.clientId===outage.clientId);
+      if(!result)throw new ConflictException(scoped.device.last?.message??'Verifiko provën te SEF.');
+      return result;
+    }
     return { ...summary(profile, revision), retest: retestView(userId, profile, devices) };
   }
 

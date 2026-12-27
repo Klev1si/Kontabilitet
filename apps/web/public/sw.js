@@ -9,6 +9,28 @@ const STATIC = 'kontabilist-static-v3';
 const SHARE = 'kontabilist-share';
 const OFFLINE = '/offline';
 const DATA = 'kontabilist-data';
+const LAB = '/sef/offline';
+const LAB_CACHE = 'kontabilist-sef-shell-v1';
+
+// Prepare the public, static lab and all its scripts before disconnecting.
+// No developer profile, API responses or POS identifiers are cached here.
+self.addEventListener('message', event => {
+  if(event.data !== 'prepare-sef' || !event.ports[0])return;
+  event.waitUntil((async()=>{
+    const port=event.ports[0];
+    try{
+      const response=await fetch(LAB,{cache:'no-store',credentials:'omit'});
+      if(!response.ok||response.redirected)throw Error();
+      const html=await response.clone().text();
+      const assets=new Set(Array.from(html.matchAll(/(?:src|href)="(\/_next\/static\/[^"]+)"/g),m=>m[1].replaceAll('&amp;','&')));
+      if(!html.includes('sef-offline-lab')||!assets.size)throw Error();
+      const cache=await caches.open(LAB_CACHE);
+      await cache.addAll([...assets]);
+      await cache.put(LAB,response);
+      port.postMessage(true);
+    }catch{port.postMessage(false)}
+  })());
+});
 
 const API_CACHED = [
   /^\/api\/auth\/me$/,
@@ -93,12 +115,24 @@ self.addEventListener('fetch', (event) => {
   }
   if (req.method !== 'GET') return;
 
+  if(req.mode==='navigate'&&url.pathname===LAB){
+    event.respondWith((async()=>{
+      try{
+        const response=await fetch(req);
+        if(response.status<500)return response;
+      }catch{}
+      return (await (await caches.open(LAB_CACHE)).match(LAB,{ignoreVary:true}))??(await caches.match(OFFLINE))??Response.error();
+    })());
+    return;
+  }
   if (url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/icons/')) {
     // Skedarë me hash në emër: nuk ndryshojnë
     event.respondWith((async () => {
       const cache = await caches.open(STATIC);
       const hit = await cache.match(req);
       if (hit) return hit;
+      const prepared=await (await caches.open(LAB_CACHE)).match(req,{ignoreVary:true});
+      if(prepared)return prepared;
       const res = await fetch(req);
       if (res.ok) await cache.put(req, res.clone());
       return res;

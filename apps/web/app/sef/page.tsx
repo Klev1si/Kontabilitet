@@ -117,6 +117,11 @@ export default function DeveloperPage() {
           </div>)}
         </div>}
       </section>}
+      {profile?.retest.registered&&<section className="card space-y-2">
+        <h2 className="font-semibold">Prova praktike pa internet</h2>
+        <p className="text-sm">Ruaj një shitje prove në pajisje, rihap faqen pa rrjet dhe verifiko sinkronizimin. Mund të provosh lidhjen me Klemora edhe pas mbylljes Z.</p>
+        <a className="btn-secondary" href="/sef/offline">Hap provën offline</a>
+      </section>}
       {profile && <TestCenter state={profile.retest} pos={profile.posId} branch={profile.branchId}
         dirty={dirty} busy={busy} save={(body)=>void run(async()=>{
           const path='step' in body?'/retest':'/evidence';

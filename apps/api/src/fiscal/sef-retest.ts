@@ -14,7 +14,10 @@ const steps: Step[] = ['cash', 'return', 'card', 'cancel'];
 type Receipt = { issued?:string; snapshot?:PriceSnapshot; step: Exclude<Step,'register'>; coupon: string; reference: string; transaction: string; at: string };
 type Run = { software: string; version: string; started: string; failures?: NonNullable<Device['last']>[]; evidence?: Evidence[]; receipts: Receipt[] };
 type Stage = 'verify' | 'prepareCsr' | 'signCsr' | 'certificate' | 'prepareCoupon' | 'sendCoupon';
+export type Outage={clientId:string;soldAt:string;target:'practice'|'test'};
+type Ack=Outage&{synced:string;coupon?:string;transaction?:string};
 type Device = {
+  reconnects?:Ack[];
   identity: string;
   keys?: { ref: string; publicKeyPem: string };
   certificate?: string;
@@ -65,6 +68,16 @@ export function retestView(userId: string, p: DeveloperProfile, devices: Retests
   return { mode: env, registered: device.registered, next: next(device), last: device.last, runs, xz:reports(device.runs,device.closures) };
 }
 
+export function offlineDevice(userId:string,p:DeveloperProfile,devices:Retests){
+  const env=mode(userId);
+  if(!env)throw new ForbiddenException('Prova personale nuk është aktivizuar.');
+  const device=devices.find(d=>d.identity===identity(p,env));
+  if(!device?.certificate)throw new ConflictException('Regjistro POS-in e provës te profili SEF.');
+  const closed=device.closures?.some(c=>c.day===testDay(new Date().toISOString()));
+  const blocked=device.last?.status==='unknown'||device.last?.status==='pending';
+  return {device,env,closed:!!closed,canSend:!closed&&!blocked&&next(device)==='cash'};
+}
+
 export function closeTestDay(userId:string,p:DeveloperProfile,devices:Retests,day:string){
   const env=mode(userId);
   if(!env)throw new ForbiddenException();
@@ -92,7 +105,7 @@ function certificateMatches(d: Device, certificate: string) {
 // An uncertain result never enters a background queue or repeats on refresh.
 export async function performStep(
   userId: string, p: DeveloperProfile, devices: Retests, step: Step,
-  checkpoint: () => Promise<void>, reserveCoupon: () => Promise<bigint>, atk: AtkClient, store: FiscalKeyStore,
+  checkpoint: () => Promise<void>, reserveCoupon: () => Promise<bigint>, atk: AtkClient, store: FiscalKeyStore, outage?:Outage,
 ) {
   const env = mode(userId);
   if (!env) throw new ForbiddenException('Ritestimi nuk është aktiv për këtë llogari.');
@@ -108,6 +121,8 @@ export async function performStep(
   }
   if(d.closures?.some(c=>c.day===testDay(new Date().toISOString())))
     throw new ConflictException('Dita testuese e këtij POS-i është mbyllur me Z. Vazhdo ditën tjetër.');
+  if(outage&&(step!=='cash'||outage.target!=='test'||d.closures?.some(c=>c.day===testDay(outage.soldAt))))
+    throw new ConflictException('Kontrollo hapin dhe ditën e shitjes së provës.');
   const current = d.runs.at(-1);
   const count=current?.receipts.length??0;
   const extra=step==='mixed'||step==='partial';
@@ -164,6 +179,7 @@ export async function performStep(
       const number=await reserveCoupon();
       const input = extra ? advanced(p,step==='partial',number,BigInt(reference))
         : sampleCoupon(p, run.receipts.length, number, BigInt(reference));
+      if(outage)input.time=Math.floor(Date.parse(outage.soldAt)/1000);
       d.last.coupon = String(input.couponId);
       const built = buildCoupons(input);
       if (!(extra ? validAdvanced(input,built,step==='partial') : checkSample(input, built))) throw new Error('Invalid SEF sample');
@@ -174,6 +190,7 @@ export async function performStep(
       await checkpoint();
       submitted = true;
       const response = await atk.sendCoupon('test', built.posBase64, signature);
+      if(outage)(d.reconnects??=[]).push({...outage,synced:new Date().toISOString(),coupon:String(input.couponId),transaction:response.transactionNo});
       run.receipts.push({ step, issued:new Date(input.time*1000).toISOString(), snapshot:priceSnapshot(built.posBase64), coupon: String(input.couponId), reference: String(input.referenceNo),
         transaction: response.transactionNo, at: new Date().toISOString() });
     }

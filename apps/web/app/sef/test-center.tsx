@@ -79,6 +79,7 @@ export function TestCenter({state,pos,branch,busy,dirty,save}:{
         locked={locked} save={save}/>:<p>Rifresko faqen për raportet e provës.</p>)}
       {tab===0&&<>
         <div className="space-y-2 border-t pt-3">
+          <a className="btn-secondary" href="/sef/offline">Prova praktike pa internet</a>
           <h3 className="font-semibold">Ndërprerja e lidhjes · simulim lokal</h3>
           <p>Dy kuponë prove presin në radhë. Pas rilidhjes simulohet humbja e përgjigjes së parë dhe kontrollohet shmangia e dublikimit. Nuk dërgon të dhëna te ATK.</p>
           <button className="btn-secondary" onClick={()=>record({kind:'offline'})}>Simulo ndërprerjen</button>
