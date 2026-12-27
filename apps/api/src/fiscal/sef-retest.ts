@@ -14,10 +14,11 @@ const steps: Step[] = ['cash', 'return', 'card', 'cancel'];
 type Receipt = { issued?:string; snapshot?:PriceSnapshot; step: Exclude<Step,'register'>; coupon: string; reference: string; transaction: string; at: string };
 type Run = { software: string; version: string; started: string; failures?: NonNullable<Device['last']>[]; evidence?: Evidence[]; receipts: Receipt[] };
 type Stage = 'verify' | 'prepareCsr' | 'signCsr' | 'certificate' | 'prepareCoupon' | 'sendCoupon';
-export type Outage={clientId:string;soldAt:string;target:'practice'|'test'};
+export type Outage={clientId:string;soldAt:string;target:'practice'|'test';batch?:{id:string;position:number}};
 type Ack=Outage&{synced:string;coupon?:string;transaction?:string};
 type Device = {
   reconnects?:Ack[];
+  batchCursor?:{initial:string;current:string};
   identity: string;
   keys?: { ref: string; publicKeyPem: string };
   certificate?: string;
@@ -126,7 +127,9 @@ export async function performStep(
   const current = d.runs.at(-1);
   const count=current?.receipts.length??0;
   const extra=step==='mixed'||step==='partial';
-  if (step==='mixed' ? count!==4 : step !== next(d)) throw new ConflictException('Hapi nuk përputhet me ecurinë e provës. Rifresko faqen.');
+  // A validated continuation gets a separate cash run. Never overwrite the preceding sale.
+  const continuation=!!outage?.batch && outage.batch.position>1 && step==='cash' && count===1 && current?.receipts[0].step==='cash';
+  if (step==='mixed' ? count!==4 : !continuation && step !== next(d)) throw new ConflictException('Hapi nuk përputhet me ecurinë e provës. Rifresko faqen.');
   const local = await preflight(p);
   if (!local.csr || !local.steps.every(s => s.signatures && s.payload)) {
     throw new BadRequestException('Kontrolli teknik dështoi. Asgjë nuk u dërgua.');
@@ -168,7 +171,7 @@ export async function performStep(
     } else {
       certificateMatches(d, d.certificate!);
       let run = current;
-      if (!run || (!extra && count >= steps.length)) {
+      if (!run || continuation || (!extra && count >= steps.length)) {
         run = { software: p.software, version: p.version, started: at, receipts: [] };
         d.runs.push(run);
       }

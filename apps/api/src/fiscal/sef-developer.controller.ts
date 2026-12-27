@@ -18,7 +18,8 @@ const send = version.extend({
   step: z.enum(['register', 'cash', 'return', 'card', 'cancel', 'mixed', 'partial']),
   confirmTest: z.literal(true),
 });
-const offline=version.extend({clientId:z.uuid(),soldAt:z.iso.datetime()});
+const offline=version.extend({clientId:z.uuid(),soldAt:z.iso.datetime(),
+  batch:z.strictObject({id:z.uuid(),position:z.number().int().min(1).max(10)}).optional()});
 const reconnect=z.union([
   offline.extend({target:z.literal('practice')}),
   offline.extend({target:z.literal('test'),confirmTest:z.literal(true)}),
@@ -105,7 +106,7 @@ export class SefDeveloperController {
   @HttpCode(200)
   @Header('Cache-Control','private, no-store')
   async reconnect(@Req() {userId}:AuthedRequest,@Body(new ZodPipe(reconnect)) body:z.infer<typeof reconnect>){
-    return this.submit(userId,body.revision,'cash',{clientId:body.clientId,target:body.target,soldAt:body.soldAt});
+    return this.submit(userId,body.revision,'cash',{clientId:body.clientId,target:body.target,soldAt:body.soldAt,batch:body.batch});
   }
 
   @Post('retest')
@@ -123,16 +124,29 @@ export class SefDeveloperController {
     if(outage&&scoped){
       const prior=scoped.device.reconnects?.find(r=>r.clientId===outage.clientId);
       if(prior){
-        if(prior.soldAt!==outage.soldAt||prior.target!==outage.target)throw changed();
+        if(prior.soldAt!==outage.soldAt||prior.target!==outage.target||
+          prior.batch?.id!==outage.batch?.id||prior.batch?.position!==outage.batch?.position)throw changed();
         return prior;
+      }
+      const batch=outage.batch;
+      if(batch?.position===1 && batch.id!==outage.clientId)throw changed();
+      if(batch && batch.position>1){
+        const last=scoped.device.reconnects?.at(-1);
+        const cursor=scoped.device.batchCursor;
+        // Only our preceding acknowledgement may advance the prepared revision.
+        if(!cursor||cursor.initial!==expected||cursor.current!==row.revision||
+          last?.batch?.id!==batch.id||last.batch.position+1!==batch.position||
+          last.target!==outage.target||Date.parse(last.soldAt)>Date.parse(outage.soldAt))throw changed();
       }
       const age=Date.now()-Date.parse(outage.soldAt);
       if(age< -60000||age>86400000)throw new ConflictException('Kontrollo orën. Prova pranohet brenda 24 orëve.');
     }
-    if(row.revision!==expected)throw changed();
+    if((outage?.batch?.position??1)===1 && row.revision!==expected)throw changed();
     let revision = row.revision;
     const checkpoint = async () => {
       const updated = randomUUID();
+      if(scoped && outage?.batch && scoped.device.reconnects?.at(-1)?.clientId===outage.clientId)
+        scoped.device.batchCursor={initial:expected,current:updated};
       const profileEnc = encryptKey(JSON.stringify({ userId, profile, devices }));
       const saved = await this.dbs.asUser(userId, tx => tx.update(profiles)
         .set({ revision: updated, profileEnc })

@@ -360,4 +360,42 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
     expect((await http.get(path)).body.profile.retest.next).toBe('return');
     expect((await http.get('/businesses')).body).toEqual([]);
   });
+
+  it('orders ten offline sales, rejects gaps, concurrent duplicates and stale continuations',async()=>{
+    const url=path+'/offline';
+    const post=(body:object)=>http.post(url).send(body);
+    revision=(await http.get(url)).body.revision;
+    revision=(await http.put(path).send({...input,posId:12,revision}).expect(200)).body.revision;
+    await advance('register');
+    const id=webcrypto.randomUUID();
+    const sales=Array.from({length:11},(_,i)=>({revision,target:'test',confirmTest:true,
+      clientId:i?webcrypto.randomUUID():id,batch:{id,position:i+1},
+      soldAt:new Date(Date.now()-60000+i*1000).toISOString()}));
+    await post(sales[1]).expect(409);
+    const first=(await post(sales[0]).expect(200)).body;
+    await post(sales[2]).expect(409);
+    await post({...sales[1],target:'practice',confirmTest:undefined}).expect(409);
+    await post({...sales[1],soldAt:new Date(Date.now()-120000).toISOString()}).expect(409);
+    await Promise.all([post(sales[1]),post(sales[1])]);
+    for(const sale of sales.slice(1,10)){
+      const ack=(await post(sale).expect(200)).body;
+      expect((await post(sale).expect(200)).body).toEqual(ack);
+    }
+    await post(sales[10]).expect(400);
+    expect((await post(sales[0]).expect(200)).body).toEqual(first);
+    const history=(await http.get(url)).body.history.reverse();
+    expect(history.map((h:any)=>h.clientId)).toEqual(sales.slice(0,10).map(s=>s.clientId));
+    expect(new Set(history.map((h:any)=>h.coupon)).size).toBe(10);
+    expect(received).toHaveLength(26);
+    const state=(await http.get(path)).body.profile;
+    expect(state.retest.runs).toHaveLength(10);
+    expect(state.retest.next).toBe('return');
+    expect(state.retest.xz.days.flatMap((day:any)=>day.rows)).toHaveLength(10);
+    const practice={target:'practice',revision:state.revision,soldAt:new Date().toISOString()};
+    const other=webcrypto.randomUUID();
+    await post({...practice,clientId:other,batch:{id:other,position:1}}).expect(200);
+    revision=(await http.get(url)).body.revision;
+    await http.put(path).send({...input,posId:12,revision}).expect(200);
+    await post({...practice,clientId:webcrypto.randomUUID(),batch:{id:other,position:2}}).expect(409);
+  });
 });

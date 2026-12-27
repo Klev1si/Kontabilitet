@@ -19,9 +19,9 @@ async function run(){
       posted.push(data);
       const prior=session.history.find(h=>h.clientId===data.clientId);
       if(prior)return route.fulfill({json:prior});
-      const ack={...data,synced:new Date().toISOString(),...(data.target==='test'?{transaction:'18446744073709551615',coupon:'100'}:{})};
+      const ack={...data,synced:new Date().toISOString(),...(data.target==='test'?{transaction:'18446744073709551615',coupon:String(100+session.history.length)}:{})};
       session.history.unshift(ack);
-      if(lost){lost=false;return route.abort('failed')}
+      if(lost||data.batch?.position===3){lost=false;return route.abort('failed')}
       return route.fulfill({json:ack});
     });
     let page=await ctx.newPage();
@@ -76,17 +76,41 @@ async function run(){
     page.once('dialog',d=>d.accept());
     await click('Ruaj pa internet · 1,90 €');
     await pending().waitFor();
+    for(let n=2;n<=10;n++){
+      page.once('dialog',d=>d.accept());
+      await click('Shto shitjen '+n+' nga 10 · 1,90 €');
+      await page.getByText(n+' në pritje',{exact:false}).waitFor();
+    }
+    const ids=await page.locator('ol li').evaluateAll(items=>items.map(i=>i.textContent.split('ID ')[1]));
+    assert.equal(new Set(ids).size,10);
+    assert.equal(await page.getByRole('button',{name:/Shto shitjen/}).count(),0);
+    await page.close();
+    page=await ctx.newPage();
+    await open();
+    await page.getByText(/10 në pritje/).waitFor();
+    await ctx.setOffline(false);
+    await page.locator('[role=alert]').waitFor();
+    await page.getByText(/8 në pritje/).waitFor();
+    await ctx.setOffline(true);
+    await page.close();
+    page=await ctx.newPage();
+    await open();
+    await page.getByText(/8 në pritje/).waitFor();
     const second=await ctx.newPage();
     await second.goto(url);
     await second.getByText(/Ruajtur në pajisje/).waitFor();
     await ctx.setOffline(false);
     await Promise.all([page,second].map(p=>p.getByText(/0 në pritje/).waitFor()));
-    assert.equal(posted.length,3);
+    assert.equal(posted.length,13);
     assert.equal(posted[2].target,'test');
     assert.equal(posted[2].confirmTest,true);
     await page.reload();
-    await page.getByText(/Transaksioni 18446744073709551615/).waitFor();
-    assert.equal(posted.length,3);
+    await page.getByText(/10 shitje të konfirmuara · 19,00 € · 10 ID unike/).waitFor();
+    assert.equal(session.history.length,11);
+    assert.deepEqual(session.history.slice(0,10).reverse().map(h=>h.clientId),ids);
+    assert.equal(posted[4].clientId,posted[5].clientId);
+    assert.equal(await page.getByText(/Transaksioni 18446744073709551615/).count(),10);
+    assert.equal(posted.length,13);
     await prepare();
     unreachable=true;
     await click('Kontrollo lidhjen me Klemora');
