@@ -3,14 +3,14 @@
 import {useState} from 'react';
 import {titles,type Evidence,type RetestState} from './retest-panel';
 
-const tabs=['Skenarët','Krahaso me ATK','Prova manuale','Raporti'];
+const tabs=['Skenarët','Krahaso me ATK','Prova manuale','Raporti','Çmimet'];
 const checks={qr:'Letra dhe leximi i QR-së',xz:'Raportet X dhe Z',network:'Ndërprerja reale dhe rikthimi i lidhjes',daily:'Rakordimi ditor i të gjitha pajisjeve'};
-const labels={...checks,portal:'Krahasim me portalin',offline:'Simulim lokal i lidhjes'};
+const labels={...checks,prices:'Artikujt',portal:'Krahasim me portalin',offline:'Simulim lokal i lidhjes'};
 const stamp=(value:string)=>new Date(value).toLocaleString('sq-AL',{timeZone:'Europe/Belgrade'});
 const money=(n:number)=>(n/100).toFixed(2).replace('.',',')+' €';
 const row='grid gap-3 sm:grid-cols-2';
 function eventText(e:Evidence){
-  const values=e.kind==='portal'?` · Nr. ${e.coupon} · ${e.transaction} · ${e.type==='sale'?'Shitje':e.type==='return'?'Kthim':'Anulim'} · ${money(e.total!)} · TVSH ${money(e.vat!)} · Zbritje ${money(e.discount!)}`:'';
+  const values=e.kind==='prices'?' · Nr. '+e.coupon:e.kind==='portal'?` · Nr. ${e.coupon} · ${e.transaction} · ${e.type==='sale'?'Shitje':e.type==='return'?'Kthim':'Anulim'} · ${money(e.total!)} · TVSH ${money(e.vat!)} · Zbritje ${money(e.discount!)}`:'';
   return `${stamp(e.at)} · ${labels[e.kind]}${values} · ${e.ok?'Kalon':'Nuk kalon'} · ${e.details}`;
 }
 
@@ -28,6 +28,8 @@ export function TestCenter({state,pos,branch,busy,dirty,save}:{
   const latest=(kind:Evidence['kind'],coupon?:string)=>events.slice().reverse().find(e=>e.kind===kind&&e.coupon===coupon);
   const receipts=run.receipts;
   const matched=receipts.filter(r=>latest('portal',r.coupon)?.ok).length;
+  const checked=receipts.map(r=>latest('prices',r.coupon)).filter(Boolean);
+  const priceSummary=`Artikujt e ${checked.length}/${receipts.length} kuponëve u kontrolluan · ${checked.filter(e=>!e?.ok).length} kuponë me dallime`;
   const target=state.mode==='mock'?'Simulim':'ATK Test';
   const heading=`${run.software} ${run.version} · ${target} · Dega ${branch} · POS ${pos}`;
   const current=run===state.runs[0];
@@ -39,6 +41,7 @@ export function TestCenter({state,pos,branch,busy,dirty,save}:{
     'Fillimi i serisë (Kosovë) · '+stamp(run.started),
     'Certifikata e provës · '+(state.registered?stamp(state.registered):'Pa datë'),
     'Kuponë me transaksion · '+receipts.length+' · Përputhen me të dhënat e futura nga portali · '+matched,
+    priceSummary,
     ...receipts.map(r=>`${stamp(r.at)} · ${titles[r.step]} · Nr. ${r.coupon} · Transaksioni ${r.transaction}${r.reference!=='0'?' · Referenca '+r.reference:''} · ${latest('portal',r.coupon)?.details??'Pa krahasim'}`),
     ...(run.failures??[]).map(f=>[stamp(f.at),titles[f.step],f.coupon,f.status,f.http].filter(Boolean).join(' · ')),
     ...(current&&state.last&&!run.failures?.some(f=>f.at===state.last?.at)?['Tentativa e fundit · '+titles[state.last.step]+' · '+state.last.status+' · '+stamp(state.last.at)]:[]),
@@ -64,7 +67,8 @@ export function TestCenter({state,pos,branch,busy,dirty,save}:{
         {state.runs.map(r=><option key={r.started} value={r.started}>{r.software} {r.version} · {stamp(r.started)}</option>)}
       </select>
     </label>
-    <p>{receipts.length} kuponë me transaksion · {matched}/{receipts.length} të krahasuar me sukses · {events.length} prova të ruajtura</p>
+    <p>{receipts.length} kuponë me transaksion · {matched}/{receipts.length} me totale dhe transaksione të përputhura · {events.length} prova të ruajtura</p>
+    <p>{priceSummary}</p>
     <div className="flex flex-wrap gap-2">{tabs.map((title,i)=><button key={title} aria-pressed={tab===i} className={tab===i?'btn':'btn-secondary'} onClick={()=>setTab(i)}>{title}</button>)}</div>
     {dirty&&<p>Ruaj profilin para se të vazhdosh.</p>}
     {busy&&<p role="status">Duke përpunuar…</p>}
@@ -112,6 +116,38 @@ export function TestCenter({state,pos,branch,busy,dirty,save}:{
           </details>;
         })}
       </>}
+      {tab===4&&<>
+        <p>Te detajet e kuponit në portal, kopjo për çdo artikull çmimin, sasinë dhe totalin ashtu si shfaqen. Mos i kthe vlerat në centë. Pranohen deri në katër shifra pas presjes.</p>
+        <p>Ky kontroll ruhet veçmas nga krahasimi i totaleve dhe nuk dërgon kupon në ATK.</p>
+        {receipts.map(r=>{
+          const last=latest('prices',r.coupon);
+          const items=r.prices;
+          if(!items?.length)return <p key={r.coupon}>Nr. {r.coupon} · Mungojnë të dhënat e artikujve.</p>;
+          return <details key={r.coupon} className="border-t pt-3">
+            <summary className="cursor-pointer font-medium">Nr. {r.coupon} · {titles[r.step]} · {last?.ok?'Përputhet':last?'Ka dallime':'Pa kontrolluar'}</summary>
+            <p className="my-2">{r.fromPayload?'Vlerat janë lexuar nga kuponi i nënshkruar.':'Vlerat janë rindërtuar nga skenari i provës. Për këtë kupon të vjetër mungojnë të dhënat origjinale të artikujve.'}</p>
+            <form className="space-y-3" onSubmit={e=>{
+              e.preventDefault();
+              const fields=new FormData(e.currentTarget);
+              record({kind:'prices',coupon:r.coupon,items:items.map(({name},i)=>({
+                name,price:fields.get('price'+i),quantity:fields.get('quantity'+i),total:fields.get('total'+i),
+              }))});
+            }}>
+              {items.map((item,i)=><fieldset key={item.name} className="min-w-0 rounded border p-3">
+                <legend className="px-1 font-semibold">{item.name}</legend>
+                <p>Klemora · {(Number(item.price4)/10000).toFixed(4)} € × {item.quantity} · Totali {money(Number(item.totalCents))}</p>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {Object.entries({price:'Çmimi',quantity:'Sasia',total:'Totali'}).map(([key,label])=><label key={key}>{label} në portal
+                    <input className="input" required name={key+i} inputMode="decimal" pattern="[0-9]{1,9}([.,][0-9]{1,4})?" placeholder="0,0000"/>
+                  </label>)}
+                </div>
+              </fieldset>)}
+              <button className="btn-secondary">Kontrollo çmimet dhe ruaj</button>
+            </form>
+            {last&&<p role="status" className="mt-3 whitespace-pre-line">{eventText(last)}</p>}
+          </details>;
+        })}
+      </>}
       {tab===2&&<>
         <p>Regjistro vetëm kontrollet që ke kryer jashtë qendrës. Shmang të dhënat personale dhe kodet e aplikimit.</p>
         {Object.entries(checks).map(([kind,label])=>{
@@ -132,7 +168,7 @@ export function TestCenter({state,pos,branch,busy,dirty,save}:{
       </>}
       {tab===3&&<>
         <button className="btn" onClick={download}>Shkarko raportin (.txt)</button>
-        <article className="space-y-2">{lines.map((line,i)=><p key={i}>{line}</p>)}</article>
+        <article className="space-y-2">{lines.map((line,i)=><p className="whitespace-pre-line" key={i}>{line}</p>)}</article>
       </>}
     </fieldset>
   </section>

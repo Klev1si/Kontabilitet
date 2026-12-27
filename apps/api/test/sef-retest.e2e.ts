@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildCoupons, PosCouponMsg, verifyBase64 } from '../src/fiscal/atk-protocol';
 import { checkSample, sampleCoupon } from '../src/fiscal/sef-preflight';
 import { AtkClient } from '../src/fiscal/atk-client';
+import { retestView } from '../src/fiscal/sef-retest';
 import { sefReason } from '../src/fiscal/sef-diagnostic';
 
 const path = '/sef/developer';
@@ -268,6 +269,38 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
     revision=(await record({kind:'qr',passed:false,note:'Pa printer'}).expect(200)).body.revision;
     const saved=(await http.get(path)).body.profile.retest.runs[0];
     expect(saved.evidence.map((e:{ok:boolean})=>e.ok)).toEqual([true,false,true,false]);
+    const mixed=saved.receipts[4];
+    expect(mixed.fromPayload).toBe(true);
+    expect(mixed.prices.map((i:{price4:string})=>i.price4)).toEqual(['3333','5000','10000']);
+    expect(received[13].Items).toMatchObject([{Price:'3333',Total:'100'},{Price:'5000',Total:'90'},{Price:'10000',Total:'100'}]);
+    const user=process.env.SEF_TEST_USER_ID!;
+    const identity=JSON.stringify(['mock',input.personalNumber,input.applicationId,input.branchId,10]);
+    const legacy=retestView(user,{...input,posId:10,applicant:'individual'},[{identity,runs:[{...saved,
+      receipts:[{step:'mixed',coupon:mixed.coupon,reference:'0',transaction:'1',at:started}]}]}]);
+    expect(legacy.runs[0].receipts[0]).toMatchObject({fromPayload:false,prices:mixed.prices});
+    const items=[
+      {name:'Provë 0%',price:'33.3300',quantity:'3.0000',total:'1.0000'},
+      {name:'Provë A',price:'50.0000',quantity:'2',total:'0,9000'},
+      {name:'Provë B',price:'100.0000',quantity:'1',total:'1'},
+    ];
+    const prices={kind:'prices',coupon:mixed.coupon,items};
+    await record({...prices,items:[items[0]]}).expect(409);
+    await record({...prices,items:[items[0],items[0],items[2]]}).expect(409);
+    await record({...prices,items:[{...items[0],price:'0.33333'}]}).expect(400);
+    const result=(await record(prices).expect(200)).body;
+    revision=result.revision;
+    const mismatch=result.retest.runs[0].evidence.at(-1);
+    expect(mismatch.ok).toBe(false);
+    expect(mismatch.details.match(/çmimi ×100/g)).toHaveLength(3);
+    const correct=items.map((item,i)=>({...item,price:['0,3333','0.50','1.0000'][i]}));
+    const fixed=(await record({...prices,items:correct.reverse()}).expect(200)).body;
+    revision=fixed.revision;
+    expect(fixed.retest.runs[0].evidence.at(-1).ok).toBe(true);
+    const partial=(await record({...prices,coupon:receipt.coupon,items:[items[2]]}).expect(200)).body;
+    revision=partial.revision;
+    expect(partial.retest.runs[0].evidence.at(-1).details).toContain('çmimi ×100');
+    const drift=(await record({...prices,coupon:receipt.coupon,items:[{...items[2],price:'1',quantity:'2',total:'2'}]}).expect(200)).body;
+    expect(drift.retest.runs[0].evidence.at(-1).details).toContain('sasia, totali');
     expect(received).toHaveLength(15);
   });
 });

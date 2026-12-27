@@ -79,11 +79,50 @@ export function simulate(p:DeveloperProfile){
 }
 
 const cents=z.number().int().nonnegative().max(99999999);
+const decimal4=z.string().trim().regex(/^\d{1,9}([.,]\d{1,4})?$/);
 export const evidenceSchema=z.discriminatedUnion('kind',[
   z.strictObject({kind:z.literal('offline')}),
+  z.strictObject({kind:z.literal('prices'),coupon:z.string().regex(/^\d{1,20}$/),
+    items:z.array(z.strictObject({name:z.string().min(1).max(64),price:decimal4,quantity:decimal4,total:decimal4})).min(1).max(10)}),
   z.strictObject({kind:z.enum(['qr','xz','network','daily']),passed:z.boolean(),note:z.string().trim().min(3).max(360)}),
   z.strictObject({kind:z.literal('portal'),coupon:z.string().regex(/^\d{1,20}$/),transaction:z.string().regex(/^\d{1,20}$/),
     total:cents,vat:cents,discount:cents,type:z.enum(['sale','return','cancel'])}),
 ]);
 export type EvidenceInput=z.infer<typeof evidenceSchema>;
 export type Evidence=EvidenceInput & {at:string;ok:boolean;details:string};
+
+export function priceSnapshot(posBase64:string){
+  return decodePosCoupon(Buffer.from(posBase64,'base64')).Items.map(i=>({
+    name:i.Name,price4:String(i.Price),quantity:String(i.Quantity),totalCents:String(i.Total),
+  }));
+}
+export type PriceSnapshot=ReturnType<typeof priceSnapshot>;
+
+function scaled(value:string){
+  const [whole,fraction='']=value.split(/[.,]/);
+  return BigInt(whole+fraction.padEnd(4,'0'));
+}
+function display(n:bigint){
+  return String(n/10000n)+','+String(n%10000n).padStart(4,'0');
+}
+
+export function comparePrices(expected:PriceSnapshot,input:Extract<EvidenceInput,{kind:'prices'}>,saved:boolean){
+  if(expected.length!==input.items.length||new Set(input.items.map(i=>i.name)).size!==expected.length)
+    throw new ConflictException('Plotëso çdo artikull të kuponit vetëm një herë.');
+  let ok=true;
+  const lines=expected.map(item=>{
+    const observed=input.items.find(i=>i.name===item.name);
+    if(!observed)throw new ConflictException('Artikulli nuk i përket kuponit.');
+    const price=BigInt(item.price4);
+    const shown=scaled(observed.price);
+    const total=BigInt(item.totalCents)*100n;
+    const issues:string[]=[];
+    if(shown!==price)issues.push(shown===price*100n?'çmimi ×100':'çmimi');
+    if(scaled(observed.quantity)!==scaled(item.quantity))issues.push('sasia');
+    if(scaled(observed.total)!==total)issues.push('totali');
+    if(issues.length)ok=false;
+    return `${item.name} · Price=${price}, Total=${item.totalCents} · Klemora ${display(price)} € × ${item.quantity}, total ${display(total)} € · Portali ${observed.price} × ${observed.quantity}, total ${observed.total} · ${issues.length?'Dallime në '+issues.join(', '):'Përputhet'}`;
+  });
+  const source=saved?'Nga kuponi i nënshkruar':'Rindërtim sipas skenarit';
+  return {ok,details:[source,...lines].join('\n')};
+}

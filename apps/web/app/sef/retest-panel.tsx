@@ -18,9 +18,9 @@ const stages = {
   prepareCoupon: 'Përgatitja dhe nënshkrimi i kuponit',
   sendCoupon: 'Dërgimi i kuponit · /pos/coupon',
 };
-export type Evidence={kind:'portal'|'offline'|'qr'|'xz'|'network'|'daily';at:string;ok:boolean;details:string;
+export type Evidence={kind:'prices'|'portal'|'offline'|'qr'|'xz'|'network'|'daily';at:string;ok:boolean;details:string;
   coupon?:string;transaction?:string;type?:string;total?:number;vat?:number;discount?:number};
-type Receipt = { step: Step; coupon: string; reference: string; transaction: string; at: string };
+type Receipt = { fromPayload?:boolean; prices?:{name:string;price4:string;quantity:string;totalCents:string}[]; step: Step; coupon: string; reference: string; transaction: string; at: string };
 export type RetestState = {
   mode: 'test' | 'mock' | null; registered?: string; next: Step;
   last?: { step: Step; at: string; status: 'pending' | 'unknown' | 'failed' | 'rejected'; message?: string;

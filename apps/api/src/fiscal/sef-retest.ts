@@ -5,12 +5,12 @@ import { buildCoupons, createCsr, verifyBase64 } from './atk-protocol';
 import { FiscalKeyStore } from './key-store';
 import { checkSample, preflight, sampleCoupon, type DeveloperProfile } from './sef-preflight';
 
-import { advanced, validAdvanced, simulate, totals, type Evidence, type EvidenceInput } from './sef-center';
+import { priceSnapshot, comparePrices, type PriceSnapshot, advanced, validAdvanced, simulate, totals, type Evidence, type EvidenceInput } from './sef-center';
 
 type Mode = 'mock' | 'test';
 type Step = 'register' | 'cash' | 'return' | 'card' | 'cancel' | 'mixed' | 'partial';
 const steps: Step[] = ['cash', 'return', 'card', 'cancel'];
-type Receipt = { step: Step; coupon: string; reference: string; transaction: string; at: string };
+type Receipt = { snapshot?:PriceSnapshot; step: Exclude<Step,'register'>; coupon: string; reference: string; transaction: string; at: string };
 type Run = { software: string; version: string; started: string; failures?: NonNullable<Device['last']>[]; evidence?: Evidence[]; receipts: Receipt[] };
 type Stage = 'verify' | 'prepareCsr' | 'signCsr' | 'certificate' | 'prepareCoupon' | 'sendCoupon';
 type Device = {
@@ -41,11 +41,26 @@ function next(d?: Device): Step {
   return count===5?'partial':(steps[count]??'cash');
 }
 
+// Old receipts lack the signed payload. Recreate only the fixed sample lines.
+function receiptPrices(p:DeveloperProfile,r:Receipt){
+  if(r.snapshot)return r.snapshot;
+  const id=BigInt(r.coupon),ref=BigInt(r.reference);
+  const input=r.step==='mixed'||r.step==='partial'?advanced(p,r.step==='partial',id,ref)
+    :sampleCoupon(p,steps.indexOf(r.step),id,ref);
+  return input.items.map(i=>({name:i.name,price4:String(i.unitPrice4),quantity:String(i.quantity),totalCents:String(i.totalCents)}));
+}
+
 export function retestView(userId: string, p: DeveloperProfile, devices: Retests) {
   const env = mode(userId);
   const device = env && devices.find(d => d.identity === identity(p, env));
   if (!env || !device) return { mode: env, next: 'register', runs: [] };
-  return { mode: env, registered: device.registered, next: next(device), last: device.last, runs: device.runs.slice().reverse() };
+  const runs=device.runs.slice().reverse().map(run=>({
+    ...run,receipts:run.receipts.map(r=>{
+      const {snapshot,...receipt}=r;
+      return {...receipt,fromPayload:!!snapshot,prices:receiptPrices(p,r)};
+    }),
+  }));
+  return { mode: env, registered: device.registered, next: next(device), last: device.last, runs };
 }
 
 export function checkNotSending(devices: Retests) {
@@ -146,7 +161,7 @@ export async function performStep(
       await checkpoint();
       submitted = true;
       const response = await atk.sendCoupon('test', built.posBase64, signature);
-      run.receipts.push({ step, coupon: String(input.couponId), reference: String(input.referenceNo),
+      run.receipts.push({ step, snapshot:priceSnapshot(built.posBase64), coupon: String(input.couponId), reference: String(input.referenceNo),
         transaction: response.transactionNo, at: new Date().toISOString() });
     }
     delete d.last;
@@ -177,9 +192,13 @@ export function recordEvidence(userId:string,p:DeveloperProfile,devices:Retests,
   if(!run)throw new ConflictException('Seria nuk u gjet');
   const at=new Date().toISOString();
   let event:Evidence;
-  if(input.kind==='portal'){
+  if(input.kind==='prices'){
     const r=run.receipts.find(r=>r.coupon===input.coupon);
-    if(!r||r.step==='register')throw new ConflictException('Kuponi nuk i përket kësaj serie');
+    if(!r)throw new ConflictException('Kuponi nuk i përket kësaj serie');
+    event={...input,at,...comparePrices(receiptPrices(p,r),input,!!r.snapshot)};
+  }else if(input.kind==='portal'){
+    const r=run.receipts.find(r=>r.coupon===input.coupon);
+    if(!r)throw new ConflictException('Kuponi nuk i përket kësaj serie');
     const [total,vat,discount]=totals[r.step];
     const type=r.step==='partial'||r.step==='return'?'return':r.step==='cancel'?'cancel':'sale';
     const differences=[input.transaction!==r.transaction&&'transaksioni',input.type!==type&&'lloji',

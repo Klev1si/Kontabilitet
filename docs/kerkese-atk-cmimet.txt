@@ -1,0 +1,30 @@
+Subjekti: Sqarim për njësinë e CouponItem.Price dhe shfaqjen e çmimit në ATK Test – Klemora 1.0.0
+
+Të nderuar përfaqësues të ATK-së,
+
+Gjatë testimit të Klemora 1.0.0 si person fizik, vërejta një dallim në kolonën “Çmimi” te detajet e kuponit POS për një shitje dhe një kthim të pjesshëm. Totalet e artikujve, zbritja dhe TVSH-ja përputhen me skenarin e provës.
+
+Sipas seksionit “Important Notes” në udhëzuesit Go dhe C#, për çmimin e njësisë përdorim një të dhjetëmijtën e euros, ndërsa për totalet përdorim centë. Përshkrimi i fushës Price në të njëjtët udhëzues përmend edhe centët.
+
+Më poshtë janë vlerat e skenarit të riprodhuar lokalisht dhe ato që shfaq portali.
+
+• 3 copë × 0,3333 €, TVSH 0%, Price=3333, Total=100. Portali shfaq çmimin 33.3300 dhe totalin 1.0000.
+• 2 copë × 0,5000 €, TVSH 8%, zbritje 0,10 €, Price=5000, Total=90. Portali shfaq çmimin 50.0000 dhe totalin 0.9000.
+• 1 copë × 1,0000 €, TVSH 18%, Price=10000, Total=100. Portali shfaq çmimin 100.0000 dhe totalin 1.0000 si në shitje ashtu edhe në kthimin e pjesshëm.
+
+Ju lutem të na konfirmoni:
+
+1. A kërkohet që CouponItem.Price të jetë çmimi për njësi para zbritjes i shumëzuar me 10 000, ndërsa CouponItem.Total dhe TotalDiscount të jenë në centë pas llogaritjes së zbritjes?
+2. Në cilën njësi shfaqet kolona “Çmimi” në portal? A pritet që një çmim prej 1,0000 € të shfaqet si 100.0000?
+3. Nëse kodimi ynë duhet ndryshuar, a mund të na jepni një shembull të vlerave të sakta për rreshtin me 3 × 0,3333 € dhe për rreshtin me zbritje?
+
+Referencat teknike
+https://github.com/fiskalizimi/pos-golang#important-notes
+https://github.com/fiskalizimi/pos-csharp#important-notes
+
+Mund t’ju përcjellim pamje të anonimizuara dhe referencat e provës përmes kanalit zyrtar sipas nevojës.
+
+Ju faleminderit për sqarimin.
+
+Me respekt,
+Zhvilluesi i Klemora

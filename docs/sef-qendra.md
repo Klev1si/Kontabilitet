@@ -9,3 +9,27 @@ Hape `/sef` me profilin personal të aktivizuar. Zgjidh serinë sipas datës, ve
 5. **Raporti**. Shkarko tekstin për serinë e zgjedhur dhe ruaje privatisht. Përmban numrat e kuponëve, transaksionet dhe shënimet. Raporti është evidencë e brendshme. Nuk lëshon certifikatë dhe nuk dorëzon aplikim.
 
 Për zhvillim përdor `test/sef-retest.e2e.ts` me PostgreSQL të izoluar dhe `deploy/check-sef-center.cjs` me `SEF_URL` të drejtuar te ndërtimi lokal i aplikacionit. Testet përdorin shërbime të simuluara.
+
+## Auditimi i çmimeve të artikujve · 27 dhjetor 2026
+
+Në [udhëzuesin Go](https://github.com/fiskalizimi/pos-golang#important-notes) dhe [udhëzuesin C#](https://github.com/fiskalizimi/pos-csharp#important-notes), seksioni “Important Notes” cakton 0,0001 € për çmimin dhe 0,01 € për totalet. Skemat [Go](https://github.com/fiskalizimi/pos-golang/blob/main/models.proto) dhe [C#](https://github.com/fiskalizimi/pos-csharp/blob/main/models.proto) përdorin int64 për fushat Price (2) dhe Total (5). Tipi nuk përcakton shkallën.
+
+Të dy shembujt e ndërtimit të kuponit përdorin Price=15000, Quantity=3 dhe Total=45000. Për 3 × 1,50 €, rregulli i mësipërm jep Total=450. Përshkrimi i Price përmend edhe centët. Për këtë arsye mbetet e hapur pyetja nëse portali shfaq centë, përdor një shkallë tjetër ose kërkon ndryshim në dërgim. [Kërkesa për sqarim](kerkese-atk-cmimet.txt) është gati për shqyrtim.
+
+### Gjurmimi në Klemora
+
+- `fiscal.service.ts` konverton çmimin në katër shifra dhjetore për shitjen dhe kthimin. `lineAmounts` rrumbullakon vlerën bruto në centë. `atk-protocol.ts` kalon `unitPrice4` në Price dhe `totalCents` në Total. Ndërtuesi në `atk/coupon.ts` e kthen çmimin neto në bruto përpara kodimit me katër shifra.
+- `sef-preflight.ts` dhe `sef-center.ts` përcaktojnë kuponët e provës. Testi `sef-retest.e2e.ts` lexon mesazhin e nënshkruar në një server lokal me Protobuf dhe kontrollon vlerat më poshtë. Ky test riprodhon skenarin. Nuk ka kopje të mesazhit historik të nënshkruar për gjashtë kuponët e parë.
+- Nuk u ndryshua shkalla e kodimit. Portalit i përputhen sasitë dhe totalet për tre rreshtat e shitjes dhe rreshtin B të kthimit. Çmimet e paraqitura janë numerikisht 100 herë vlerat në euro.
+
+| Artikulli | Price | Çmimi € | Sasia | Total | Çmimi në portal | Totali në portal |
+|---|---:|---:|---:|---:|---:|---:|
+| Provë 0% | 3333 | 0,3333 | 3 | 100 | 33.3300 | 1.0000 |
+| Provë A | 5000 | 0,5000 | 2 | 90 | 50.0000 | 0.9000 |
+| Provë B | 10000 | 1,0000 | 1 | 100 | 100.0000 | 1.0000 |
+
+### Përdorimi
+
+Hap `/sef → Qendra e testimit ATK → Çmimet`. Zgjidh kuponin dhe shkruaj vlerat si në portal, pa i pjesëtuar me 100. Për A totali pas zbritjes është 0,90 €. Ruaj krahasimin. Çdo provë mbetet në raport, përmbledhja numëron rezultatin e fundit për kupon. Çmimet kontrollohen veçmas nga transaksioni dhe totalet e kuponit.
+
+Për kuponët e rinj të qendrës ruhen në profilin e enkriptuar vetëm fushat e nevojshme të artikujve nga mesazhi POS i nënshkruar. Për të vjetrit vlerat rindërtohen nga skenari aktual dhe shënohen si të tilla. Krahasimi nuk dërgon asgjë te ATK.
