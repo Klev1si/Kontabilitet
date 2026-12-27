@@ -11,14 +11,17 @@ import { preflight, profileSchema, type DeveloperProfile } from './sef-preflight
 import { AtkClient } from './atk-client';
 import { FiscalKeyStore } from './key-store';
 import { evidenceSchema } from './sef-center';
-import { recordEvidence, checkNotSending, performStep, retestView, type Retests } from './sef-retest';
+import { closeTestDay, recordEvidence, checkNotSending, performStep, retestView, type Retests } from './sef-retest';
 
 const version = z.strictObject({ revision: z.uuid() });
 const send = version.extend({
   step: z.enum(['register', 'cash', 'return', 'card', 'cancel', 'mixed', 'partial']),
   confirmTest: z.literal(true),
 });
-const evidence=version.extend({started:z.iso.datetime(),input:evidenceSchema});
+const evidence=z.union([
+  version.extend({started:z.iso.datetime(),input:evidenceSchema}),
+  version.extend({closeDay:z.iso.date(),confirmClose:z.literal(true)}),
+]);
 const update = profileSchema.extend({
   revision: z.uuid().nullable(),
   personalNumber: profileSchema.shape.personalNumber.optional(),
@@ -118,7 +121,8 @@ export class SefDeveloperController {
       const row=await read(tx,userId);
       if(!row||row.revision!==body.revision)throw changed();
       const {profile,devices}=row;
-      recordEvidence(userId,profile,devices,body.started,body.input);
+      if('closeDay' in body)closeTestDay(userId,profile,devices,body.closeDay);
+      else recordEvidence(userId,profile,devices,body.started,body.input);
       const revision=randomUUID();
       const profileEnc=encryptKey(JSON.stringify({userId,profile,devices}));
       const saved=await tx.update(profiles).set({revision,profileEnc})

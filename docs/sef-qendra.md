@@ -33,3 +33,17 @@ Të dy shembujt e ndërtimit të kuponit përdorin Price=15000, Quantity=3 dhe T
 Hap `/sef → Qendra e testimit ATK → Çmimet`. Zgjidh kuponin dhe shkruaj vlerat si në portal, pa i pjesëtuar me 100. Për A totali pas zbritjes është 0,90 €. Ruaj krahasimin. Çdo provë mbetet në raport, përmbledhja numëron rezultatin e fundit për kupon. Çmimet kontrollohen veçmas nga transaksioni dhe totalet e kuponit.
 
 Për kuponët e rinj të qendrës ruhen në profilin e enkriptuar vetëm fushat e nevojshme të artikujve nga mesazhi POS i nënshkruar. Për të vjetrit vlerat rindërtohen nga skenari aktual dhe shënohen si të tilla. Krahasimi nuk dërgon asgjë te ATK.
+
+## Raportet X / Z të profilit personal
+
+Hap `/sef → Qendra e testimit ATK → Raportet X / Z`. Raportet janë të brendshme, për një POS prove dhe degën përkatëse. Leximi, printimi dhe mbyllja nuk bëjnë kërkesa te ATK dhe nuk ndryshojnë arkën e biznesit.
+
+- **X · Seria** përmbledh kuponët me transaksion të serisë së zgjedhur, edhe nëse prova ka kaluar mesnatën. Ndryshimi i serisë në krye ndryshon këtë pamje.
+- **X · Dita** përfshin të gjitha seritë e atij POS-i për datën e zgjedhur, sipas orës së Kosovës. Për kuponët e rinj përdoret ora e lëshimit. Për kuponët e ruajtur para kësaj shtese përdoret ora e konfirmimit, e cila mund të jetë në ditën pasuese pranë mesnatës.
+- **Mbyll ditën me Z** ruan një herë shifrat, transaksionet dhe gjendjen e krahasimeve për atë ditë. Kontrollo të gjitha seritë para konfirmimit. Një dërgim në pritje ose me rezultat të paqartë pengon mbylljen. Krahasimet e papërfunduara dhe dallimet shfaqen në konfirmim dhe ruhen me raportin. Mbyllja e sotme bllokon kuponë të tjerë për atë POS deri ditën tjetër. Rifresko faqen pas mesnatës.
+- **Historiku Z** lejon përzgjedhjen e ditëve të mbyllura. Krahasimet e reja përditësojnë X dhe nuk rishkruajnë Z. Historiku ruhet brenda profilit të enkriptuar dhe fshihet me profilin. Shkarko kopjen përpara fshirjes.
+- **Shkarko** krijon skedar teksti dhe **Printo / PDF** hap vetëm përmbajtjen e raportit në një dritare për printim. Raportet përmbajnë numrat e kuponëve dhe transaksioneve. Ruaji privatisht.
+
+Shumat dhe grupet e TVSH-së bazohen te gjashtë skenarët e fiksuar të provës, të kontrolluar para dërgimit. Vetëm kuponët e konfirmuar hyjnë në raport. Kthimet dhe anulimet paraqiten si shuma pozitive në kolonat përkatëse dhe zbriten në llogaritjen neto. Për një seri të plotë prit 5,00 € shitje, 2,90 € kthime, 0,20 € anulime, 1,90 € neto, 1,83 € pa TVSH, 0,07 € TVSH dhe 0,10 € zbritje neto. Dy seri të plota në të njëjtën ditë japin 3,80 € neto nëse nuk ka kuponë të tjerë.
+
+Përputhja me portalin bazohet te verifikimet manuale të ruajtura për çdo kupon. Dallimet në artikuj numërohen veçmas. Raporti nuk mbulon kuponë që mungojnë në profil, POS të tjera ose të gjithë portalin.

@@ -301,6 +301,30 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
     expect(partial.retest.runs[0].evidence.at(-1).details).toContain('çmimi ×100');
     const drift=(await record({...prices,coupon:receipt.coupon,items:[{...items[2],price:'1',quantity:'2',total:'2'}]}).expect(200)).body;
     expect(drift.retest.runs[0].evidence.at(-1).details).toContain('sasia, totali');
+    revision=drift.revision;
+    expect(received).toHaveLength(15);
+  });
+
+  it('mbyll ditën një herë, pa ndryshuar Z gjatë verifikimeve të mëvonshme',async()=>{
+    const state=(await http.get(path)).body.profile.retest;
+    const day=state.xz.today;
+    expect(state.xz.days[0]).toMatchObject({day,matched:1,differences:0,priceIssues:1,pricesChecked:2,total:{net:190,vat:7}});
+    const post=(body:object)=>http.post(path+'/evidence').send({revision,...body});
+    const close={closeDay:day,confirmClose:true};
+    await post({closeDay:day}).expect(400);
+    await post({...close,total:0}).expect(400);
+    const pair=await Promise.all([post(close),post(close)]);
+    expect(pair.map(r=>r.status).sort()).toEqual([200,409]);
+    const saved=pair.find(r=>r.status===200)!.body;
+    revision=saved.revision;
+    const z=saved.retest.xz.history[0];
+    expect(z).toMatchObject({day,number:1,total:{count:6,net:190}});
+    await post(close).expect(409);
+    await send('cash').expect(409);
+    const changed=(await post({started:state.runs[0].started,input:{kind:'portal',coupon:z.rows[0].coupon,
+      type:'sale',transaction:'1',total:190,vat:22,discount:10}}).expect(200)).body;
+    expect(changed.retest.xz.days[0].differences).toBe(1);
+    expect((await http.get(path)).body.profile.retest.xz.history).toEqual([z]);
     expect(received).toHaveLength(15);
   });
 });

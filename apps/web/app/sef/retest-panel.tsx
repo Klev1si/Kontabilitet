@@ -22,6 +22,7 @@ export type Evidence={kind:'prices'|'portal'|'offline'|'qr'|'xz'|'network'|'dail
   coupon?:string;transaction?:string;type?:string;total?:number;vat?:number;discount?:number};
 type Receipt = { fromPayload?:boolean; prices?:{name:string;price4:string;quantity:string;totalCents:string}[]; step: Step; coupon: string; reference: string; transaction: string; at: string };
 export type RetestState = {
+  xz?:import('./xz').TestXZ;
   mode: 'test' | 'mock' | null; registered?: string; next: Step;
   last?: { step: Step; at: string; status: 'pending' | 'unknown' | 'failed' | 'rejected'; message?: string;
     stage?: keyof typeof stages; coupon?: string; http?: number; reason?: string };
@@ -36,7 +37,8 @@ export function RetestPanel({ state, accountId, busy, dirty, branch, pos, hint, 
   const { mode, registered, next, last, runs } = state;
   const current = runs[0];
   const complete = (current?.receipts.length??0) >= 4;
-  const locked = last?.status === 'pending' || last?.status === 'unknown';
+  const closed=state.xz?.history.some(z=>z.day===state.xz?.today);
+  const locked = closed || last?.status === 'pending' || last?.status === 'unknown';
   const target = mode === 'mock' ? 'Simulim' : 'ATK Test';
 
   function confirmStep() {
@@ -86,6 +88,7 @@ export function RetestPanel({ state, accountId, busy, dirty, branch, pos, hint, 
         {last.http === 403 && <p className="mt-2">Verifiko provën në portal. Nëse refuzimi vazhdon, jepi mbështetjes së ATK-së hapin, orën, degën {branch} dhe POS-in {pos}.</p>}
         {!last.stage && last.status === 'rejected' && <p>Për këtë tentativë të mëparshme nuk u ruajt hollësia e refuzimit.</p>}
       </div>}
+      {closed&&<p>Dita e sotme e këtij POS-i është mbyllur me Z. Rifresko faqen ditën tjetër për prova të reja.</p>}
       <button type="button" className="btn" hidden={next==='partial'} disabled={busy || dirty || locked} onClick={confirmStep}>
         {busy ? 'Duke përpunuar…' : dirty ? 'Ruaj profilin para ritestimit' : complete ? 'Fillo seri të re me shitje 1,90 €' : titles[next]}
       </button>

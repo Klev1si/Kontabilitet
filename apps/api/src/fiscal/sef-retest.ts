@@ -5,12 +5,13 @@ import { buildCoupons, createCsr, verifyBase64 } from './atk-protocol';
 import { FiscalKeyStore } from './key-store';
 import { checkSample, preflight, sampleCoupon, type DeveloperProfile } from './sef-preflight';
 
+import {reports,sealDay,testDay,type Closure} from './sef-xz';
 import { priceSnapshot, comparePrices, type PriceSnapshot, advanced, validAdvanced, simulate, totals, type Evidence, type EvidenceInput } from './sef-center';
 
 type Mode = 'mock' | 'test';
 type Step = 'register' | 'cash' | 'return' | 'card' | 'cancel' | 'mixed' | 'partial';
 const steps: Step[] = ['cash', 'return', 'card', 'cancel'];
-type Receipt = { snapshot?:PriceSnapshot; step: Exclude<Step,'register'>; coupon: string; reference: string; transaction: string; at: string };
+type Receipt = { issued?:string; snapshot?:PriceSnapshot; step: Exclude<Step,'register'>; coupon: string; reference: string; transaction: string; at: string };
 type Run = { software: string; version: string; started: string; failures?: NonNullable<Device['last']>[]; evidence?: Evidence[]; receipts: Receipt[] };
 type Stage = 'verify' | 'prepareCsr' | 'signCsr' | 'certificate' | 'prepareCoupon' | 'sendCoupon';
 type Device = {
@@ -19,6 +20,7 @@ type Device = {
   certificate?: string;
   registered?: string;
   runs: Run[];
+  closures?:Closure[];
   last?: { step: Step; at: string; status: 'pending' | 'rejected' | 'unknown' | 'failed'; message?: string;
     stage?: Stage; coupon?: string; http?: number; reason?: string };
 };
@@ -60,7 +62,16 @@ export function retestView(userId: string, p: DeveloperProfile, devices: Retests
       return {...receipt,fromPayload:!!snapshot,prices:receiptPrices(p,r)};
     }),
   }));
-  return { mode: env, registered: device.registered, next: next(device), last: device.last, runs };
+  return { mode: env, registered: device.registered, next: next(device), last: device.last, runs, xz:reports(device.runs,device.closures) };
+}
+
+export function closeTestDay(userId:string,p:DeveloperProfile,devices:Retests,day:string){
+  const env=mode(userId);
+  if(!env)throw new ForbiddenException();
+  const device=devices.find(d=>d.identity===identity(p,env));
+  if(!device)throw new ConflictException('Nuk ka POS prove për këtë profil.');
+  checkNotSending(devices);
+  sealDay(device,day);
 }
 
 export function checkNotSending(devices: Retests) {
@@ -95,6 +106,8 @@ export async function performStep(
   if (d.last?.status === 'unknown' || d.last?.status === 'pending') {
     throw new ConflictException('Rezultat i paqartë. Verifiko testimet në portalin e ATK para një prove të re me POS tjetër.');
   }
+  if(d.closures?.some(c=>c.day===testDay(new Date().toISOString())))
+    throw new ConflictException('Dita testuese e këtij POS-i është mbyllur me Z. Vazhdo ditën tjetër.');
   const current = d.runs.at(-1);
   const count=current?.receipts.length??0;
   const extra=step==='mixed'||step==='partial';
@@ -161,7 +174,7 @@ export async function performStep(
       await checkpoint();
       submitted = true;
       const response = await atk.sendCoupon('test', built.posBase64, signature);
-      run.receipts.push({ step, snapshot:priceSnapshot(built.posBase64), coupon: String(input.couponId), reference: String(input.referenceNo),
+      run.receipts.push({ step, issued:new Date(input.time*1000).toISOString(), snapshot:priceSnapshot(built.posBase64), coupon: String(input.couponId), reference: String(input.referenceNo),
         transaction: response.transactionNo, at: new Date().toISOString() });
     }
     delete d.last;

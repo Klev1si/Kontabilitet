@@ -1,9 +1,10 @@
 'use client';
 
+import {XZ} from './xz';
 import {useState} from 'react';
 import {titles,type Evidence,type RetestState} from './retest-panel';
 
-const tabs=['Skenarët','Krahaso me ATK','Prova manuale','Raporti','Çmimet'];
+const tabs=['Skenarët','Krahaso me ATK','Prova manuale','Raporti','Çmimet','Raportet X / Z'];
 const checks={qr:'Letra dhe leximi i QR-së',xz:'Raportet X dhe Z',network:'Ndërprerja reale dhe rikthimi i lidhjes',daily:'Rakordimi ditor i të gjitha pajisjeve'};
 const labels={...checks,prices:'Artikujt',portal:'Krahasim me portalin',offline:'Simulim lokal i lidhjes'};
 const stamp=(value:string)=>new Date(value).toLocaleString('sq-AL',{timeZone:'Europe/Belgrade'});
@@ -34,6 +35,7 @@ export function TestCenter({state,pos,branch,busy,dirty,save}:{
   const heading=`${run.software} ${run.version} · ${target} · Dega ${branch} · POS ${pos}`;
   const current=run===state.runs[0];
   const next=receipts.length===4?'mixed':receipts.length===5?'partial':null;
+  const closed=state.xz?.history.some(z=>z.day===state.xz?.today);
   const locked=state.last?.status==='pending'||state.last?.status==='unknown';
   const record=(input:object)=>save({started:run.started,input});
   const lines=[
@@ -73,6 +75,8 @@ export function TestCenter({state,pos,branch,busy,dirty,save}:{
     {dirty&&<p>Ruaj profilin para se të vazhdosh.</p>}
     {busy&&<p role="status">Duke përpunuar…</p>}
     <fieldset disabled={dirty||busy} key={run.started} className="min-w-0 space-y-4">
+      {tab===5&&(state.xz?<XZ data={state.xz} started={run.started} scope={target+' · Dega '+branch+' · POS '+pos}
+        locked={locked} save={save}/>:<p>Rifresko faqen për raportet e provës.</p>)}
       {tab===0&&<>
         <div className="space-y-2 border-t pt-3">
           <h3 className="font-semibold">Ndërprerja e lidhjes · simulim lokal</h3>
@@ -84,7 +88,7 @@ export function TestCenter({state,pos,branch,busy,dirty,save}:{
           <h3 className="font-semibold">Kuponët shtesë · {target}</h3>
           <p>Shitja përmban 3 × 0,3333 € me 0%, dy artikuj me 8% dhe zbritje 0,10 €, si dhe një artikull me 18%. Kthimi përfshin vetëm artikullin me 18%.</p>
           {(['mixed','partial'] as const).map(step=><p key={step}>{titles[step]} · {receipts.find(r=>r.step===step)?.transaction??'Pa dërguar'}</p>)}
-          {!current?<p>Seri e mëparshme · vetëm për verifikim.</p>:locked?<p role="alert">Dërgimi është bllokuar. Kontrollo rezultatin në portal.</p>:next?
+          {!current?<p>Seri e mëparshme · vetëm për verifikim.</p>:closed?<p>Dita e sotme është mbyllur me Z.</p>:locked?<p role="alert">Dërgimi është bllokuar. Kontrollo rezultatin në portal.</p>:next?
             <button className="btn" onClick={()=>{
               if(window.confirm(heading+'\n'+titles[next]+'\nTë dërgohet vetëm ky kupon?'))save({step:next,confirmTest:true});
             }}>Dërgo · {titles[next]}</button>:receipts.length<4?<p>Përfundo katër kuponët bazë më poshtë.</p>:<p>Seria e zgjeruar përfundoi. Vazhdo te krahasimi.</p>}
