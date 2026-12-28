@@ -259,6 +259,22 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
     await send('partial').expect(409);
     expect(received[13]).toMatchObject({Total:'290',TotalTax:'22',TotalDiscount:'10',Type:1});
     expect(received[14]).toMatchObject({Total:'100',TotalTax:'15',ReferenceNo:received[13].CouponId,Type:3});
+    expect(JSON.stringify(done)).not.toMatch(/citizenBase64|citizenSignature|posBase64/);
+    const copy=(coupon:string,rev=revision)=>http.post(path+'/receipt').send({revision:rev,coupon});
+    await copy('1').expect(409);
+    await copy(done.runs[0].receipts[0].coupon,webcrypto.randomUUID()).expect(409);
+    for(const [index,row] of done.runs[0].receipts.entries()){
+      expect(row.printable).toBe(true);
+      const response=await copy(row.coupon).expect(200);
+      expect(response.headers['cache-control']).toContain('no-store');
+      expect(response.text).not.toContain(input.personalNumber);
+      expect(response.body).toMatchObject({coupon:row.coupon,reference:row.reference,transaction:row.transaction,
+        daily:index+1,offline:false,amount:[190,190,20,20,290,100][index]});
+      const [data,sig]=response.body.qr.split('|');
+      expect(verifyBase64(data,sig,keys.get('1/10')!)).toBe(true);
+      expect((await copy(row.coupon)).body).toEqual(response.body);
+    }
+    expect(received).toHaveLength(15);
     const receipt=done.runs[0].receipts[5];
     const values={kind:'portal',coupon:receipt.coupon,transaction:receipt.transaction,total:100,vat:15,discount:0,type:'return'};
     await record({...values,coupon:'1'}).expect(409);
@@ -391,6 +407,9 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
     expect(received).toHaveLength(26);
     const state=(await http.get(path)).body.profile;
     expect(state.retest.runs).toHaveLength(10);
+    const printed=await http.post(path+'/receipt').send({revision:state.revision,coupon:history[0].coupon}).expect(200);
+    expect(printed.body.offline).toBe(true);
+    expect(printed.body.issued.slice(0,19)).toBe(sales[0].soldAt.slice(0,19));
     expect(state.retest.next).toBe('return');
     expect(state.retest.xz.days.flatMap((day:any)=>day.rows)).toHaveLength(10);
     const practice={target:'practice',revision:state.revision,soldAt:new Date().toISOString()};

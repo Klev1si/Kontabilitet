@@ -1,10 +1,11 @@
 'use client';
 
+import {ReceiptLab} from './receipt-lab';
 import {XZ} from './xz';
 import {useState} from 'react';
 import {titles,type Evidence,type RetestState} from './retest-panel';
 
-const tabs=['Skenarët','Krahaso me ATK','Prova manuale','Raporti','Çmimet','Raportet X / Z'];
+const tabs=['Skenarët','Krahaso me ATK','Prova manuale','Raporti','Çmimet','Raportet X / Z','Kuponi QR / PDF'];
 const checks={qr:'Letra dhe leximi i QR-së',xz:'Raportet X dhe Z',network:'Ndërprerja reale dhe rikthimi i lidhjes',daily:'Rakordimi ditor i të gjitha pajisjeve'};
 const labels={...checks,prices:'Artikujt',portal:'Krahasim me portalin',offline:'Simulim lokal i lidhjes'};
 const stamp=(value:string)=>new Date(value).toLocaleString('sq-AL',{timeZone:'Europe/Belgrade'});
@@ -15,8 +16,8 @@ function eventText(e:Evidence){
   return `${stamp(e.at)} · ${labels[e.kind]}${values} · ${e.ok?'Kalon':'Nuk kalon'} · ${e.details}`;
 }
 
-export function TestCenter({state,pos,branch,busy,dirty,save}:{
-  state:RetestState;pos:number;branch:number;busy:boolean;dirty:boolean;save:(data:object)=>void;
+export function TestCenter({revision,state,pos,branch,busy,dirty,save}:{
+  revision:string;state:RetestState;pos:number;branch:number;busy:boolean;dirty:boolean;save:(data:object)=>void;
 }){
   const [tab,setTab]=useState(0);
   const [selected,select]=useState('');
@@ -75,6 +76,7 @@ export function TestCenter({state,pos,branch,busy,dirty,save}:{
     {dirty&&<p>Ruaj profilin para se të vazhdosh.</p>}
     {busy&&<p role="status">Duke përpunuar…</p>}
     <fieldset disabled={dirty||busy} key={run.started} className="min-w-0 space-y-4">
+      {tab===6&&!dirty&&<ReceiptLab key={revision} receipts={receipts} revision={revision}/>}
       {tab===5&&(state.xz?<XZ data={state.xz} started={run.started} scope={target+' · Dega '+branch+' · POS '+pos}
         locked={locked} save={save}/>:<p>Rifresko faqen për raportet e provës.</p>)}
       {tab===0&&<>

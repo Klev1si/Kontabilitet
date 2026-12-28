@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { createPublicKey, X509Certificate } from 'node:crypto';
+import { decodePosCoupon } from './atk/protobuf';
 import { AtkClient, AtkError, atkBaseUrl } from './atk-client';
 import { buildCoupons, createCsr, verifyBase64 } from './atk-protocol';
 import { FiscalKeyStore } from './key-store';
@@ -11,7 +12,8 @@ import { priceSnapshot, comparePrices, type PriceSnapshot, advanced, validAdvanc
 type Mode = 'mock' | 'test';
 type Step = 'register' | 'cash' | 'return' | 'card' | 'cancel' | 'mixed' | 'partial';
 const steps: Step[] = ['cash', 'return', 'card', 'cancel'];
-type Receipt = { issued?:string; snapshot?:PriceSnapshot; step: Exclude<Step,'register'>; coupon: string; reference: string; transaction: string; at: string };
+type Receipt = {
+  paper?:{posBase64:string;signature:string;citizenBase64:string;citizenSignature:string;offline:boolean;daily:number}; issued?:string; snapshot?:PriceSnapshot; step: Exclude<Step,'register'>; coupon: string; reference: string; transaction: string; at: string };
 type Run = { software: string; version: string; started: string; failures?: NonNullable<Device['last']>[]; evidence?: Evidence[]; receipts: Receipt[] };
 type Stage = 'verify' | 'prepareCsr' | 'signCsr' | 'certificate' | 'prepareCoupon' | 'sendCoupon';
 export type Outage={clientId:string;soldAt:string;target:'practice'|'test';batch?:{id:string;position:number}};
@@ -62,11 +64,45 @@ export function retestView(userId: string, p: DeveloperProfile, devices: Retests
   if (!env || !device) return { mode: env, next: 'register', runs: [] };
   const runs=device.runs.slice().reverse().map(run=>({
     ...run,receipts:run.receipts.map(r=>{
-      const {snapshot,...receipt}=r;
-      return {...receipt,fromPayload:!!snapshot,prices:receiptPrices(p,r)};
+      const {snapshot,paper,...receipt}=r;
+      return {...receipt,printable:!!paper,fromPayload:!!snapshot,prices:receiptPrices(p,r)};
     }),
   }));
   return { mode: env, registered: device.registered, next: next(device), last: device.last, runs, xz:reports(device.runs,device.closures) };
+}
+
+// Only return a verified copy on an explicit request. Never sign reconstructed history.
+export function receiptCopy(userId:string,p:DeveloperProfile,devices:Retests,coupon:string){
+  const {device,env}=offlineDevice(userId,p,devices);
+  const run=device.runs.find(run=>run.receipts.some(r=>r.coupon===coupon));
+  const receipt=run?.receipts.find(r=>r.coupon===coupon);
+  const paper=receipt?.paper;
+  if(!run||!receipt?.transaction||!paper||!device.keys)throw new ConflictException('Mungon kuponi i nënshkruar për këtë provë.');
+  try{
+    const key=device.keys.publicKeyPem;
+    if(!verifyBase64(paper.posBase64,paper.signature,key)||!verifyBase64(paper.citizenBase64,paper.citizenSignature,key))throw Error();
+    const pos=decodePosCoupon(Buffer.from(paper.posBase64,'base64'));
+    const {step,reference,transaction,issued}=receipt;
+    const number=BigInt(coupon),ref=BigInt(reference);
+    const extra=step==='mixed'||step==='partial';
+    const data=extra?advanced(p,step==='partial',number,ref):sampleCoupon(p,steps.indexOf(step),number,ref);
+    data.location=pos.Location;
+    data.operatorId=pos.OperatorId;
+    data.time=Number(pos.Time);
+    data.verificationNo=pos.VerificationNo;
+    const built=buildCoupons(data);
+    if(issued!==new Date(data.time*1000).toISOString()||
+      !(extra?validAdvanced(data,{...built,...paper},step==='partial'):checkSample(data,paper)))throw Error();
+    return {env,coupon,reference,transaction,issued,daily:paper.daily,offline:paper.offline,
+      software:run.software,version:run.version,operator:pos.OperatorId,location:pos.Location,
+      branch:p.branchId,pos:p.posId,personalHint:'••••'+p.personalNumber.slice(-4),verification:pos.VerificationNo,
+      kind:data.type,payment:data.payments[0].kind,amount:Number(pos.Total),vat:Number(pos.TotalTax),
+      base:Number(pos.TotalNoTax),discount:Number(pos.TotalDiscount),
+      items:data.items.map(i=>({name:i.name,unit:i.unit,qty:i.quantity,price:Number(i.unitPrice4),
+        tax:i.tax,discount:Number(i.discountCents??0n),total:Number(i.totalCents)})),
+      groups:pos.TaxGroups.map(g=>({letter:g.TaxRate,base:Number(g.TotalForTax),vat:Number(g.TotalTax)})),
+      qr:paper.citizenBase64+'|'+paper.citizenSignature};
+  }catch{throw new ConflictException('Nënshkrimi ose përmbajtja e kuponit nuk përputhet.')}
 }
 
 export function offlineDevice(userId:string,p:DeveloperProfile,devices:Retests){
@@ -188,13 +224,19 @@ export async function performStep(
       if (!(extra ? validAdvanced(input,built,step==='partial') : checkSample(input, built))) throw new Error('Invalid SEF sample');
       const signature = await store.signBase64(d.keys!.ref, built.posBase64);
       if (!verifyBase64(built.posBase64, signature, d.keys!.publicKeyPem)) throw new Error('Invalid signature');
+      const citizenSignature=await store.signBase64(d.keys!.ref,built.citizenBase64);
+      if(!verifyBase64(built.citizenBase64,citizenSignature,d.keys!.publicKeyPem))throw Error('Invalid citizen signature');
+      const issued=new Date(input.time*1000).toISOString();
+      const day=testDay(issued);
+      const daily=1+d.runs.reduce((n,r)=>n+r.receipts.filter(item=>testDay(item.issued??item.at)===day).length,0);
+      const paper={posBase64:built.posBase64,signature,citizenBase64:built.citizenBase64,citizenSignature,offline:!!outage,daily};
       stage = 'sendCoupon';
       d.last.stage = stage;
       await checkpoint();
       submitted = true;
       const response = await atk.sendCoupon('test', built.posBase64, signature);
       if(outage)(d.reconnects??=[]).push({...outage,synced:new Date().toISOString(),coupon:String(input.couponId),transaction:response.transactionNo});
-      run.receipts.push({ step, issued:new Date(input.time*1000).toISOString(), snapshot:priceSnapshot(built.posBase64), coupon: String(input.couponId), reference: String(input.referenceNo),
+      run.receipts.push({ step, issued,paper, snapshot:priceSnapshot(built.posBase64), coupon: String(input.couponId), reference: String(input.referenceNo),
         transaction: response.transactionNo, at: new Date().toISOString() });
     }
     delete d.last;

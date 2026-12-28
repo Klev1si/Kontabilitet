@@ -122,7 +122,7 @@ export default function DeveloperPage() {
         <p className="text-sm">Ruaj një shitje prove në pajisje, rihap faqen pa rrjet dhe verifiko sinkronizimin. Mund të provosh lidhjen me Klemora edhe pas mbylljes Z.</p>
         <a className="btn-secondary" href="/sef/offline">Hap provën offline</a>
       </section>}
-      {profile && <TestCenter state={profile.retest} pos={profile.posId} branch={profile.branchId}
+      {profile && <TestCenter revision={profile.revision} state={profile.retest} pos={profile.posId} branch={profile.branchId}
         dirty={dirty} busy={busy} save={(body)=>void run(async()=>{
           const path='step' in body?'/retest':'/evidence';
           setProfile(await api<Profile>(endpoint+path,{method:'POST',json:{revision:profile.revision,...body}}));

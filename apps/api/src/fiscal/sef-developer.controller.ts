@@ -11,9 +11,10 @@ import { preflight, profileSchema, type DeveloperProfile } from './sef-preflight
 import { AtkClient } from './atk-client';
 import { FiscalKeyStore } from './key-store';
 import { evidenceSchema } from './sef-center';
-import { offlineDevice, type Outage, closeTestDay, recordEvidence, checkNotSending, performStep, retestView, type Retests } from './sef-retest';
+import { receiptCopy, offlineDevice, type Outage, closeTestDay, recordEvidence, checkNotSending, performStep, retestView, type Retests } from './sef-retest';
 
 const version = z.strictObject({ revision: z.uuid() });
+const receiptRequest=version.extend({coupon:z.string().regex(/^\d{1,20}$/)});
 const send = version.extend({
   step: z.enum(['register', 'cash', 'return', 'card', 'cancel', 'mixed', 'partial']),
   confirmTest: z.literal(true),
@@ -90,6 +91,15 @@ export class SefDeveloperController {
     const row = await this.dbs.asUser(userId, tx => read(tx, userId));
     if (!row || row.revision !== body.revision) throw changed();
     return preflight(row.profile);
+  }
+
+  @Post('receipt')
+  @HttpCode(200)
+  @Header('Cache-Control','private, no-store')
+  async receipt(@Req() {userId}:AuthedRequest,@Body(new ZodPipe(receiptRequest)) body:z.infer<typeof receiptRequest>){
+    const row=await this.dbs.asUser(userId,tx=>read(tx,userId));
+    if(!row||row.revision!==body.revision)throw changed();
+    return receiptCopy(userId,row.profile,row.devices,body.coupon);
   }
 
   @Get('offline')

@@ -20,7 +20,7 @@ const stages = {
 };
 export type Evidence={kind:'prices'|'portal'|'offline'|'qr'|'xz'|'network'|'daily';at:string;ok:boolean;details:string;
   coupon?:string;transaction?:string;type?:string;total?:number;vat?:number;discount?:number};
-type Receipt = { fromPayload?:boolean; prices?:{name:string;price4:string;quantity:string;totalCents:string}[]; step: Step; coupon: string; reference: string; transaction: string; at: string };
+export type Receipt = { printable?:boolean; fromPayload?:boolean; prices?:{name:string;price4:string;quantity:string;totalCents:string}[]; step: Step; coupon: string; reference: string; transaction: string; at: string };
 export type RetestState = {
   xz?:import('./xz').TestXZ;
   mode: 'test' | 'mock' | null; registered?: string; next: Step;

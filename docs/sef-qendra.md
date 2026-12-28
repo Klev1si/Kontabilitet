@@ -1,5 +1,16 @@
 # Qendra e testimit ATK
 
+## Kuponi QR / PDF
+
+1. Zgjidh një seri me kupon të ri të konfirmuar, hap **Kuponi QR / PDF**, zgjidh numrin dhe shtyp **Hap kuponin**. Për shitjet offline prit sinkronizimin. Kuponët e vjetër pa nënshkrimin e ruajtur nuk mund të riprintohen nga ky panel.
+2. Kontrollo numrin, transaksionin, kohën e lëshimit, referencën, pagesën, zbritjen dhe grupet e TVSH-së kundrejt portalit. Kthimet dhe anulimet paraqiten me efekt negativ. Numri ditor numëron kuponët e provës së POS-it për ditën e lëshimit.
+3. Shkarko PDF-në në 80 dhe 58 mm. Për letër përdor madhësinë reale. Kopja është simulim pa vlerë fiskale. Riprintimi verifikon nënshkrimet e ruajtura dhe nuk krijon transaksion.
+4. Për kontroll optik hap kuponin e njëjtë në telefon dhe fotografo QR-në nga ekrani tjetër ose nga letra. Zgjidh fotografinë te kuponi në telefon. Krahasimi kryhet në shfletues. Ruaj rezultatin me **Shkarko kontrollin (.txt)**. Te **Prova manuale** shëno nëse u përdor ekran apo letër. Kontrolli në ekran nuk provon cilësinë e printimit.
+
+QR përmban mesazhin CitizenCoupon dhe nënshkrimin sipas [shembullit teknik](https://github.com/fiskalizimi/pos-golang#qr-code). Numri personal maskohet në tekst por mund të lexohet nga QR. Mos publiko PDF, fotografi apo QR. Krahasimi lokal nuk konfirmon certifikimin nga ATK.
+
+## Përdorimi i qendrës
+
 Hape `/sef` me profilin personal të aktivizuar. Zgjidh serinë sipas datës, versionit, degës dhe POS-it. Për një POS të ri kryej fillimisht regjistrimin dhe katër hapat bazë. Seria ekzistuese vazhdon pa riregjistrim. Të dhënat e qendrës ruhen në profilin e enkriptuar. Fshirja e profilit fshin edhe evidencën lokale.
 
 1. **Skenarët → Simulo ndërprerjen**. Simulimi përdor çelësa të përkohshëm dhe një radhë në memorie për dy kuponë. Prit dy në radhë, dy të përpunuar, një përsëritje të ndaluar dhe zero të mbetur. Nuk kontakton ATK dhe nuk provon ndërprerjen fizike të internetit.
