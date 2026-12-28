@@ -1,6 +1,6 @@
 // Synthetic receipt only. No credentials or requests to the fiscal service.
 const assert=require('node:assert/strict');
-const {chromium}=require('playwright-core');
+const {chromium,webkit,devices}=require('playwright-core');
 const {BinaryBitmap,DecodeHintType,HybridBinarizer,QRCodeReader,RGBLuminanceSource}=
   require(require.resolve('@zxing/library',{paths:[require('node:path').resolve('apps/web')]}));
 const {inflateSync}=require('node:zlib');
@@ -20,9 +20,10 @@ const profile={revision:'v1',posId:6,branchId:1,software:'Klemora',version:'1.0.
   retest:{mode:'test',registered:at,next:'card',runs:[{software:'Klemora',version:'1.0.0',started:at,receipts}]}};
 
 async function test(){
-  const browser=await chromium.launch({channel:'chrome',headless:true});
+  const mobile=process.env.SEF_BROWSER==='webkit';
+  const browser=mobile?await webkit.launch({headless:true,executablePath:webkit.executablePath()}):await chromium.launch({channel:'chrome',headless:true});
   try{
-    const page=await browser.newPage({viewport:{width:390,height:844}});
+    const page=await browser.newPage({serviceWorkers:'block',...(mobile?devices['iPhone 13']:{viewport:{width:390,height:844}})});
     page.setDefaultTimeout(10000);
     page.on('pageerror',err=>console.error(err));
     let opens=0;
@@ -66,13 +67,14 @@ async function test(){
       await page.locator('#qendra input[type=file]').setInputFiles({name:'qr.png',mimeType:'image/png',buffer:Buffer.from(photo,'base64')});
       const result=page.locator('#qendra [role=status]');
       await page.getByText('QR nga fotografia përputhet.',{exact:true}).waitFor();
-      for(const angle of [0.13,Math.PI/2,Math.PI,0.04]){
+      for(const angle of [0.13,Math.PI/2,Math.PI,0.04,-0.05]){
         const jpeg=await page.evaluate(async ({photo,angle})=>{
           const img=new Image();img.src='data:image/png;base64,'+photo;await img.decode();
           const c=document.createElement('canvas');c.width=2100;c.height=2800;
           const ctx=c.getContext('2d');
           ctx.fillStyle='#eeeeec';ctx.fillRect(0,0,c.width,c.height);
           ctx.translate(1050,1400);ctx.rotate(angle);ctx.transform(1,0,.065,.95,0,0);
+          if(angle<0)ctx.filter='invert(100%)';
           if(angle===0.04){
             // Simulate pixels of a monitor in a phone photograph.
             const small=document.createElement('canvas');small.width=small.height=215;
@@ -90,6 +92,8 @@ async function test(){
         assert.equal(await result.last().textContent(),'QR nga fotografia përputhet.');
       }
     }
+    await page.getByText('Testo lexuesin pa kamerë').click();
+    await page.getByText(/Lexuesi e lexoi figurën origjinale/).waitFor();
     await page.getByText('Zmadho QR për fotografim').click();
     const enlarged=await page.getByAltText('QR i zmadhuar për fotografim').getAttribute('src');
     const upload=page.locator('#qendra input[type=file]');

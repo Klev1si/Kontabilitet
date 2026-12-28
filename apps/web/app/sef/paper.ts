@@ -25,34 +25,77 @@ type Detector=new(options:{formats:string[]})=>{
   detect(source:HTMLCanvasElement):Promise<{rawValue:string}[]>;
 };
 
-export async function scan(file:File){
+// A second independent decoder handles contrast inversion and different finder patterns.
+async function decodePhoto(canvas:HTMLCanvasElement){
+  const {default:jsQR}=await import('jsqr');
+  const {width,height}=canvas;
+  const {data}=canvas.getContext('2d')!.getImageData(0,0,width,height);
+  const result=jsQR(data,width,height,{inversionAttempts:'attemptBoth'});
+  if(result?.data)return result.data;
+  // Suppress screen stripes and gradients using a local black/white threshold.
+  const sums=new Uint32Array((width+1)*(height+1));
+  const stride=width+1;
+  for(let y=0;y<height;y++){
+    let sum=0;
+    for(let x=0;x<width;x++){
+      const p=(y*width+x)*4;
+      sum+=(data[p]+2*data[p+1]+data[p+2])>>2;
+      sums[(y+1)*stride+x+1]=sum+sums[y*stride+x+1];
+    }
+  }
+  const radius=Math.max(8,Math.floor(Math.min(width,height)/32));
+  for(let y=0;y<height;y++){
+    const a=Math.max(0,y-radius),b=Math.min(height,y+radius+1);
+    for(let x=0;x<width;x++){
+      const l=Math.max(0,x-radius),r=Math.min(width,x+radius+1);
+      const total=sums[b*stride+r]-sums[b*stride+l]-sums[a*stride+r]+sums[a*stride+l];
+      const p=(y*width+x)*4;
+      const intensity=(data[p]+2*data[p+1]+data[p+2])/4;
+      data[p]=data[p+1]=data[p+2]=intensity<total/((b-a)*(r-l))-7?0:255;
+    }
+  }
+  return jsQR(data,width,height,{inversionAttempts:'dontInvert'})?.data;
+}
+
+export async function scan(file:Blob){
   const url=URL.createObjectURL(file);
   const photo=new Image();
+  const canvas=document.createElement('canvas');
   try{
     photo.src=url;
     try{await photo.decode()}catch{throw new PhotoError()}
-    const canvas=document.createElement('canvas');
-    const ctx=canvas.getContext('2d',{willReadFrequently:true})!;
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    if(!ctx)throw new PhotoError();
     const longest=Math.max(photo.naturalHeight,photo.naturalWidth);
     const Native=(window as Window & {BarcodeDetector?:Detector}).BarcodeDetector;
     // Smaller samples average out monitor pixels. White padding helps tight crops.
-    for(const size of new Set([Math.min(1800,longest),900,620,420,300])){
+    for(const size of new Set([Math.min(1100,longest),740,510,360,Math.min(1650,longest)])){
       const ratio=size/longest;
       const w=Math.round(photo.naturalWidth*ratio),h=Math.round(photo.naturalHeight*ratio);
       canvas.width=w+64;canvas.height=h+64;
       ctx.fillStyle='white';ctx.fillRect(0,0,w+64,h+64);
       ctx.imageSmoothingQuality='high';
       ctx.drawImage(photo,32,32,w,h);
-      if(Native&&size===Math.min(1800,longest)){
+      if(Native&&size===Math.min(1100,longest)){
         try{
           const codes=await new Native({formats:['qr_code']}).detect(canvas);
           if(codes.length===1&&codes[0].rawValue)return codes[0].rawValue;
         }catch{/* Some browsers expose the API without QR support. */}
       }
+      if(size<=1100){
+        try{
+          const text=await decodePhoto(canvas);
+          if(text)return text;
+        }catch{/* ZXing also works if the second decoder could not load. */}
+      }
       try{return await readQr(canvas)}catch{await new Promise(resolve=>setTimeout(resolve,0))}
     }
     throw Error('QR');
-  }finally{URL.revokeObjectURL(url)}
+  }finally{
+    canvas.width=canvas.height=0;
+    photo.removeAttribute('src');
+    URL.revokeObjectURL(url);
+  }
 }
 
 export function largeQr(qr:string){

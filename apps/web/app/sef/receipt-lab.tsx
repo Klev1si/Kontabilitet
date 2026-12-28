@@ -54,6 +54,7 @@ function Preview({copy,mm}:{copy:Copy;mm:number}){
   const [paper,setPaper]=useState<{src:string;pdf:string;zoom:string}>();
   const [error,setError]=useState('');
   const [result,setResult]=useState('Pa kontroll nga fotografia');
+  const [diagnostic,setDiagnostic]=useState('');
   const [reading,setReading]=useState(false);
   useEffect(()=>{
     let disposed=false,url='';
@@ -89,12 +90,22 @@ function Preview({copy,mm}:{copy:Copy;mm:number}){
       <img className="mx-auto w-full max-w-xl" src={paper.zoom} alt="QR i zmadhuar për fotografim"/>
     </details>
     <img className="mx-auto max-w-full" style={{width:mm+'mm'}} src={paper.src} alt="Kopja e kuponit të provës"/>
+    <button type="button" className="btn-secondary" disabled={reading} onClick={async()=>{
+      setReading(true);setDiagnostic('Po testohet lexuesi…');
+      try{
+        const png=Uint8Array.from(atob(paper.zoom.split(',')[1]),c=>c.charCodeAt(0));
+        const decoded=await scan(new Blob([png],{type:'image/png'}));
+        setDiagnostic(decoded===copy.qr?'Lexuesi e lexoi figurën origjinale.':'Figura origjinale nuk përputhet.');
+      }catch{setDiagnostic('Lexuesi nuk e lexoi figurën origjinale.')}
+      finally{setReading(false)}
+    }}>Testo lexuesin pa kamerë</button>
+    <p aria-live="polite">{diagnostic} Ky test nuk verifikon fotografinë.</p>
     <label className="block">Kontrollo foton e QR-së nga telefoni. Fotoja lexohet vetëm në këtë pajisje.
       <input className="block max-w-full" type="file" accept="image/*" disabled={reading} onChange={async e=>{
         const file=e.target.files?.[0];if(!file)return;
         e.target.value='';setReading(true);setResult('Po lexohet fotografia…');
         try{setResult(await scan(file)===copy.qr?'QR nga fotografia përputhet.':'QR nga fotografia nuk përputhet.')}
-        catch(e){setResult(e instanceof PhotoError?'Fotoja nuk u hap. Zgjidh një foto JPEG ose PNG.':'QR nuk u lexua. Hape “Zmadho QR për fotografim” në ekranin tjetër dhe fotografoje përsëri.')}
+        catch(e){setResult(e instanceof PhotoError?'Fotoja nuk u hap. Zgjidh një foto JPEG ose PNG.':'QR nuk u lexua. Provo kontrollin pa kamerë dhe krahaso rezultatin në Safari ose Chrome.')}
         finally{setReading(false)}
       }}/>
     </label>
