@@ -18,7 +18,11 @@
 
 ## Ndërprerja gjatë sinkronizimit
 
-Shkëput lidhjen sërish gjatë dërgimit nëse ke kohë. Për një provë të përsëritshme, skripti i Chrome humb përgjigjen e tretë pas pranimit dhe rihap dy skeda pa rrjet. Radha duhet të vazhdojë nga ID-ja e parë e pakonfirmuar. Raporti i grupit të fundit lexon deri në 10 konfirmime nga serveri. ID-të unike në Klemora kontrollohen veçmas nga regjistrimet në portal.
+1. Te **Përgatit provën**, zgjidh destinacionin dhe vonesën 10, 20 ose 30 sekonda. Si parazgjedhje nuk ka vonesë. Koha llogaritet nga konfirmimi i përpunuar deri te shitja pasuese. Rifreskimi nuk e shkurton afatin.
+2. Aktivizo **Simulo humbjen e përgjigjes së parë**. Me internet të shkëputur ruaj tri shitje dhe rihap faqen në një skedë tjetër. Kontrollo ID-të para rilidhjes.
+3. Rikthe rrjetin. Pas pranimit të parë shfletuesi lë shitjen në radhë dhe ndalet në të dyja skedat. Në ATK Test ky është një dërgim i vërtetë në mjedisin testues. Simulimi prek vetëm konfirmimin nga Klemora te shfletuesi.
+4. Kliko **Vazhdo sinkronizimin** në njërën skedë. Serveri duhet të kthejë konfirmimin e ruajtur për të njëjtën ID. Kur shfaqet numërimi, kliko **Pauzo sinkronizimin**. Pauza ruhet në radhën e enkriptuar dhe nuk anulon kërkesën në proces. Rihap skedën pa internet, rilidhu dhe kontrollo që pauza vazhdon. Vazhdo nga skeda tjetër.
+5. Në një provë pa gabime të tjera priten 4 tentativa, 3 konfirmime dhe 1 dublikim i parandaluar. Numërohen edhe tentativat pa përgjigje kur shfletuesi raporton lidhje aktive. Vetëm konfirmimet e ripërdorura nga serveri numërohen si dublikime të parandaluara. Numëruesit e grupit të fundit ruhen lokalisht në këtë shfletues. Historiku i serverit ruan konfirmimet origjinale. Verifiko kuponët veçmas në portal.
 
 ## Kufijtë dhe rikuperimi
 

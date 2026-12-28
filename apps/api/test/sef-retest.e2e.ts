@@ -339,7 +339,7 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
     await post({...practice,target:'test',confirmTest:true}).expect(409);
     const ack=(await post(practice).expect(200)).body;
     expect(ack.transaction).toBeUndefined();
-    expect((await post(practice).expect(200)).body).toEqual(ack);
+    expect((await post(practice).expect(200)).body).toEqual({...ack,replayed:true});
     expect((await http.get(url)).body.history).toEqual([ack]);
     expect(received).toHaveLength(15);
     revision=(await http.get(url)).body.revision;
@@ -356,7 +356,9 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
     expect(received[15].Time).toBe(String(Math.floor(Date.parse(sale.soldAt)/1000)));
     expect(received).toHaveLength(16);
     await post({...sale,target:'practice',confirmTest:undefined}).expect(409);
-    expect((await http.get(url)).body.history).toEqual([result]);
+    const {replayed,...original}=result;
+    expect(replayed).toBe(true);
+    expect((await http.get(url)).body.history).toEqual([original]);
     expect((await http.get(path)).body.profile.retest.next).toBe('return');
     expect((await http.get('/businesses')).body).toEqual([]);
   });
@@ -379,10 +381,10 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
     await Promise.all([post(sales[1]),post(sales[1])]);
     for(const sale of sales.slice(1,10)){
       const ack=(await post(sale).expect(200)).body;
-      expect((await post(sale).expect(200)).body).toEqual(ack);
+      expect((await post(sale).expect(200)).body).toEqual({...ack,replayed:true});
     }
     await post(sales[10]).expect(400);
-    expect((await post(sales[0]).expect(200)).body).toEqual(first);
+    expect((await post(sales[0]).expect(200)).body).toEqual({...first,replayed:true});
     const history=(await http.get(url)).body.history.reverse();
     expect(history.map((h:any)=>h.clientId)).toEqual(sales.slice(0,10).map(s=>s.clientId));
     expect(new Set(history.map((h:any)=>h.coupon)).size).toBe(10);

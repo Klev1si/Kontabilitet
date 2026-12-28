@@ -126,7 +126,8 @@ export class SefDeveloperController {
       if(prior){
         if(prior.soldAt!==outage.soldAt||prior.target!==outage.target||
           prior.batch?.id!==outage.batch?.id||prior.batch?.position!==outage.batch?.position)throw changed();
-        return prior;
+        // Report only verified replays. A network retry alone is not proof of deduplication.
+        return {...prior,replayed:true};
       }
       const batch=outage.batch;
       if(batch?.position===1 && batch.id!==outage.clientId)throw changed();

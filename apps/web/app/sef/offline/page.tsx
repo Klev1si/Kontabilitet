@@ -3,20 +3,12 @@
 import {useEffect,useState} from 'react';
 import {api,ApiError} from '@/lib/api';
 import {queue,onQueueChange} from '@/lib/offline-vault';
-import {newClientId,type OfflineSale} from '@/lib/offline-pos';
+import {newClientId} from '@/lib/offline-pos';
+import {defaults,endpoint,lastStats,pauseBatch,read,slot,sync,type Ack,type Controls,type Pending,type Target} from './sync';
 
-const endpoint='/sef/developer/offline';
-// Deliberately outside the UUID namespace used by business queues.
-const slot='sef:personal:v1';
-type Target='practice'|'test';
-type Batch={id:string;position:number};
-type Ticket={clientId:string;soldAt:string;target:Target;batch?:Batch};
-type Pending=OfflineSale & {sef:{target:Target;revision:string;batch?:Batch}};
-type Ack=Ticket & {synced:string;coupon?:string;transaction?:string};
 type Session={revision:string;branch:number;pos:number;closed:boolean;canSend:boolean;env:'test'|'mock';history:Ack[]};
 const time=(s:string)=>new Date(s).toLocaleString('sq-AL',{timeZone:'Europe/Belgrade'});
 const targetName=(target:Target)=>target==='practice'?'Vetëm Klemora':'ATK Test';
-const read=async()=> (await queue(slot)) as Pending[];
 const total=(count:number)=>(count*190/100).toFixed(2).replace('.',',')+' €';
 
 async function prepareShell(){
@@ -39,19 +31,8 @@ async function prepareShell(){
   });
 }
 
-async function sync(expected:string){
-  return navigator.locks.request('sef:personal:sync',async()=>{
-    const [sale]=await read();
-    if(!sale||sale.clientId!==expected||!navigator.onLine)return;
-    const {clientId,soldAt,sef:{revision,target,batch}}=sale;
-    const result=await api<Ack>(endpoint,{method:'POST',signal:AbortSignal.timeout(45000),
-      json:{clientId,soldAt,revision,target,batch,...(target==='test'?{confirmTest:true}:{})}});
-    if(result.batch?.id!==batch?.id||result.batch?.position!==batch?.position||result.clientId!==clientId||result.soldAt!==soldAt||result.target!==target||!result.synced||
-      (target==='test'&&(!result.transaction||!result.coupon)))
-      throw Error('Konfirmimi është i paplotë. Prova mbetet në pajisje.');
-    await queue(slot,rows=>rows.filter(r=>r.clientId!==clientId));
-    return result;
-  });
+function Metrics({state}:{state:Controls}){
+  return <p className="text-sm">Tentativa drejt Klemorës {state.attempts} · Dublikime të parandaluara {state.replays} · Vonesa {state.delay} s{state.lost?' · 1 humbje e simuluar':''}</p>
 }
 
 export default function OfflineLab(){
@@ -62,6 +43,12 @@ export default function OfflineLab(){
   const pending=rows[0];
   const latest=session?.history[0];
   const report=latest?.batch?session!.history.filter(h=>h.batch?.id===latest.batch?.id).reverse():[];
+  const [delay,setDelay]=useState(0);
+  const [simulate,setSimulate]=useState(false);
+  const [now,setNow]=useState(0);
+  const state=pending?.sef.controls??defaults;
+  const remaining=Math.max(0,Math.ceil((state.nextAt-now)/1000));
+  const stats=latest?.batch&&lastStats(latest.batch.id);
   const [ready,setReady]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -71,7 +58,7 @@ export default function OfflineLab(){
 
   async function refresh(){
     const local=await read();
-    setRows(local);
+    setNow(Date.now());setRows(local);
     if(navigator.onLine&&!local.length)setSession(await api<Session>(endpoint,{cache:'no-store',signal:AbortSignal.timeout(12000)}));
   }
   useEffect(()=>{
@@ -81,11 +68,20 @@ export default function OfflineLab(){
       refresh().catch(e=>setError(e instanceof ApiError&&e.status<500?e.message:'Nuk u mor përgjigje nga Klemora. Kontrollo lidhjen.'));
     };
     update();
-    const off=onQueueChange(()=>{read().then(setRows).catch(e=>setError(e.message))});
+    const off=onQueueChange(()=>{read().then(local=>{setNow(Date.now());setRows(local)}).catch(e=>setError(e.message))});
     window.addEventListener('online',update);
     window.addEventListener('offline',update);
     return ()=>{off();window.removeEventListener('online',update);window.removeEventListener('offline',update)};
   },[]);
+
+  // Refresh the report even if another tab removed the final row.
+  const [activeBatch,setActiveBatch]=useState(false);
+  useEffect(()=>{
+    if(pending){setActiveBatch(true);return}
+    if(!activeBatch||!online)return;
+    setActiveBatch(false);setReady(false);setUnreachable(false);setError('');block(false);
+    refresh().catch(()=>setError('Rifresko faqen për raportin e sinkronizimit.'));
+  },[!!pending,activeBatch,online]);
 
   async function task(action:()=>Promise<void>){
     setBusy(true);setError('');
@@ -102,11 +98,16 @@ export default function OfflineLab(){
     if(!pending)return;
     const result=await sync(pending.clientId);
     if(result){setAck(result);setUnreachable(false)}
-    setReady(false);choose('practice');
-    await refresh();
+    if(result){setReady(false);choose('practice')}
+    setRows(await read());
   }
   useEffect(()=>{
-    if(!online||!pending||stop)return;
+    if(!pending||state.paused||!remaining)return;
+    const tick=setInterval(()=>setNow(Date.now()),500);
+    return ()=>clearInterval(tick);
+  },[!!pending,state.paused,!!remaining]);
+  useEffect(()=>{
+    if(!online||!pending||stop||state.paused||remaining)return;
     let running=false;
     const attempt=async()=>{
       if(running||!navigator.onLine)return;
@@ -116,10 +117,10 @@ export default function OfflineLab(){
     void attempt();
     const timer=setInterval(attempt,15000);
     return ()=>clearInterval(timer);
-  },[online,pending?.clientId,stop]);
+  },[online,pending?.clientId,stop,state.paused,!!remaining]);
 
   async function prepare(){
-    setReady(false);setAck(undefined);block(false);choose('practice');
+    setReady(false);setAck(undefined);setDelay(0);setSimulate(false);block(false);choose('practice');
     await prepareShell();
     await refresh();
     setUnreachable(false);setReady(true);
@@ -143,7 +144,7 @@ export default function OfflineLab(){
       `ATK Test · Dega ${session.branch} · POS ${session.pos}\nKur të rilidhet kjo faqe, do të nënshkruhet dhe dërgohet automatikisht NJË shitje prove 1,90 €. Shitja nr. ${position} hap seri të re. Kthimi ofrohet vetëm për shitjen e fundit. Të vazhdohet?`)))return;
     const clientId=newClientId();
     const row:Pending={clientId,deviceId:slot,deviceName:'SEF',soldAt:new Date().toISOString(),
-      sef:{target,revision:session.revision,batch:{id:pending?.clientId??clientId,position}},items:[
+      sef:{target,revision:session.revision,controls:{...defaults,delay,simulate},batch:{id:pending?.clientId??clientId,position}},items:[
         {itemId:null,name:'Provë A',quantity:'2',unitPrice:'0.5000',tax:'8',discountPercent:'10'},
         {itemId:null,name:'Provë B',quantity:'1',unitPrice:'1.0000',tax:'18'},
       ],payments:[{kind:'cash',amount:'1.90'}],total:'1.90'};
@@ -172,12 +173,20 @@ export default function OfflineLab(){
     {busy&&<p>Duke përpunuar…</p>}
     {pending?<section className="card space-y-3">
       <h2 className="font-semibold">Ruajtur në pajisje · {targetName(pending.sef.target)}</h2>
-      <p>Gjithsej në pritje {total(rows.length)}</p>
+      <p>Gjithsej në pritje {total(rows.length)} · Konfirmime të përpunuara {(pending.sef.batch?.position??1)-1}</p>
+      <Metrics state={state}/>
+      {state.simulate&&!state.lost&&<p>Simulimi i humbjes së përgjigjes është aktiv.</p>}
+      {state.paused?<p role="status">{state.lost&&!state.replays?'Humbja e përgjigjes u simulua. Klemora e pranoi shitjen. Vazhdo me të njëjtën ID.':'Sinkronizimi është në pauzë.'}</p>
+        :remaining>0&&<p role="status">Shitja tjetër pas {remaining} s</p>}
+      <button className="btn-secondary" onClick={()=>void pauseBatch(pending,!state.paused).catch(e=>setError(e.message))}>
+        {state.paused?'Vazhdo sinkronizimin':'Pauzo sinkronizimin'}
+      </button>
+      <p className="text-sm">Pauza vlen për të gjitha skedat. Kërkesa e nisur mund të përfundojë.</p>
       <ol>{rows.map(r=><li className="border-t py-2 text-sm" key={r.clientId}>{r.sef.batch?.position??1}. {time(r.soldAt)} · 1,90 € · ID {r.clientId}</li>)}</ol>
       {ready&&!stop&&pending.sef.batch?.position===1&&rows.length<10&&(!online||unreachable)&&
         <button className="btn" disabled={busy} onClick={()=>void task(save)}>Shto shitjen {rows.length+1} nga 10 · 1,90 €</button>}
       <p>Rihap këtë adresë pa internet në të njëjtin shfletues. Kontrollo ID-në dhe rikthe rrjetin me faqen hapur. Mos fshi të dhënat e shfletuesit.</p>
-      {online&&!stop&&<p>Sinkronizimi automatik është aktiv. Nëse lidhja dështon, riprovohet çdo 15 sekonda.</p>}
+      {online&&!stop&&!state.paused&&<p>Sinkronizimi automatik është aktiv. Nëse lidhja dështon, riprovohet çdo 15 sekonda.</p>}
       {stop&&<><p>Sinkronizimi automatik u ndal. Verifiko profilin dhe historikun para se të vazhdosh.</p>
         <button className="btn" disabled={!online||busy} onClick={()=>block(false)}>Riprovo të njëjtën ID</button>
         {rows.length===1&&<button className="btn-secondary" disabled={busy} onClick={()=>void task(discard)}>Hiq kopjen lokale</button>}</>}
@@ -196,6 +205,16 @@ export default function OfflineLab(){
             <option value="practice">Vetëm Klemora · pa dërgim te ATK</option>
             {session?.canSend&&session.env==='test'&&<option value="test">ATK Test · shitje 1,90 €</option>}
           </select></label>
+          <fieldset className="space-y-2 border-t pt-3">
+            <legend className="font-semibold">Ndërprerja gjatë sinkronizimit</legend>
+            <label className="block">Vonesa ndërmjet shitjeve
+              <select className="input" value={delay} onChange={e=>setDelay(Number(e.target.value))}>
+                {[0,10,20,30].map(n=><option key={n} value={n}>{n?n+' sekonda':'Pa vonesë'}</option>)}
+              </select>
+            </label>
+            <label className="flex gap-2"><input type="checkbox" checked={simulate} onChange={e=>setSimulate(e.target.checked)}/>Simulo humbjen e përgjigjes së parë</label>
+            <p className="text-sm">Pas pranimit nga Klemora, shfletuesi mban shitjen në radhë dhe ndalet. Kur vazhdon, kërkon konfirmimin me të njëjtën ID. Në ATK Test shitja dërgohet në serverin e provës.</p>
+          </fieldset>
           {!session?.canSend&&<p>ATK Test kërkon POS të hapur dhe hapin e shitjes me para në dorë.</p>}
           <p>2. Shkëpute internetin. Kur shfletuesi të tregojë “Pa rrjet”, ruaj deri në 10 shitje një nga një. Çdo shitje në ATK Test hap seri më vete. Vetëm shitja e fundit mund të kthehet nga paneli. Mos ndrysho profilin gjatë provës.</p>
           {online&&!unreachable&&<button className="btn-secondary" disabled={busy} onClick={()=>void task(probe)}>Kontrollo lidhjen me Klemora</button>}
@@ -207,6 +226,7 @@ export default function OfflineLab(){
     {!pending&&report.length>0&&<section className="card space-y-2">
       <h2 className="font-semibold">Raporti i sinkronizimit · {targetName(report[0].target)}</h2>
       <p>{report.length} shitje të konfirmuara · {total(report.length)} · {new Set(report.map(h=>h.clientId)).size} ID unike</p>
+      {stats&&<Metrics state={stats}/>}
       {report.map(h=><p className="border-t pt-2 text-sm" key={h.clientId}>{h.batch?.position}. {time(h.soldAt)} → {time(h.synced)} · ID {h.clientId}
         {h.transaction&&<span className="block">Kuponi {h.coupon} · Transaksioni {h.transaction}</span>}</p>)}
     </section>}

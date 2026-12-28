@@ -9,16 +9,16 @@ async function run(){
     const url=process.env.SEF_URL+'/sef/offline';
     const path='**/api/sef/developer/offline';
     const session={env:'test',revision:'v1',pos:5,branch:1,closed:true,canSend:false,history:[]};
-    const posted=[];
+    const posted=[],times=[];
     let lost=true,unreachable=false;
     await ctx.route(path,async route=>{
       const req=route.request();
       if(unreachable)return route.abort('failed');
       if(req.method()==='GET')return route.fulfill({json:session});
       const data=req.postDataJSON();
-      posted.push(data);
+      posted.push(data);times.push(Date.now());
       const prior=session.history.find(h=>h.clientId===data.clientId);
-      if(prior)return route.fulfill({json:prior});
+      if(prior)return route.fulfill({json:{...prior,replayed:true}});
       const ack={...data,synced:new Date().toISOString(),...(data.target==='test'?{transaction:'18446744073709551615',coupon:String(100+session.history.length)}:{})};
       session.history.unshift(ack);
       if(lost||data.batch?.position===3){lost=false;return route.abort('failed')}
@@ -39,7 +39,7 @@ async function run(){
     };
     await open();
     await prepare();
-    assert.equal(await page.locator('option').count(),1);
+    assert.equal(await page.locator('select').first().locator('option').count(),1);
     assert.equal(await page.getByRole('button',{name:/Ruaj pa internet/}).isDisabled(),true);
     await ctx.setOffline(true);
     await click('Ruaj pa internet · 1,90 €');
@@ -68,7 +68,7 @@ async function run(){
     session.canSend=true;
     await page.reload();
     await prepare();
-    await page.locator('select').selectOption('test');
+    await page.locator('select').first().selectOption('test');
     await ctx.setOffline(true);
     page.once('dialog',d=>d.dismiss());
     await click('Ruaj pa internet · 1,90 €');
@@ -111,6 +111,62 @@ async function run(){
     assert.equal(posted[4].clientId,posted[5].clientId);
     assert.equal(await page.getByText(/Transaksioni 18446744073709551615/).count(),10);
     assert.equal(posted.length,13);
+    await second.close();
+    await prepare();
+    await page.locator('select').first().selectOption('test');
+    const delay=page.getByLabel('Vonesa ndërmjet shitjeve');
+    assert.deepEqual(await delay.locator('option').evaluateAll(items=>items.map(i=>i.value)),['0','10','20','30']);
+    await delay.selectOption('10');
+    await page.getByRole('checkbox').check();
+    await ctx.setOffline(true);
+    for(const label of ['Ruaj pa internet · 1,90 €','Shto shitjen 2 nga 10 · 1,90 €']){
+      page.once('dialog',d=>d.accept());
+      await click(label);
+    }
+    await page.getByText(/2 në pritje/).waitFor();
+    const peer=await ctx.newPage();
+    await peer.goto(url);
+    await peer.getByText(/2 në pritje/).waitFor();
+    await ctx.setOffline(false);
+    for(const tab of [page,peer])await tab.getByText(/Humbja e përgjigjes u simulua/).waitFor();
+    await page.reload();
+    await page.getByText(/Humbja e përgjigjes u simulua/).waitFor();
+    assert.equal(posted.length,14);
+    await click('Vazhdo sinkronizimin');
+    await peer.getByText(/Shitja tjetër pas/).waitFor();
+    assert.equal(posted[13].clientId,posted[14].clientId);
+    await peer.getByRole('button',{name:'Pauzo sinkronizimin'}).click();
+    await page.getByText(/Sinkronizimi është në pauzë/).waitFor();
+    await ctx.setOffline(true);
+    await page.reload();
+    await page.getByText(/Sinkronizimi është në pauzë/).waitFor();
+    await ctx.setOffline(false);
+    await page.waitForTimeout(10500);
+    assert.equal(posted.length,15);
+    await click('Vazhdo sinkronizimin');
+    for(const tab of [page,peer]){
+      await tab.getByText(/2 shitje të konfirmuara · 3,80 € · 2 ID unike/).waitFor();
+      await tab.getByText(/Tentativa drejt Klemorës 3 · Dublikime të parandaluara 1/).waitFor();
+    }
+    assert.equal(posted.length,16);
+    assert.equal(session.history.length,13);
+    assert.notEqual(posted[15].clientId,posted[14].clientId);
+    await peer.close();
+    await page.reload();
+    await page.getByText(/Dublikime të parandaluara 1/).waitFor();
+    await prepare();
+    await page.getByLabel('Vonesa ndërmjet shitjeve').selectOption('10');
+    await ctx.setOffline(true);
+    await click('Ruaj pa internet · 1,90 €');
+    await click('Shto shitjen 2 nga 10 · 1,90 €');
+    await page.getByText(/2 në pritje/).waitFor();
+    await ctx.setOffline(false);
+    await page.getByText(/Shitja tjetër pas/).waitFor();
+    await page.reload();
+    await page.getByText(/0 në pritje/).waitFor({timeout:20000});
+    await page.getByText(/Tentativa drejt Klemorës 2 · Dublikime të parandaluara 0/).waitFor({timeout:20000});
+    assert.equal(posted.length,18);
+    assert.ok(times[17]-times[16]>=10000);
     await prepare();
     unreachable=true;
     await click('Kontrollo lidhjen me Klemora');
