@@ -28,7 +28,7 @@ jobs:
       - name: Check update notifications and settings in mobile Chrome
         if: matrix.service == 'web'
         run: |
-          npm install --prefix "$RUNNER_TEMP/update-test" --ignore-scripts --no-audit --no-fund playwright-core@1.56.1 esbuild@0.25.12 @zxing/library@0.21.3
+          npm install --prefix "$RUNNER_TEMP/update-test" --ignore-scripts --no-audit --no-fund playwright-core@1.56.1 esbuild@0.25.12 @zxing/library@0.21.3 qrcode@1.5.4
           NODE_PATH="$RUNNER_TEMP/update-test/node_modules" node deploy/check-app-updates.cjs
           NODE_PATH="$RUNNER_TEMP/update-test/node_modules" node deploy/check-offline-pos.cjs
           SEF_URL=http://127.0.0.1:3000 NODE_PATH="$RUNNER_TEMP/update-test/node_modules" node deploy/check-sef-offline.cjs

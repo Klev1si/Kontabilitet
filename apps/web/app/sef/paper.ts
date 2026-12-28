@@ -15,19 +15,48 @@ export async function readQr(image:HTMLCanvasElement){
   const gray=new Uint8ClampedArray(width*height);
   for(let i=0;i<gray.length;i++)gray[i]=(pixels[4*i]+2*pixels[4*i+1]+pixels[4*i+2])/4;
   const bitmap=new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(gray,width,height)));
-  try{return new QRCodeReader().decode(bitmap).getText()}
+  try{return new QRCodeReader().decode(bitmap,new Map([[DecodeHintType.TRY_HARDER,true]])).getText()}
   catch{return new QRCodeReader().decode(bitmap,new Map([[DecodeHintType.PURE_BARCODE,true]])).getText()}
 }
 
+export class PhotoError extends Error {}
+
+type Detector=new(options:{formats:string[]})=>{
+  detect(source:HTMLCanvasElement):Promise<{rawValue:string}[]>;
+};
+
 export async function scan(file:File){
-  const photo=await createImageBitmap(file);
+  const url=URL.createObjectURL(file);
+  const photo=new Image();
   try{
+    photo.src=url;
+    try{await photo.decode()}catch{throw new PhotoError()}
     const canvas=document.createElement('canvas');
-    const ratio=Math.min(1,1800/Math.max(photo.width,photo.height));
-    canvas.width=Math.round(photo.width*ratio);canvas.height=Math.round(photo.height*ratio);
-    canvas.getContext('2d')!.drawImage(photo,0,0,canvas.width,canvas.height);
-    return await readQr(canvas);
-  }finally{photo.close()}
+    const ctx=canvas.getContext('2d',{willReadFrequently:true})!;
+    const longest=Math.max(photo.naturalHeight,photo.naturalWidth);
+    const Native=(window as Window & {BarcodeDetector?:Detector}).BarcodeDetector;
+    // Smaller samples average out monitor pixels. White padding helps tight crops.
+    for(const size of new Set([Math.min(1800,longest),900,620,420,300])){
+      const ratio=size/longest;
+      const w=Math.round(photo.naturalWidth*ratio),h=Math.round(photo.naturalHeight*ratio);
+      canvas.width=w+64;canvas.height=h+64;
+      ctx.fillStyle='white';ctx.fillRect(0,0,w+64,h+64);
+      ctx.imageSmoothingQuality='high';
+      ctx.drawImage(photo,32,32,w,h);
+      if(Native&&size===Math.min(1800,longest)){
+        try{
+          const codes=await new Native({formats:['qr_code']}).detect(canvas);
+          if(codes.length===1&&codes[0].rawValue)return codes[0].rawValue;
+        }catch{/* Some browsers expose the API without QR support. */}
+      }
+      try{return await readQr(canvas)}catch{await new Promise(resolve=>setTimeout(resolve,0))}
+    }
+    throw Error('QR');
+  }finally{URL.revokeObjectURL(url)}
+}
+
+export function largeQr(qr:string){
+  return QRCode.toDataURL(qr,{errorCorrectionLevel:'M',margin:6,scale:12});
 }
 
 const money=(n:number)=>(n/100).toFixed(2).replace('.',',');

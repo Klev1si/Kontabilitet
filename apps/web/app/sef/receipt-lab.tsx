@@ -4,7 +4,7 @@ import {useEffect,useState} from 'react';
 import {api} from '@/lib/api';
 import {thermalPdf} from '../b/[businessId]/fiscal/thermal-pdf';
 import {titles,type Receipt} from './retest-panel';
-import {renderCopy,scan,type Copy} from './paper';
+import {largeQr,PhotoError,renderCopy,scan,type Copy} from './paper';
 
 export function ReceiptLab({receipts,revision}:{receipts:Receipt[];revision:string}){
   const [selected,select]=useState('');
@@ -51,7 +51,7 @@ function Viewer({receipt,revision}:{receipt:Receipt;revision:string}){
 }
 
 function Preview({copy,mm}:{copy:Copy;mm:number}){
-  const [paper,setPaper]=useState<{src:string;pdf:string}>();
+  const [paper,setPaper]=useState<{src:string;pdf:string;zoom:string}>();
   const [error,setError]=useState('');
   const [result,setResult]=useState('Pa kontroll nga fotografia');
   const [reading,setReading]=useState(false);
@@ -59,10 +59,11 @@ function Preview({copy,mm}:{copy:Copy;mm:number}){
     let disposed=false,url='';
     async function prepare(){
       const canvas=await renderCopy(copy,mm);
+      const zoom=await largeQr(copy.qr);
       const blob=await thermalPdf(canvas,mm);
       if(disposed)return;
       url=URL.createObjectURL(blob);
-      setPaper({src:canvas.toDataURL(),pdf:url});
+      setPaper({zoom,src:canvas.toDataURL(),pdf:url});
     }
     prepare().catch(()=>setError('Gjenerimi ose leximi i QR-së dështoi. Provo gjerësinë tjetër ose një shfletues të përditësuar.'));
     return ()=>{disposed=true;if(url)URL.revokeObjectURL(url)};
@@ -82,13 +83,18 @@ function Preview({copy,mm}:{copy:Copy;mm:number}){
       <a className="btn-secondary" download={name+'.txt'} href={'data:text/plain;charset=utf-8,'+encodeURIComponent(report)}>Shkarko kontrollin (.txt)</a>
     </div>
     <p>Simulim i letrës {mm} mm. Për printim zgjidh madhësinë reale (100%).</p>
+    <details>
+      <summary className="cursor-pointer underline">Zmadho QR për fotografim</summary>
+      <p>Fotografoje drejt nga ekrani tjetër. Lër të dukshëm kufirin e bardhë. Nëse sheh vija, ndrysho pak largësinë.</p>
+      <img className="mx-auto w-full max-w-xl" src={paper.zoom} alt="QR i zmadhuar për fotografim"/>
+    </details>
     <img className="mx-auto max-w-full" style={{width:mm+'mm'}} src={paper.src} alt="Kopja e kuponit të provës"/>
     <label className="block">Kontrollo foton e QR-së nga telefoni. Fotoja lexohet vetëm në këtë pajisje.
       <input className="block max-w-full" type="file" accept="image/*" disabled={reading} onChange={async e=>{
         const file=e.target.files?.[0];if(!file)return;
         e.target.value='';setReading(true);setResult('Po lexohet fotografia…');
         try{setResult(await scan(file)===copy.qr?'QR nga fotografia përputhet.':'QR nga fotografia nuk përputhet.')}
-        catch{setResult('QR nuk u lexua. Provo një foto të qartë vetëm të kodit me skajet e bardha.')}
+        catch(e){setResult(e instanceof PhotoError?'Fotoja nuk u hap. Zgjidh një foto JPEG ose PNG.':'QR nuk u lexua. Hape “Zmadho QR për fotografim” në ekranin tjetër dhe fotografoje përsëri.')}
         finally{setReading(false)}
       }}/>
     </label>
