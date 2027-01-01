@@ -18,7 +18,13 @@ type Run = { software: string; version: string; started: string; failures?: NonN
 type Stage = 'verify' | 'prepareCsr' | 'signCsr' | 'certificate' | 'prepareCoupon' | 'sendCoupon';
 export type Outage={clientId:string;soldAt:string;target:'practice'|'test';batch?:{id:string;position:number}};
 type Ack=Outage&{synced:string;coupon?:string;transaction?:string};
+export type Recovery = {
+  id:string; revision:string; target:Outage['target']; branch:number; pos:number;
+  checkedAt:string; archivedAt?:string; confirmed:Ack[];
+  rows:{clientId:string;soldAt:string;position:number}[];
+};
 type Device = {
+  archives?:Recovery[];
   reconnects?:Ack[];
   batchCursor?:{initial:string;current:string};
   identity: string;
@@ -105,6 +111,15 @@ export function receiptCopy(userId:string,p:DeveloperProfile,devices:Retests,cou
   }catch{throw new ConflictException('Nënshkrimi ose përmbajtja e kuponit nuk përputhet.')}
 }
 
+// After an interrupted test batch leave the original return available, but
+// allow the next explicitly confirmed offline batch to start its own run.
+function recoveredCash(d:Device){
+  const run=d.runs.at(-1);
+  const last=d.reconnects?.at(-1);
+  return !!last?.coupon && run?.receipts.length===1 && run.receipts[0].step==='cash' &&
+    run.receipts[0].coupon===last.coupon && d.archives?.some(a=>a.id===last.batch?.id);
+}
+
 export function offlineDevice(userId:string,p:DeveloperProfile,devices:Retests){
   const env=mode(userId);
   if(!env)throw new ForbiddenException('Prova personale nuk është aktivizuar.');
@@ -112,7 +127,7 @@ export function offlineDevice(userId:string,p:DeveloperProfile,devices:Retests){
   if(!device?.certificate)throw new ConflictException('Regjistro POS-in e provës te profili SEF.');
   const closed=device.closures?.some(c=>c.day===testDay(new Date().toISOString()));
   const blocked=device.last?.status==='unknown'||device.last?.status==='pending';
-  return {device,env,closed:!!closed,canSend:!closed&&!blocked&&next(device)==='cash'};
+  return {device,env,closed:!!closed,canSend:!closed&&!blocked&&(next(device)==='cash'||!!recoveredCash(device))};
 }
 
 export function closeTestDay(userId:string,p:DeveloperProfile,devices:Retests,day:string){
@@ -164,7 +179,7 @@ export async function performStep(
   const count=current?.receipts.length??0;
   const extra=step==='mixed'||step==='partial';
   // A validated continuation gets a separate cash run. Never overwrite the preceding sale.
-  const continuation=!!outage?.batch && outage.batch.position>1 && step==='cash' && count===1 && current?.receipts[0].step==='cash';
+  const continuation=!!outage?.batch && (outage.batch.position>1||recoveredCash(d)) && step==='cash' && count===1 && current?.receipts[0].step==='cash';
   if (step==='mixed' ? count!==4 : !continuation && step !== next(d)) throw new ConflictException('Hapi nuk përputhet me ecurinë e provës. Rifresko faqen.');
   const local = await preflight(p);
   if (!local.csr || !local.steps.every(s => s.signatures && s.payload)) {

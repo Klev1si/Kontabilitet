@@ -1,12 +1,13 @@
 'use client';
 
 import {useEffect,useState} from 'react';
+import {RecoveryPanel,Report,type Recovery} from './recovery';
 import {api,ApiError} from '@/lib/api';
 import {queue,onQueueChange} from '@/lib/offline-vault';
 import {newClientId} from '@/lib/offline-pos';
 import {defaults,endpoint,lastStats,pauseBatch,read,slot,sync,type Ack,type Controls,type Pending,type Target} from './sync';
 
-type Session={revision:string;branch:number;pos:number;closed:boolean;canSend:boolean;env:'test'|'mock';history:Ack[]};
+type Session={revision:string;branch:number;pos:number;closed:boolean;canSend:boolean;env:'test'|'mock';archives?:Recovery[];history:Ack[]};
 const time=(s:string)=>new Date(s).toLocaleString('sq-AL',{timeZone:'Europe/Belgrade'});
 const targetName=(target:Target)=>target==='practice'?'Vetëm Klemora':'ATK Test';
 const total=(count:number)=>(count*190/100).toFixed(2).replace('.',',')+' €';
@@ -46,6 +47,8 @@ export default function OfflineLab(){
   const [delay,setDelay]=useState(0);
   const [simulate,setSimulate]=useState(false);
   const [now,setNow]=useState(0);
+  const elapsed=pending?now-Date.parse(pending.soldAt):0;
+  const expired=elapsed>86400000;
   const state=pending?.sef.controls??defaults;
   const remaining=Math.max(0,Math.ceil((state.nextAt-now)/1000));
   const stats=latest?.batch&&lastStats(latest.batch.id);
@@ -107,7 +110,12 @@ export default function OfflineLab(){
     return ()=>clearInterval(tick);
   },[!!pending,state.paused,!!remaining]);
   useEffect(()=>{
-    if(!online||!pending||stop||state.paused||remaining)return;
+    if(!pending)return;
+    const timer=setInterval(()=>setNow(Date.now()),15000);
+    return ()=>clearInterval(timer);
+  },[!!pending]);
+  useEffect(()=>{
+    if(expired||!online||!pending||stop||state.paused||remaining)return;
     let running=false;
     const attempt=async()=>{
       if(running||!navigator.onLine)return;
@@ -117,7 +125,7 @@ export default function OfflineLab(){
     void attempt();
     const timer=setInterval(attempt,15000);
     return ()=>clearInterval(timer);
-  },[online,pending?.clientId,stop,state.paused,!!remaining]);
+  },[expired,online,pending?.clientId,stop,state.paused,!!remaining]);
 
   async function prepare(){
     setReady(false);setAck(undefined);setDelay(0);setSimulate(false);block(false);choose('practice');
@@ -175,6 +183,7 @@ export default function OfflineLab(){
       <h2 className="font-semibold">Ruajtur në pajisje · {targetName(pending.sef.target)}</h2>
       <p>Gjithsej në pritje {total(rows.length)} · Konfirmime të përpunuara {(pending.sef.batch?.position??1)-1}</p>
       <Metrics state={state}/>
+      {expired?<p role="status">Afati i provës ka kaluar · {Math.floor(elapsed/3600000)} orë nga shitja e parë në radhë. Sinkronizimi u ndal.</p>:<>
       {state.simulate&&!state.lost&&<p>Simulimi i humbjes së përgjigjes është aktiv.</p>}
       {state.paused?<p role="status">{state.lost&&!state.replays?'Humbja e përgjigjes u simulua. Klemora e pranoi shitjen. Vazhdo me të njëjtën ID.':'Sinkronizimi është në pauzë.'}</p>
         :remaining>0&&<p role="status">Shitja tjetër pas {remaining} s</p>}
@@ -182,14 +191,19 @@ export default function OfflineLab(){
         {state.paused?'Vazhdo sinkronizimin':'Pauzo sinkronizimin'}
       </button>
       <p className="text-sm">Pauza vlen për të gjitha skedat. Kërkesa e nisur mund të përfundojë.</p>
+      </>}
       <ol>{rows.map(r=><li className="border-t py-2 text-sm" key={r.clientId}>{r.sef.batch?.position??1}. {time(r.soldAt)} · 1,90 € · ID {r.clientId}</li>)}</ol>
-      {ready&&!stop&&pending.sef.batch?.position===1&&rows.length<10&&(!online||unreachable)&&
+      {!expired&&ready&&!stop&&pending.sef.batch?.position===1&&rows.length<10&&(!online||unreachable)&&
         <button className="btn" disabled={busy} onClick={()=>void task(save)}>Shto shitjen {rows.length+1} nga 10 · 1,90 €</button>}
+      {expired?<RecoveryPanel key={pending.clientId+':'+rows.length} rows={rows} disabled={busy||!online} done={async()=>{
+        setAck(undefined);setReady(false);block(false);await refresh();
+      }}/>:<>
       <p>Rihap këtë adresë pa internet në të njëjtin shfletues. Kontrollo ID-në dhe rikthe rrjetin me faqen hapur. Mos fshi të dhënat e shfletuesit.</p>
       {online&&!stop&&!state.paused&&<p>Sinkronizimi automatik është aktiv. Nëse lidhja dështon, riprovohet çdo 15 sekonda.</p>}
       {stop&&<><p>Sinkronizimi automatik u ndal. Verifiko profilin dhe historikun para se të vazhdosh.</p>
         <button className="btn" disabled={!online||busy} onClick={()=>block(false)}>Riprovo të njëjtën ID</button>
         {rows.length===1&&<button className="btn-secondary" disabled={busy} onClick={()=>void task(discard)}>Hiq kopjen lokale</button>}</>}
+      </>}
     </section>:<>
       {ack&&<section className="card space-y-2" role="status">
         <strong>Sinkronizuar · {targetName(ack.target)}</strong>
@@ -223,6 +237,13 @@ export default function OfflineLab(){
         </>}
       </section>
     </>}
+    {!pending&&session?.archives?.length?<section className="card space-y-3">
+      <h2 className="font-semibold">Arkivi i provave të skaduara</h2>
+      {session.archives.slice().reverse().map(a=><details key={a.id}>
+        <summary className="cursor-pointer">{time(a.archivedAt!)} · {targetName(a.target)} · {a.rows.length} kopje lokale</summary>
+        <Report data={a}/>
+      </details>)}
+    </section>:null}
     {!pending&&report.length>0&&<section className="card space-y-2">
       <h2 className="font-semibold">Raporti i sinkronizimit · {targetName(report[0].target)}</h2>
       <p>{report.length} shitje të konfirmuara · {total(report.length)} · {new Set(report.map(h=>h.clientId)).size} ID unike</p>

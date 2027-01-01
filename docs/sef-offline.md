@@ -26,6 +26,16 @@
 
 ## Kufijtë dhe rikuperimi
 
+### Prova të skaduara në profilin personal
+
+1. Me internet aktiv, hap `/sef/offline` në të njëjtin profil shfletuesi. Pas 24 orësh nga shitja e parë në pritje, klienti ndal sinkronizimin. Ora e serverit vendos nëse lejohen veprimet e arkivimit.
+2. Zgjidh **Kontrollo ID-të me Klemora**. Serveri kontrollon grupin dhe konfirmimet e ruajtura të POS-it, përfshirë shitjet që kanë dalë nga radha. Ky hap nuk kontakton ATK. Shkarko raportin TXT dhe krahaso numrat e kuponëve dhe transaksioneve me historikun dhe portalin ATK Test. Nëse ka një kupon të pashpjeguar, ndalo.
+3. Vetëm pas krahasimit shëno kutinë dhe konfirmo **Arkivo grupin pa ridërgim**. Për shembull, nga 10 shitje me 1 të konfirmuar dhe 9 pa konfirmim, kuponi i parë mbetet në X dhe 9 provat (17,10 €) mbeten të dokumentuara në arkiv. Asnjë kupon nuk anulohet, krijohet ose ridërgohet nga arkivimi. Arkivi ruhet në profilin e enkriptuar, bashkë me ID-të, kohët dhe konfirmimet. Fshirja e profilit fshin edhe arkivin.
+4. Nëse mungon përgjigjja, përsërit kontrollin me të njëjtën radhë. **Përfundo arkivimin** përdor arkivin ekzistues. Shfletuesi heq kopjet vetëm pas përgjigjes së konfirmuar për të njëjtin grup. Në rast gabimi mos fshi të dhënat e shfletuesit.
+5. Verifiko **0 në pritje**, arkivin dhe raportin X. Përgatit një provë të re me ID të reja. Pas një grupi të ndërprerë, shitja e re offline hap seri më vete dhe ruan kuponin e mëparshëm në historik. Nga paneli mund të kthesh vetëm shitjen e fundit.
+
+### Sinkronizimi i zakonshëm
+
 - Sinkronizimi kërkon një skedë të laboratorit të hapur dhe sesion të vlefshëm. Gabimet e rrjetit riprovohen çdo 15 sekonda. Dështimet e profilit ose konfirmimit kërkojnë kontroll. Dritarja 24-orëshe është kufi teknik i provës.
 - Mos ndrysho profilin, serinë apo ditën Z ndërsa prova pret. Ndryshimi i versionit të profilit bllokon një dërgim të ri nga radha e vjetër. Mos e fshi kopjen lokale përpara kontrollit të historikut dhe portalit. Fshirja lokale nuk anulon një transaksion.
 - Nëse mungon përgjigjja Klemora → shfletues, e njëjta ID merr konfirmimin e ruajtur. Nëse mungon përgjigjja ATK → Klemora, mbetet bllokimi ekzistues i rezultatit të paqartë. Nuk ridërgohet automatikisht te ATK.

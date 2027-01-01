@@ -11,7 +11,7 @@ import { preflight, profileSchema, type DeveloperProfile } from './sef-preflight
 import { AtkClient } from './atk-client';
 import { FiscalKeyStore } from './key-store';
 import { evidenceSchema } from './sef-center';
-import { receiptCopy, offlineDevice, type Outage, closeTestDay, recordEvidence, checkNotSending, performStep, retestView, type Retests } from './sef-retest';
+import { receiptCopy, offlineDevice, type Outage, type Recovery, closeTestDay, recordEvidence, checkNotSending, performStep, retestView, type Retests } from './sef-retest';
 
 const version = z.strictObject({ revision: z.uuid() });
 const receiptRequest=version.extend({coupon:z.string().regex(/^\d{1,20}$/)});
@@ -21,6 +21,11 @@ const send = version.extend({
 });
 const offline=version.extend({clientId:z.uuid(),soldAt:z.iso.datetime(),
   batch:z.strictObject({id:z.uuid(),position:z.number().int().min(1).max(10)}).optional()});
+const recovery=version.extend({
+  id:z.uuid(),target:z.enum(['test','practice']),
+  rows:z.array(z.strictObject({clientId:z.uuid(),soldAt:z.iso.datetime(),position:z.number().int().min(1).max(10)})).min(1).max(10),
+  confirmArchive:z.literal(true).optional(),
+});
 const reconnect=z.union([
   offline.extend({target:z.literal('practice')}),
   offline.extend({target:z.literal('test'),confirmTest:z.literal(true)}),
@@ -109,7 +114,57 @@ export class SefDeveloperController {
     if(!row)throw changed();
     const {device,env,closed,canSend}=offlineDevice(userId,row.profile,row.devices);
     return {revision:row.revision,branch:row.profile.branchId,pos:row.profile.posId,env,closed,canSend,
-      history:device.reconnects?.slice(-10).reverse()??[]};
+      archives:device.archives??[],history:device.reconnects?.slice(-10).reverse()??[]};
+  }
+
+  // Read-only reconciliation unless explicitly confirmed. No fiscal client, signing or numbering.
+  @Post('offline/recovery')
+  @HttpCode(200)
+  @Header('Cache-Control','private, no-store')
+  async recover(@Req() {userId}:AuthedRequest,@Body(new ZodPipe(recovery)) body:z.infer<typeof recovery>){
+    return this.dbs.asUser(userId,async tx=>{
+      const row=await read(tx,userId);
+      if(!row)throw changed();
+      const {devices,profile}=row;
+      const {device}=offlineDevice(userId,profile,devices);
+      const {id,revision,target,rows}=body;
+      const saved=device.archives?.find(a=>a.id===id);
+      if(saved){
+        // The response may have been lost after commit. Only replay the exact snapshot.
+        if(saved.revision!==revision||saved.target!==target||JSON.stringify(saved.rows)!==JSON.stringify(rows))throw changed();
+        return saved;
+      }
+      checkNotSending(devices);
+      if(device.last?.status==='pending'||device.last?.status==='unknown')
+        throw new ConflictException('Rezultat i paqartë. Verifiko portalin para rikuperimit.');
+      const confirmed=(device.reconnects??[]).filter(a=>a.batch?.id===id);
+      const cursor=device.batchCursor;
+      if(confirmed.length ? cursor?.initial!==revision||cursor.current!==row.revision : revision!==row.revision)throw changed();
+      const now=Date.now();
+      const start=rows[0].position;
+      if(start>confirmed.length+1||new Set(rows.map(r=>r.clientId)).size!==rows.length)throw changed();
+      const used=new Set(device.archives?.flatMap(a=>a.rows.map(r=>r.clientId)));
+      for(const [index,r] of rows.entries()){
+        const prev=rows[index-1]??confirmed[start-2];
+        if(r.position!==start+index||(r.position===1)!==(id===r.clientId)||used.has(r.clientId)||
+          (prev&&Date.parse(prev.soldAt)>Date.parse(r.soldAt)))throw changed();
+        const ack=device.reconnects?.find(a=>a.clientId===r.clientId);
+        if(ack!==confirmed[r.position-1]||(ack&&(ack.target!==target||ack.soldAt!==r.soldAt)))throw changed();
+        if(!ack&&now-Date.parse(r.soldAt)<=86400000)
+          throw new ConflictException('Jo të gjitha shitjet pa konfirmim kanë kaluar 24 orë. Radha mbetet në pajisje.');
+      }
+      if(confirmed.some((a,i)=>a.target!==target||a.batch?.position!==i+1||
+        (target==='test'&&(!a.coupon||!a.transaction))))throw changed();
+      const report:Recovery={id,revision,target,rows,confirmed,branch:profile.branchId,pos:profile.posId,checkedAt:new Date(now).toISOString()};
+      if(!body.confirmArchive)return report;
+      report.archivedAt=report.checkedAt;
+      (device.archives??=[]).push(report);
+      const profileEnc=encryptKey(JSON.stringify({userId,profile,devices}));
+      const updated=await tx.update(profiles).set({revision:randomUUID(),profileEnc})
+        .where(and(eq(profiles.userId,userId),eq(profiles.revision,row.revision))).returning({id:profiles.userId});
+      if(!updated.length)throw changed();
+      return report;
+    });
   }
 
   @Post('offline')
@@ -139,6 +194,8 @@ export class SefDeveloperController {
         // Report only verified replays. A network retry alone is not proof of deduplication.
         return {...prior,replayed:true};
       }
+      if(scoped.device.archives?.some(a=>a.id===outage.batch?.id||a.rows.some(r=>r.clientId===outage.clientId)))
+        throw new ConflictException('Prova është arkivuar. Nuk ridërgohet.');
       const batch=outage.batch;
       if(batch?.position===1 && batch.id!==outage.clientId)throw changed();
       if(batch && batch.position>1){

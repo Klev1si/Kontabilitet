@@ -419,4 +419,48 @@ describe('Ritestimi SEF vetëm me shërbimin lokal', () => {
     await http.put(path).send({...input,posId:12,revision}).expect(200);
     await post({...practice,clientId:webcrypto.randomUUID(),batch:{id:other,position:2}}).expect(409);
   });
+
+  it('archives nine expired IDs without resubmission and preserves the accepted receipt',async()=>{
+    const url=path+'/offline';
+    revision=(await http.get(url)).body.revision;
+    revision=(await http.put(path).send({...input,posId:13,revision}).expect(200)).body.revision;
+    await advance('register');
+    const id=webcrypto.randomUUID();
+    const soldAt=new Date(Date.now()-86400000+60000).toISOString();
+    const first={clientId:id,target:'test',soldAt,batch:{id,position:1},revision,confirmTest:true};
+    const ack=(await http.post(url).send(first).expect(200)).body;
+    const count=received.length;
+    const rows=Array.from({length:9},(_,i)=>({clientId:webcrypto.randomUUID(),soldAt,position:i+2}));
+    const body={id,target:'test',revision,rows};
+    const recover=(data:object)=>http.post(url+'/recovery').send(data);
+    await recover({...body,confirmArchive:true}).expect(409);
+    const future=Date.now()+120000;
+    const clock=vi.spyOn(Date,'now').mockReturnValue(future);
+    try{
+      await recover({...body,revision:webcrypto.randomUUID()}).expect(409);
+      await recover({...body,rows:rows.slice(1)}).expect(409);
+      await recover({...body,target:'practice'}).expect(409);
+      await recover({...body,rows:[rows[0],rows[0]]}).expect(409);
+      const report=(await recover(body).expect(200)).body;
+      expect(report.confirmed).toEqual([ack]);
+      expect(report.rows).toEqual(rows);
+      expect((await http.get(url)).body.archives).toEqual([]);
+      const confirm={...body,confirmArchive:true};
+      const saved=(await recover(confirm).expect(200)).body;
+      expect(saved.archivedAt).toBeTruthy();
+      expect((await recover(confirm).expect(200)).body).toEqual(saved);
+      await recover({...confirm,rows:rows.slice(0,2)}).expect(409);
+    }finally{clock.mockRestore()}
+    const session=(await http.get(url)).body;
+    expect(session.history).toEqual([ack]);
+    expect(session.archives).toHaveLength(1);
+    expect(session.canSend).toBe(true);
+    await http.post(url).send({...first,clientId:rows[0].clientId,batch:{id,position:2}}).expect(409);
+    expect(received).toHaveLength(count);
+    const fresh=webcrypto.randomUUID();
+    await http.post(url).send({...first,revision:session.revision,soldAt:new Date().toISOString(),
+      clientId:fresh,batch:{id:fresh,position:1}}).expect(200);
+    expect(received).toHaveLength(count+1);
+    expect((await http.get(path)).body.profile.retest.runs).toHaveLength(2);
+  });
 });

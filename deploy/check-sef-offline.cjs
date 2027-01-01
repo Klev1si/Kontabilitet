@@ -172,6 +172,56 @@ async function run(){
     await click('Kontrollo lidhjen me Klemora');
     await page.getByText(/Klemora nuk arrihet/).waitFor();
     assert.ok(await page.getByRole('button',{name:/Ruaj pa internet/}).isEnabled());
+    unreachable=false;
+    await page.reload();
+    await prepare();
+    await page.locator('select').first().selectOption('test');
+    await page.getByLabel('Vonesa ndërmjet shitjeve').selectOption('30');
+    await ctx.setOffline(true);
+    for(let i=1;i<=10;i++){
+      page.once('dialog',d=>d.accept());
+      await click(i===1?'Ruaj pa internet · 1,90 €':'Shto shitjen '+i+' nga 10 · 1,90 €');
+      await page.getByText(i+' në pritje').waitFor();
+    }
+    await ctx.setOffline(false);
+    await page.getByText(/Shitja tjetër pas/).waitFor();
+    await click('Pauzo sinkronizimin');
+    await page.getByText(/Sinkronizimi është në pauzë/).waitFor();
+    const count=posted.length;
+    const tomorrow=new Date(Date.now()+38*3600000);
+    await page.clock.setFixedTime(tomorrow);
+    await page.reload();
+    await page.getByText(/Afati i provës ka kaluar/).waitFor();
+    const ack=session.history[0];
+    await ctx.route(path+'/recovery',async route=>{
+      const {confirmArchive,...data}=route.request().postDataJSON();
+      assert.equal(data.id,ack.clientId);
+      assert.equal(data.rows.length,9);
+      const report={...data,branch:1,pos:5,checkedAt:tomorrow.toISOString(),confirmed:[ack]};
+      if(confirmArchive&&!session.archives){
+        session.archives=[{...report,archivedAt:report.checkedAt}];
+        return route.abort('failed');
+      }
+      return route.fulfill({json:session.archives?.[0]??report});
+    });
+    await click('Kontrollo ID-të me Klemora');
+    await page.getByText(/Pa konfirmim në Klemora · 9 · 17,10/).waitFor();
+    assert.ok(await page.getByText('Arkivo grupin pa ridërgim').isDisabled());
+    await page.getByRole('checkbox').check();
+    page.once('dialog',d=>d.accept());
+    await click('Arkivo grupin pa ridërgim');
+    await page.getByText(/Kontrollo sërish para/).waitFor();
+    assert.equal(await page.locator('ol li').count(),9);
+    await page.reload();
+    await click('Kontrollo ID-të me Klemora');
+    await page.getByRole('checkbox').check();
+    page.once('dialog',d=>d.accept());
+    await click('Përfundo arkivimin');
+    await page.getByText(/0 në pritje/).waitFor();
+    await page.getByText('Arkivi i provave të skaduara').waitFor();
+    assert.equal(posted.length,count);
+    assert.equal(session.archives.length,1);
+    console.log('Expired 1+9 batch, consent, lost archive response and retry passed');
     console.log('SEF offline OK: disconnected storage, cold offline tab, replay, two tabs, consent and history');
   }finally{await browser.close()}
 }

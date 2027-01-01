@@ -46,7 +46,7 @@ export function pauseBatch(sale:Pending,paused:boolean){
 export async function sync(expected:string){
   return navigator.locks.request('sef:personal:sync',async()=>{
     const [first]=await read();
-    if(!first||first.clientId!==expected||!navigator.onLine)return;
+    if(!first||first.clientId!==expected||!navigator.onLine||Date.now()-Date.parse(first.soldAt)>86400000)return;
     const current=first.sef.controls;
     if(current?.paused||(current?.nextAt??0)>Date.now())return;
     let started=false;
